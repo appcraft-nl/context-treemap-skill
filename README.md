@@ -1,22 +1,22 @@
 # context-treemap
 
-A Claude Code skill that turns `/context` into an interactive treemap in your browser, in the style of [SequoiaView](https://sequoiaview.win.tue.nl/) (shaded "cushion" tiles). Tile size is token usage, so you can see at a glance what fills your context window and which MCP servers, tools and skills cost the most.
+A Claude Code skill that shows your session's context window as an interactive treemap in your browser, in the style of [SequoiaView](https://sequoiaview.win.tue.nl/) (shaded "cushion" tiles). Tile size is token usage, so you can see at a glance what fills your context window and which MCP servers, tools and skills cost the most.
 
 ![context-treemap: Messages split into tool calls, thinking and replies on the left; the "MCP tools (loaded)" group highlighted on hover](docs/screenshot.jpg)
 
 ## What it shows
 
-**Context window** (the default view): the categories `/context` reports, nested as deep as the data allows.
+One treemap of your current session's context window, as it is right now. You don't need to run `/context` first.
 
-- **MCP tools**: loaded tools grouped by server. Deferred tools are hidden by default because only their names are in context until ToolSearch loads them. Check *deferred tool schemas* to see what each server would cost if all its tools were loaded.
-- **Messages**: split into tool calls (by server, then tool), thinking, Claude's replies and your messages. `/context` reports Messages as a single number, so the split is estimated from the session transcript and scaled to add up to that number.
-- **Skills, memory files, custom agents**: one tile each.
-- **System prompt, system tools, MCP server instructions**: one tile each.
-- Free space and the autocompact buffer are hidden by default. Turn them on with *free space & buffer*.
+- **The header total is exact**, as of Claude's last reply.
+- **Baseline:** what was in context when the session started: system prompt, MCP tools and their instructions, skills, memory files and custom agents. Anything else there, such as your first prompt or a summary after compaction, shows as *Other at start*.
+- **Messages:** what the conversation added since: thinking, Claude's replies, your messages, system reminders, and tool calls grouped by server and then tool.
+- **Tools loaded this session:** deferred tools whose full definitions Claude loaded along the way.
+- Deferred tool schemas are hidden by default, because only their names are in context; check *deferred tool schemas* to see what each server would cost if all its tools were loaded. Free space and the autocompact buffer are hidden too; turn them on with *free space & buffer*.
 
-**Tool calls** (pick it from the dropdown): the estimated tokens that tool inputs and results added to your conversations, read from past session transcripts and grouped by server and tool. Each tool shows its number of calls and its largest single call. Uncheck *built-in tools* to see only the MCP servers. This is the runtime cost of tools, as opposed to the cost of their definitions, and it's usually the bigger number.
+The sidebar ranks the same data. It also lists, from your past sessions, which skills fired, and which loaded skills and connected MCP servers you **never used**, sized by what they cost you every session. Use `--history all` so things used only in other projects don't show up as unused, and `--fresh` for the full skill list.
 
-The sidebar ranks the same data: categories, the parts of Messages, MCP servers and tools, and skills.
+Given a saved `/context` dump instead, it shows that snapshot.
 
 ## Install
 
@@ -48,7 +48,7 @@ Either way, `SKILL.md` finds its script through `${CLAUDE_SKILL_DIR}`, so the sk
 
 ## Usage
 
-Inside Claude Code, run `/context` first, then:
+Inside Claude Code, run:
 
 ```
 /ctx:context-treemap                 # installed as a plugin
@@ -57,12 +57,12 @@ Inside Claude Code, run `/context` first, then:
 
 Options go after the command, e.g. `/context-treemap --history all`.
 
-The script finds the latest `/context` output in the current session's transcript, builds a single self-contained HTML file, and opens it. Run `/context` again whenever you want a fresh snapshot; the header shows when the snapshot was taken.
+It writes a single self-contained HTML file and opens it. Run it again whenever you want to see the latest state. The first run in a session can take 10–60 seconds.
 
 | Option | Effect |
 |---|---|
-| `--fresh` | Ignore the session and run `claude -p /context` instead. This shows the baseline for the current folder: tools, skills and memory, with no conversation. |
-| `--history project\|all\|none` | Which transcripts the *Tool calls* view scans. `project` (the default) is the current folder; `all` is every project. |
+| `--fresh` | Measure the baseline in a fresh session, even if you ran `/context` in this one. This also lists every skill. |
+| `--history project\|all\|none` | Which past transcripts to scan for skills and servers you never used. `project` (the default) is the current folder; `all` is every project. |
 | `--days N` | Only scan transcripts from the last N days. |
 | `-o <file>` | Output path. The default is `$TMPDIR/context-treemap.html`. |
 | `<file>` or `-` | Parse a saved `/context` markdown dump, or read it from stdin. |
@@ -71,33 +71,22 @@ The script finds the latest `/context` output in the current session's transcrip
 You can also run the script directly, outside Claude Code:
 
 ```bash
-node scripts/context-treemap.mjs --fresh --history all
-claude -p /context | node scripts/context-treemap.mjs -
+claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a fresh session
 ```
 
 ## Navigating
 
 - **Click** a tile to zoom one level into the group it belongs to. The box you're about to enter is highlighted on hover.
 - **Right-click**, **Esc**, or a breadcrumb in the header zooms back out.
-- **Browser back/forward** steps through your zoom levels. Each level has its own URL (`#view=context&path=Messages>Tool calls`), so you can reload or bookmark it.
+- **Browser back/forward** steps through your zoom levels. Each level has its own URL (`#path=Messages>Tool calls`), so you can reload or bookmark it.
 - **Hover** a tile for its exact tokens, its share of the view, its path and, for tool calls, call counts.
-
-## How it works
-
-`scripts/context-treemap.mjs` is a single Node script with no dependencies.
-
-1. **Read `/context`.** In an interactive session, `/context` output is stored in the session transcript (`~/.claude/projects/<project>/<session-id>.jsonl`). The script finds that file through `CLAUDE_CODE_SESSION_ID` and parses the markdown tables. Outside a session, or with `--fresh`, it runs `claude -p /context`.
-2. **Split Messages.** It walks the transcript from the last compaction up to that `/context` output and estimates each part: text and tool input/result size divided by 4, and about 1.5k tokens per image. It then scales the parts to match the Messages total `/context` reported.
-3. **Scan history.** For the *Tool calls* view it matches every `tool_use` with its `tool_result` across the chosen transcripts.
-4. **Render.** It embeds the data as JSON in one HTML file. The page draws a squarified treemap on a canvas, with van Wijk & van de Wetering cushion shading.
 
 ## Accuracy and limits
 
-- **Category totals and per-tool schema sizes** come straight from `/context`, which labels its own numbers as estimates.
-- **The Messages split and the Tool calls view are approximations** based on about 4 characters per token. They're useful for comparing items with each other, not for exact accounting. Thinking is counted as staying in context.
+- **The total is exact; the split is mostly exact.** What each reply and each step added comes from the API's own token counts. Only the split within one step, and the baseline split, are estimates. If the session has no token counts yet, everything is estimated and the header says so.
+- **The total is as of the last reply.** Your next message isn't counted until Claude answers it.
 - **Long lists are cut short.** Interactive `/context` shortens them ("and 11 more"); those remainders appear as single tiles.
-- **A snapshot is only as current as your last `/context` run.**
-- **Claude Code only.** It depends on Claude Code's `/context` output, transcript format and environment variables, so it won't measure the context of other agents such as Codex.
+- **Claude Code only.** It reads Claude Code's own session files, so it won't measure the context of other agents such as Codex.
 
 ## Files
 
@@ -105,7 +94,7 @@ claude -p /context | node scripts/context-treemap.mjs -
 .claude-plugin/plugin.json       plugin manifest
 .claude-plugin/marketplace.json  marketplace listing this repository as its only plugin
 SKILL.md                         skill definition (slash command)
-scripts/context-treemap.mjs      parser, transcript scanner and HTML/canvas renderer
+scripts/context-treemap.mjs      the script (no dependencies)
 docs/screenshot.jpg              screenshot used in this README
 ```
 
