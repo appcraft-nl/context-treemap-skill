@@ -17,8 +17,9 @@ const script = join(here, '..', 'scripts', 'context-treemap.mjs');
 const fixtures = join(here, 'fixtures');
 const home = join(fixtures, 'home');
 
+// `home`: the HOME to run in (default: the fixture home).
 // `claudeOutput`: a fixture the stub `claude` prints instead of failing, standing in for `claude -p /context`.
-function run(args, { sessionId, claudeOutput } = {}) {
+function run(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-test-'));
   try {
     const bin = join(tmp, 'bin');
@@ -32,7 +33,7 @@ function run(args, { sessionId, claudeOutput } = {}) {
     const out = join(tmp, 'out.html');
     const env = {
       PATH: [bin, dirname(process.execPath)].join(delimiter),
-      HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
+      HOME: homeDir, USERPROFILE: homeDir, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
       TZ: 'UTC', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8',
       ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
       ...(sessionId && { CLAUDE_CODE_SESSION_ID: sessionId }),
@@ -88,6 +89,66 @@ test('exact split weighs redacted thinking like thinking when the reply has no t
   assert.match(data.header[2], /^exact/);
   const parts = data.nodes.find((n) => n.name === 'Messages').children;
   assert.ok(parts.find((c) => c.name === 'Thinking').value > 0, 'redacted thinking got no share of the reply');
+});
+
+test('live session with a recorded first request (start split from api-request-shape)', (t) => {
+  t.assert.snapshot(run(['--history', 'none'], { sessionId: 'fixture-request' }));
+});
+
+test('the recorded first request explains the whole start of the context', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const names = data.nodes.map((n) => n.name);
+  assert.ok(!names.includes('Other at start'), 'nothing should be left unexplained');
+  for (const name of ['System prompt', 'Tool schemas at start', 'Deferred tool names', 'Agent listing', 'MCP server instructions',
+    'Skills', 'Memory files', 'Environment & session', 'Compaction summary']) assert.ok(names.includes(name), 'missing ' + name);
+  // /context's own fixed tool categories are replaced by what the request actually sent.
+  for (const name of ['System tools', 'MCP tools (loaded)']) assert.ok(!names.includes(name), name + ' should be replaced');
+  const tools = data.nodes.find((n) => n.name === 'Tool schemas at start');
+  const toolNames = tools.children.flatMap((g) => g.children.map((c) => c.full));
+  assert.deepEqual(toolNames.sort(), ['Bash', 'Read', 'mcp__acme__fetch', 'mcp__claude_ai_Notes__create_note']); // not the deferred stub
+  const deferredNames = data.nodes.find((n) => n.name === 'Deferred tool names').children.flatMap((g) => g.children.map((c) => c.full));
+  assert.deepEqual(deferredNames.sort(), ['CronCreate', 'mcp__acme__export', 'mcp__ledger__balance', 'mcp__widgets__render']);
+  // Everything in the window adds up to the last reply's exact context: 29,980 + 10 read + 40 output.
+  const used = data.nodes.filter((n) => !n.deferred && !n.empty).reduce((s, n) => s + n.value, 0);
+  assert.ok(Math.abs(used - 30030) <= names.length, 'window adds up to ' + used);
+  // The first prompt joins the messages instead of hiding in the start.
+  const you = (d) => d.nodes.find((n) => n.name === 'Messages').children.find((c) => c.name === 'Your messages & commands').value;
+  assert.ok(you(data) > you(run(['--history', 'none'], { sessionId: 'fixture-exact' })), 'first prompt not counted in Messages');
+});
+
+test('the start split names the Claude Code version and raises no warning when every section is found', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  assert.match(data.header.at(-1), /start split from the first request \(Claude Code 2\.1\.340\)/);
+  assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'));
+});
+
+test('a reworded section heading raises a warning instead of failing silently', () => {
+  // Same session, but the skills listing opens with a heading the split doesn't know.
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request-drift' });
+  assert.ok(!data.nodes.some((n) => n.name === 'Skills'), 'the reworded section should not be recognized');
+  const warnings = data.sidebar.filter((s) => s.title === 'Check the start split').map((s) => s.note).join(' ');
+  assert.match(warnings, /no "Skills" section/);
+  assert.match(warnings, /last verified on Claude Code \d+\.\d+\.\d+/);
+  // The fixture's request is from the verified version, so no "this session is" aside.
+  const verified = warnings.match(/last verified on Claude Code (\S+?)[;)]/)[1];
+  assert.equal(verified, '2.1.340');
+  assert.doesNotMatch(warnings, /this session is/);
+});
+
+test('a warning names the session version when it differs from the last verified one', () => {
+  const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
+  try {
+    // A copy of the drift fixture whose request comes from a newer Claude Code.
+    const dir = join(tmpHome, '.claude', 'projects', '-fixture-project');
+    mkdirSync(dir, { recursive: true });
+    const src = readFileSync(join(home, '.claude', 'projects', '-fixture-project', 'fixture-request-drift.jsonl'), 'utf8');
+    writeFileSync(join(dir, 'fixture-request-drift.jsonl'), src.replaceAll('"version":"2.1.340"', '"version":"9.9.9"'));
+    const data = run(['--history', 'none'], { sessionId: 'fixture-request-drift', home: tmpHome });
+    const warnings = data.sidebar.filter((s) => s.title === 'Check the start split').map((s) => s.note).join(' ');
+    assert.match(warnings, /last verified on Claude Code 2\.1\.340; this session is 9\.9\.9/);
+  } finally {
+    rmSync(tmpHome, { recursive: true, force: true });
+  }
 });
 
 test('live session with --fresh takes the categories from `claude -p /context`', (t) => {

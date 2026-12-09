@@ -2,14 +2,14 @@
 
 A Claude Code skill that shows your session's context window as an interactive treemap in your browser, in the style of [SequoiaView](https://sequoiaview.win.tue.nl/) (shaded "cushion" tiles). Tile size is token usage, so you can see at a glance what fills your context window and which MCP servers, tools and skills cost the most.
 
-![context-treemap: Messages split into tool calls, thinking and replies on the left; the "MCP tools (loaded)" group highlighted on hover](docs/screenshot.jpg)
+![context-treemap: Messages split into tool calls, thinking and replies on the left; the baseline split into tool schemas, skills, MCP server instructions, system prompt, agent listing and environment on the right, with the "Tool schemas at start" group highlighted on hover](docs/screenshot.jpg)
 
 ## What it shows
 
 One treemap of your current session's context window, as it is right now. You don't need to run `/context` first.
 
 - **The header total is exact**, as of Claude's last reply.
-- **Baseline:** what was in context when the session started: system prompt, MCP tools and their instructions, skills, memory files and custom agents. Anything else there, such as your first prompt or a summary after compaction, shows as *Other at start*.
+- **Baseline:** what was in context when the session started: system prompt, the tool schemas sent up front, the list of deferred tool names, agent listing, MCP server instructions, skills, memory files, environment and session context, and any summary after compaction. Newer Claude Code versions record the first API request in the transcript, and the split comes from that. With older transcripts it comes from `/context`, and whatever `/context` doesn't explain shows as *Other at start*.
 - **Messages:** what the conversation added since: thinking, Claude's replies, your messages, system reminders, and tool calls grouped by server and then tool.
 - **Tools loaded this session:** deferred tools whose full definitions Claude loaded along the way.
 - Deferred tool schemas are hidden by default, because only their names are in context; check *deferred tool schemas* to see what each server would cost if all its tools were loaded. Free space and the autocompact buffer are hidden too; turn them on with *free space & buffer*.
@@ -30,7 +30,7 @@ This repository is its own plugin marketplace. In a Claude Code session, run:
 /plugin install ctx --marketplace appcraft-nl/context-treemap-skill
 ```
 
-Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Update with `/plugin marketplace update appcraft-nl`; remove with `/plugin uninstall ctx@appcraft-nl`.
+Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Update with `/plugin marketplace update appcraft-nl`, or get updates automatically by turning on auto-update for the marketplace under **Marketplaces** in `/plugin`. Remove with `/plugin uninstall ctx@appcraft-nl`.
 
 ### As a standalone skill
 
@@ -83,10 +83,20 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
 
 ## Accuracy and limits
 
-- **The total is exact; the split is mostly exact.** What each reply and each step added comes from the API's own token counts. Only the split within one step, and the baseline split, are estimates. If the session has no token counts yet, everything is estimated and the header says so.
-- **The total is as of the last reply.** Your next message isn't counted until Claude answers it.
-- **Long lists are cut short.** Interactive `/context` shortens them ("and 11 more"); those remainders appear as single tiles.
-- **Claude Code only.** It reads Claude Code's own session files, so it won't measure the context of other agents such as Codex.
+- **The total is exact.** It comes from the API's own token counts, as of Claude's last reply. Your next message isn't counted until Claude answers it.
+- **The split is mostly exact.** What each reply and each step added is exact. Only the split within one step and the baseline split are estimated. A session without token counts yet is estimated throughout, and the header says so.
+- **Long lists are cut short.** Interactive `/context` ends long lists with "and 11 more", and each remainder shows as a single tile.
+- **Claude Code only.** It reads Claude Code's own session files, so it can't measure other agents such as Codex.
+
+### The baseline split relies on undocumented internals
+
+Newer Claude Code versions (seen from 2.1.340) write each API request into the session file. The script reads the first one and sorts its text into categories by the headings Claude Code uses today, such as "The following skills are available". Neither those records nor the headings are a public format.
+
+- **If a release rewords a heading,** the total stays exact, but that section's tokens are counted under *Environment & session*.
+- **The page warns you** with "Check the start split" when an expected section is missing, or when *Environment & session* takes more than a quarter of the start.
+- **Versions are shown.** The header names the Claude Code version the split came from. The warning names the version the split was last verified on (`START_VERIFIED_ON` in the script).
+- **Older transcripts** have no request records, so the split comes from `/context`, and whatever it doesn't explain shows as *Other at start*.
+- **An SDK wouldn't avoid this.** The Claude Agent SDK's `getContextUsage()` returns the same data as `/context`, for a session of its own. Neither it nor the Anthropic SDK shows what an interactive session actually sent.
 
 ## Files
 
@@ -102,6 +112,8 @@ test/golden.test.mjs             golden tests on synthetic fixtures (test/fixtur
 ## Development
 
 `npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.mjs.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests never read your real `~/.claude` or run `claude`.
+
+The tests can't tell whether a new Claude Code release still matches the start split. After an update, run the skill in a real session. If there's no "Check the start split" warning and *Environment & session* looks plausible, bump `START_VERIFIED_ON` in `scripts/context-treemap.mjs`. If there is a warning, update the headings in `START_SECTIONS`.
 
 ## License
 

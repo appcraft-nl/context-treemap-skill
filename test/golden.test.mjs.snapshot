@@ -342,7 +342,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "rows": [
         {
           "name": "demo-skill",
-          "value": 2
+          "value": 4
         },
         {
           "name": "lint",
@@ -357,7 +357,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
     {
       "title": "Never fired: skills",
       "hue": 55,
-      "note": "Loaded skills not invoked in 3 sessions (all). Size is what each costs in the skill listing of every session. 3 more skills were not listed by /context and could not be checked; run with --fresh for the full list.",
+      "note": "Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session. 3 more skills were not listed by /context and could not be checked; run with --fresh for the full list.",
       "rows": [
         {
           "name": "idle-skill  ·  Project",
@@ -369,7 +369,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
     {
       "title": "Never called: MCP servers",
       "hue": 12,
-      "note": "Connected servers with no tool calls in 3 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded. 1 more servers were not listed by /context and could not be checked.",
+      "note": "Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded. 1 more servers were not listed by /context and could not be checked.",
       "rows": [
         {
           "name": "ledger  ·  2 tools",
@@ -732,7 +732,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "rows": [
         {
           "name": "demo-skill",
-          "value": 2
+          "value": 4
         },
         {
           "name": "lint",
@@ -747,7 +747,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
     {
       "title": "Never fired: skills",
       "hue": 55,
-      "note": "Loaded skills not invoked in 3 sessions (all). Size is what each costs in the skill listing of every session.",
+      "note": "Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session.",
       "rows": [
         {
           "name": "idle-skill  ·  Project",
@@ -764,7 +764,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
     {
       "title": "Never called: MCP servers",
       "hue": 12,
-      "note": "Connected servers with no tool calls in 3 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools (this /context output does not say which tools are loaded, so all are counted as deferred). Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.",
+      "note": "Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools (this /context output does not say which tools are loaded, so all are counted as deferred). Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.",
       "rows": [
         {
           "name": "ledger  ·  1 tools",
@@ -1654,6 +1654,552 @@ exports[`live session with API usage (exact split) 1`] = `
         {
           "name": "Your messages & commands",
           "value": 763
+        },
+        {
+          "name": "Tool calls › acme",
+          "title": "acme",
+          "value": 655
+        },
+        {
+          "name": "Tool calls › claude.ai › Notes",
+          "title": "claude_ai_Notes",
+          "value": 380
+        },
+        {
+          "name": "Claude's replies",
+          "value": 315
+        },
+        {
+          "name": "Tool calls › built-in",
+          "title": "built-in",
+          "value": 200
+        },
+        {
+          "name": "Thinking",
+          "value": 100
+        },
+        {
+          "name": "Tool calls › skills",
+          "title": "skills",
+          "value": 68
+        },
+        {
+          "name": "System reminders & attachments",
+          "value": 49
+        }
+      ]
+    },
+    {
+      "title": "Loaded MCP tools by server",
+      "hue": 12,
+      "note": "Full schemas currently in context.",
+      "rows": [
+        {
+          "name": "acme  ·  2 tools",
+          "title": "acme",
+          "value": 1700
+        },
+        {
+          "name": "claude.ai › Notes  ·  1 tools",
+          "title": "claude_ai_Notes",
+          "value": 500
+        }
+      ]
+    },
+    {
+      "title": "Heaviest loaded MCP tools",
+      "hue": 12,
+      "rows": [
+        {
+          "name": "search  (acme)",
+          "title": "mcp__acme__search",
+          "value": 1100
+        },
+        {
+          "name": "fetch  (acme)",
+          "title": "mcp__acme__fetch",
+          "value": 600
+        },
+        {
+          "name": "list_notes  (Notes)",
+          "title": "mcp__claude_ai_Notes__list_notes",
+          "value": 500
+        }
+      ]
+    },
+    {
+      "title": "Deferred MCP servers",
+      "hue": 24,
+      "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
+      "rows": [
+        {
+          "name": "claude.ai › Notes  ·  6 tools",
+          "title": "claude_ai_Notes",
+          "value": 7500
+        },
+        {
+          "name": "acme  ·  4 tools",
+          "title": "acme",
+          "value": 5200
+        },
+        {
+          "name": "widgets  ·  3 tools",
+          "title": "widgets",
+          "value": 4100
+        },
+        {
+          "name": "ledger  ·  2 tools",
+          "title": "ledger",
+          "value": 1400
+        }
+      ]
+    },
+    {
+      "title": "Heaviest skills",
+      "hue": 55,
+      "rows": [
+        {
+          "name": "demo-skill",
+          "full": "demo-skill",
+          "value": 400
+        },
+        {
+          "name": "pdf-tools",
+          "full": "pdf-tools",
+          "value": 350
+        },
+        {
+          "name": "plugin-x:lint",
+          "full": "plugin-x:lint",
+          "value": 250
+        },
+        {
+          "name": "idle-skill",
+          "full": "idle-skill",
+          "value": 150
+        }
+      ]
+    }
+  ]
+}
+`;
+
+exports[`live session with a recorded first request (start split from api-request-shape) 1`] = `
+{
+  "header": [
+    "fixture-model",
+    "30k / 200k (15%)",
+    "exact, last reply at 09:02 AM",
+    "start split from the first request (Claude Code 2.1.340)"
+  ],
+  "nodes": [
+    {
+      "name": "System prompt",
+      "value": 5798,
+      "note": "The system prompt of the first request."
+    },
+    {
+      "name": "Tool schemas at start",
+      "value": 11004,
+      "note": "Full schemas of the tools sent with every request, built-in and MCP.",
+      "children": [
+        {
+          "name": "built-in",
+          "children": [
+            {
+              "name": "Bash",
+              "full": "Bash",
+              "value": 4765
+            },
+            {
+              "name": "Read",
+              "full": "Read",
+              "value": 1183
+            }
+          ]
+        },
+        {
+          "name": "acme",
+          "children": [
+            {
+              "name": "fetch",
+              "full": "mcp__acme__fetch",
+              "value": 2844
+            }
+          ]
+        },
+        {
+          "name": "claude_ai_Notes",
+          "children": [
+            {
+              "name": "create_note",
+              "full": "mcp__claude_ai_Notes__create_note",
+              "value": 2212
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Memory files",
+      "value": 2075,
+      "children": [
+        {
+          "name": "User",
+          "children": [
+            {
+              "name": ".claude/CLAUDE.md",
+              "full": "/home/fixture/.claude/CLAUDE.md",
+              "value": 1383
+            }
+          ]
+        },
+        {
+          "name": "Project",
+          "children": [
+            {
+              "name": "fixture-project/CLAUDE.md",
+              "full": "/work/fixture-project/CLAUDE.md",
+              "value": 692
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Environment & session",
+      "value": 1688,
+      "note": "Working directory, platform, git status, account and session context, mode instructions and other reminders."
+    },
+    {
+      "name": "Compaction summary",
+      "value": 41,
+      "note": "The summary of the earlier conversation that replaced it at the last compaction."
+    },
+    {
+      "name": "Deferred tool names",
+      "value": 83,
+      "note": "The list of deferred tools ToolSearch can load: only their names are in context.",
+      "children": [
+        {
+          "name": "acme",
+          "children": [
+            {
+              "name": "export",
+              "full": "mcp__acme__export",
+              "value": 18
+            }
+          ]
+        },
+        {
+          "name": "widgets",
+          "children": [
+            {
+              "name": "render",
+              "full": "mcp__widgets__render",
+              "value": 18
+            }
+          ]
+        },
+        {
+          "name": "ledger",
+          "children": [
+            {
+              "name": "balance",
+              "full": "mcp__ledger__balance",
+              "value": 18
+            }
+          ]
+        },
+        {
+          "name": "built-in",
+          "children": [
+            {
+              "name": "CronCreate",
+              "full": "CronCreate",
+              "value": 29
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Agent listing",
+      "value": 593,
+      "note": "Descriptions of the agent types the Agent tool can start, built-in and custom."
+    },
+    {
+      "name": "MCP server instructions",
+      "value": 1945,
+      "note": "Instructions the connected MCP servers give the model."
+    },
+    {
+      "name": "Skills",
+      "value": 1761,
+      "children": [
+        {
+          "name": "User",
+          "children": [
+            {
+              "name": "demo-skill",
+              "full": "demo-skill",
+              "value": 587
+            }
+          ]
+        },
+        {
+          "name": "Plugin",
+          "children": [
+            {
+              "name": "pdf-tools",
+              "full": "pdf-tools",
+              "value": 514
+            },
+            {
+              "name": "plugin-x:lint",
+              "full": "plugin-x:lint",
+              "value": 367
+            }
+          ]
+        },
+        {
+          "name": "Project",
+          "children": [
+            {
+              "name": "idle-skill",
+              "full": "idle-skill",
+              "value": 220
+            }
+          ]
+        },
+        {
+          "name": "not listed",
+          "children": [
+            {
+              "name": "3 more",
+              "value": 73,
+              "unlisted": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MCP tools (deferred)",
+      "value": 18000,
+      "deferred": true,
+      "note": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+      "children": [
+        {
+          "name": "acme · 4 tools",
+          "value": 5143
+        },
+        {
+          "name": "claude_ai_Notes · 6 tools",
+          "value": 7418
+        },
+        {
+          "name": "widgets · 3 tools",
+          "value": 4055
+        },
+        {
+          "name": "ledger · 2 tools",
+          "value": 1385
+        }
+      ]
+    },
+    {
+      "name": "Messages",
+      "value": 4242,
+      "children": [
+        {
+          "name": "Your messages & commands",
+          "value": 784
+        },
+        {
+          "name": "Claude's replies",
+          "value": 315
+        },
+        {
+          "name": "Thinking",
+          "value": 100
+        },
+        {
+          "name": "Images",
+          "value": 1691
+        },
+        {
+          "name": "System reminders & attachments",
+          "value": 49
+        },
+        {
+          "name": "Tool calls",
+          "children": [
+            {
+              "name": "built-in",
+              "children": [
+                {
+                  "name": "ToolSearch",
+                  "full": "ToolSearch",
+                  "calls": 1,
+                  "input": 200,
+                  "result": 0,
+                  "max": 200,
+                  "value": 200
+                }
+              ]
+            },
+            {
+              "name": "acme",
+              "children": [
+                {
+                  "name": "search",
+                  "full": "mcp__acme__search",
+                  "calls": 1,
+                  "input": 45,
+                  "result": 610,
+                  "max": 655,
+                  "value": 655
+                }
+              ]
+            },
+            {
+              "name": "skills",
+              "children": [
+                {
+                  "name": "demo-skill",
+                  "full": "Skill › demo-skill",
+                  "calls": 1,
+                  "input": 60,
+                  "result": 8,
+                  "max": 68,
+                  "value": 68
+                }
+              ]
+            },
+            {
+              "name": "claude_ai_Notes",
+              "children": [
+                {
+                  "name": "list_notes",
+                  "full": "mcp__claude_ai_Notes__list_notes",
+                  "calls": 1,
+                  "input": 80,
+                  "result": 300,
+                  "max": 380,
+                  "value": 380
+                }
+              ]
+            }
+          ],
+          "note": "Inputs and results of tool calls in this conversation."
+        }
+      ],
+      "note": "This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated."
+    },
+    {
+      "name": "Tools loaded this session",
+      "value": 800,
+      "children": [
+        {
+          "name": "acme",
+          "children": [
+            {
+              "name": "search",
+              "full": "mcp__acme__search",
+              "value": 800
+            }
+          ]
+        }
+      ],
+      "note": "Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them."
+    },
+    {
+      "name": "Free space",
+      "value": 136970,
+      "empty": true
+    },
+    {
+      "name": "Autocompact buffer",
+      "value": 33000,
+      "empty": true
+    }
+  ],
+  "sidebar": [
+    {
+      "title": "Categories",
+      "hue": 210,
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 136970
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "value": 18000
+        },
+        {
+          "name": "Tool schemas at start",
+          "value": 11004
+        },
+        {
+          "name": "System prompt",
+          "value": 5798
+        },
+        {
+          "name": "Messages",
+          "value": 4242
+        },
+        {
+          "name": "Memory files",
+          "value": 2075
+        },
+        {
+          "name": "MCP server instructions",
+          "value": 1945
+        },
+        {
+          "name": "Skills",
+          "value": 1761
+        },
+        {
+          "name": "Environment & session",
+          "value": 1688
+        },
+        {
+          "name": "Tools loaded this session",
+          "value": 800
+        },
+        {
+          "name": "Agent listing",
+          "value": 593
+        },
+        {
+          "name": "Deferred tool names",
+          "value": 83
+        },
+        {
+          "name": "Compaction summary",
+          "value": 41
+        }
+      ]
+    },
+    {
+      "title": "Messages",
+      "hue": 330,
+      "note": "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.",
+      "rows": [
+        {
+          "name": "Images",
+          "value": 1691
+        },
+        {
+          "name": "Your messages & commands",
+          "value": 784
         },
         {
           "name": "Tool calls › acme",

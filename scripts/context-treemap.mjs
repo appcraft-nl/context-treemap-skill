@@ -234,9 +234,116 @@ function groupCalls(calls) {
   return byGroup([...tools.values()].map((t) => ({ ...t, value: t.input + t.result })));
 }
 
+// ---------- the first request ----------
+// Claude Code records the API requests it sends: `api-request-shape` holds a system prompt and tool schemas (by
+// shapeHash), `api-request-blob` a message (by hash, written only the first time it is sent), and `api-request` names
+// its shape and the hashes of its new messages (`tail`). The first main-thread request after the last compaction thus
+// says exactly what made up the baseline, which /context (a separate snapshot, often from `claude -p`) only approximates.
+function firstRequest(entries, start) {
+  const firstReply = entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
+  const req = entries.slice(start, firstReply < 0 ? undefined : firstReply)
+    .find((o) => o.type === 'api-request' && (o.querySource ?? 'repl_main_thread') === 'repl_main_thread');
+  if (!req || req.keep) return null; // `keep` > 0: earlier messages carried over, not in `tail`
+  const shape = entries.find((o) => o.type === 'api-request-shape' && o.shapeHash === req.shapeHash)?.shape;
+  if (!shape) return null;
+  const blobs = new Map(entries.filter((o) => o.type === 'api-request-blob').map((o) => [o.hash, o.message]));
+  const messages = (req.tail ?? []).map((h) => blobs.get(h));
+  const summaries = new Set(entries.slice(start, firstReply).filter((o) => o.isCompactSummary).map((o) => textOf(o.message?.content).trim()));
+  return { shape, messages: messages.filter(Boolean), complete: messages.every(Boolean), summaries, version: req.version };
+}
+const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('') : '');
+
+// Sections of the system-role message, by the line that opens each; text before the first one is Environment & session.
+// The Claude Code version whose request records and section headings the start split was last checked against.
+// After a Claude Code update, run the script in a real session; if the split still holds (no "Check the start split"
+// warning and a plausible Environment & session), bump this. It only appears in warnings, never raises one itself.
+const START_VERIFIED_ON = '2.1.340';
+const START_SECTIONS = [
+  [/^The following deferred tools/, 'Deferred tool names'],
+  [/^The following tools just became available/, 'Tool schemas at start'],
+  [/^Available agent types/, 'Agent listing'],
+  [/^# MCP Server Instructions/, 'MCP server instructions'],
+  [/^The following skills are available/, 'Skills'],
+  // Known openers of environment text; generic ones like "# " would also match headings inside server instructions.
+  [/^(# Environment|The following MCP servers are configured but failed|<tools-used-before-summary>|While auto mode|Today's date)/, 'Environment & session'],
+];
+const MEMORY_REMINDER = /^<system-reminder>\s*Codebase and user instructions/;
+const START_NOTES = {
+  'System prompt': 'The system prompt of the first request.',
+  'Tool schemas at start': 'Full schemas of the tools sent with every request, built-in and MCP.',
+  'Deferred tool names': 'The list of deferred tools ToolSearch can load: only their names are in context.',
+  'Agent listing': 'Descriptions of the agent types the Agent tool can start, built-in and custom.',
+  'MCP server instructions': 'Instructions the connected MCP servers give the model.',
+  'Environment & session': 'Working directory, platform, git status, account and session context, mode instructions and other reminders.',
+  'Compaction summary': 'The summary of the earlier conversation that replaced it at the last compaction.',
+};
+
+// The first request as start categories ({ name, est, children? }) plus what belongs to Messages (the first prompt).
+function startParts(req) {
+  const parts = new Map(), first = [];
+  const add = (name, est, child) => {
+    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [] }).get(name);
+    p.est += est;
+    if (child) p.leaves.push(child);
+  };
+  add('System prompt', estTok(req.shape.system));
+  for (const t of req.shape.tools ?? []) {
+    if (t.defer_loading) continue; // a stub; its name is counted with the deferred tool names
+    const [group, name] = toolGroup(t.name);
+    add('Tool schemas at start', estTok(JSON.stringify(t)), { group, name, full: t.name, value: estTok(JSON.stringify(t)) });
+  }
+  for (const m of req.messages) {
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content ?? [];
+    for (const b of blocks) {
+      const text = b.type === 'text' ? b.text : null;
+      if (m.role === 'system' && text != null) splitSections(text, add);
+      else if (text != null && MEMORY_REMINDER.test(text)) add('Memory files', estTok(text));
+      else if (text != null && text.startsWith('<system-reminder>')) add('Environment & session', estTok(text));
+      else if (text != null && req.summaries.has(text.trim())) add('Compaction summary', estTok(text));
+      else first.push({ bucket: b.type === 'image' ? IMAGES : m.role === 'assistant' ? REPLIES : YOU, w: estTok(b) });
+    }
+  }
+  return { parts: [...parts.values()], first };
+}
+function splitSections(text, add) {
+  let name = 'Environment & session', buf = [];
+  const flush = () => {
+    const chunk = buf.join('\n');
+    if (!chunk.trim()) { buf = []; return; }
+    add(name, estTok(chunk), name === 'Tool schemas at start' ? { group: 'system message', name: 'tools it announces', value: estTok(chunk) } : undefined);
+    if (name === 'Deferred tool names') for (const line of buf.slice(1)) {
+      const full = line.split(':')[0].trim();
+      if (full) { const [group, n] = toolGroup(full); add(name, 0, { group, name: n, full, value: estTok(line) }); }
+    }
+    buf = [];
+  };
+  for (const line of text.split('\n')) {
+    const hit = START_SECTIONS.find(([re]) => re.test(line));
+    if (hit) { flush(); name = hit[1]; }
+    buf.push(line);
+  }
+  flush();
+}
+
+// Fit the first request's parts to the exact baseline: scale them to it when the request is complete; with messages
+// missing only scale down, and leave what they don't explain as "Other at start".
+function fitStart(live, req) {
+  const { parts, first } = startParts(req);
+  const est = sum(parts, (p) => p.est) + sum(first, (x) => x.w);
+  if (!est) return;
+  const k = req.complete ? live.baseline / est : Math.min(1, live.baseline / est);
+  for (const x of first) live.buckets[x.bucket] += x.w * k;
+  live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
+  live.start = parts.map((p) => ({ name: p.name, value: Math.round(p.est * k), children: p.leaves.length ? byGroup(p.leaves) : undefined }));
+  const rest = Math.round(live.baseline - est * k);
+  if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
+}
+
 function liveSession(entries) {
   const start = contextStart(entries);
   const split = exactSplit(entries, start) ?? estimateSplit(entries, start);
+  const req = split.exact ? firstRequest(entries, start) : null;
+  if (req) fitStart(split, req);
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   return split;
 }
@@ -417,6 +524,7 @@ const NOTES = {
   messagesEstimated: 'This conversation now, since the last compaction. Estimated from the transcript (≈ chars/4).',
   toolsLoadedExact: 'Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them.',
   toolsLoadedEstimated: 'Full definitions of tools that ToolSearch loaded, sized from /context.',
+  atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
 
@@ -432,13 +540,25 @@ function liveCategories(live) {
   // baseline (shrinking "Other at start") and count them twice.
   const counted = new Set(loaded.filter((t) => t.at < snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
   const cats = categories.map((c) => (c.name === 'MCP tools' ? { ...c, value: Math.max(0, c.value - sum([...counted], (f) => toolSize.get(f))) } : c));
-  const isFixed = (c) => !/deferred/i.test(c.name) && !['Messages', 'Free space', 'Autocompact buffer'].includes(c.name);
+  const isFixed = (c) => !/\(deferred\)/i.test(c.name) && !['Messages', 'Free space', 'Autocompact buffer'].includes(c.name);
   const fixed = sum(cats.filter(isFixed)), loadedTotal = sum(loaded);
   const parts = messageParts(live), msgs = sumLeaves(parts);
   const k = live.exact && fixed > live.baseline ? live.baseline / fixed : 1; // fixed parts can't exceed the baseline
   const atStart = live.exact ? Math.max(0, live.baseline - fixed) : 0;
   const used = live.exact ? live.total : fixed + loadedTotal + msgs;
   const out = [];
+  if (live.start) { // the recorded first request replaces /context's fixed categories and "Other at start"
+    for (const c of cats) {
+      if (isFixed(c)) { if (!out.includes(live.start[0])) out.push(...live.start); continue; }
+      if (c.name === 'Messages') {
+        if (!out.includes(live.start[0])) out.push(...live.start);
+        out.push({ ...c, value: msgs, parts });
+        if (loadedTotal) out.push({ name: 'Tools loaded this session', value: loadedTotal, loaded });
+      } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - live.total - categoryValue('Autocompact buffer')) });
+      else out.push(c);
+    }
+    return { cats: out, used: live.total, counted: new Set(), warnings: startWarnings(live) };
+  }
   for (const c of cats) {
     if (c.name === 'Messages') {
       if (atStart) out.push({ name: 'Other at start', value: atStart });
@@ -449,6 +569,28 @@ function liveCategories(live) {
   }
   return { cats: out, used, counted };
 }
+// The start split finds sections by their opening lines, which Claude Code may reword in any release; the total stays
+// exact, but a renamed section's text lands in Environment & session. Flag the two signs of that.
+function startWarnings(live) {
+  const names = new Set(live.start.map((p) => p.name)), total = sum(live.start), version = live.startInfo.version;
+  const cc = version ? 'Claude Code ' + version : 'this Claude Code version';
+  const verified = ' (the split was last verified on Claude Code ' + START_VERIFIED_ON
+    + (version && version !== START_VERIFIED_ON ? '; this session is ' + version : '') + ').';
+  const expected = [
+    ['Skills', categoryValue('Skills') > 0],
+    ['MCP server instructions', categoryValue('MCP server instructions') > 0],
+    ['Deferred tool names', categories.some((c) => /\(deferred\)/i.test(c.name) && c.value > 0)],
+    ['Agent listing', live.startInfo.agentTool],
+  ];
+  const missing = expected.filter(([name, expect]) => expect && !names.has(name)).map(([name]) => name);
+  const warnings = [];
+  if (missing.length) warnings.push('The first request has no ' + missing.map((n) => '"' + n + '"').join(', ') + ' section, though this session should have one: '
+    + cc + ' may have reworded its heading, so that text is probably counted under Environment & session' + verified);
+  const env = live.start.find((p) => p.name === 'Environment & session')?.value ?? 0;
+  if (total && env / total > 0.25) warnings.push('Environment & session is ' + Math.round(100 * env / total) + '% of the start, more than usual: '
+    + cc + ' may have changed a section heading the split looks for' + verified);
+  return warnings;
+}
 function messageParts(live) {
   return [...Object.entries(live.buckets).map(([name, value]) => ({ name, value })),
     { name: 'Tool calls', children: live.tools, note: 'Inputs and results of tool calls in this conversation.' }];
@@ -458,7 +600,7 @@ function messageParts(live) {
 function categoryNode(c, live, counted) {
   const n = c.name, node = { name: n, value: c.value };
   const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
-  if (/deferred/i.test(n)) node.deferred = true;
+  if (/\(deferred\)/i.test(n)) node.deferred = true;
   if (n === 'Free space' || n === 'Autocompact buffer') node.empty = true;
   switch (n) {
     case 'MCP tools': {
@@ -479,11 +621,11 @@ function categoryNode(c, live, counted) {
     case 'Tools loaded this session':
       return { ...node, children: byGroup(c.loaded.map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, value: t.value }; })),
         note: live.exact ? NOTES.toolsLoadedExact : NOTES.toolsLoadedEstimated };
-    case 'Other at start': return { ...node, note: NOTES.atStart };
+    case 'Other at start': return { ...node, note: live?.start ? NOTES.atStartPartial : NOTES.atStart };
     case 'Skills': return withChildren(skills);
     case 'Memory files': return withChildren(memory);
     case 'Custom agents': return withChildren(agents);
-    default: return node;
+    default: return withChildren(c.children ?? [], live?.start && START_NOTES[n] && { note: START_NOTES[n] });
   }
 }
 
@@ -539,15 +681,17 @@ function usageSections(history, u) {
   return sections;
 }
 
-const { cats, used, counted } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
+const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
+for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const data = {
   header: live
     ? [meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
-      live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time)]
+      live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
+      ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : [])]
     : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
   nodes: cats.map((c) => categoryNode(c, live, counted)),
-  sidebar: sidebarSections(cats, live, history),
+  sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history)],
 };
 
 // ---------- HTML ----------
@@ -597,7 +741,8 @@ const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : St
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
   'MCP server instructions':35, 'Custom agents':280, 'Memory files':130, 'Skills':55, 'Messages':330, 'Free space':0, 'Autocompact buffer':0,
-  'Tools loaded this session':18, 'Other at start':250 };
+  'Tools loaded this session':18, 'Other at start':250, 'Tool schemas at start':190, 'Deferred tool names':24, 'Agent listing':280,
+  'Environment & session':250, 'Compaction summary':300 };
 const hueFor = (name, i) => HUES[name] ?? (i * 47) % 360;
 
 // ---------- tree ----------
