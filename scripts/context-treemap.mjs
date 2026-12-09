@@ -491,7 +491,7 @@ function categoryNode(c, live, counted) {
 function sidebarSections(cats, live, history) {
   const sections = [];
   const add = (title, hue, rows, note) => { if (rows.length) sections.push({ title, hue, note, rows }); };
-  add('Categories', 210, cats.filter((c) => c.value > 0).map((c) => ({ name: c.name, value: c.value })));
+  add('Categories', 210, cats.filter((c) => c.value > 0).map((c) => ({ name: c.name, value: c.value })).sort(byValue));
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
       ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children) })) : [m])).sort(byValue);

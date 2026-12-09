@@ -203,24 +203,32 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
+          "name": "Free space",
+          "value": 126000
         },
         {
-          "name": "System tools",
-          "value": 12400
+          "name": "Autocompact buffer",
+          "value": 33000
         },
         {
-          "name": "MCP tools",
-          "value": 2600
+          "name": "Messages",
+          "value": 19500
         },
         {
           "name": "MCP tools (deferred)",
           "value": 18000
         },
         {
-          "name": "Custom agents",
-          "value": 450
+          "name": "System tools",
+          "value": 12400
+        },
+        {
+          "name": "System prompt",
+          "value": 3100
+        },
+        {
+          "name": "MCP tools",
+          "value": 2600
         },
         {
           "name": "Memory files",
@@ -231,16 +239,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
           "value": 1200
         },
         {
-          "name": "Messages",
-          "value": 19500
-        },
-        {
-          "name": "Free space",
-          "value": 126000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
+          "name": "Custom agents",
+          "value": 450
         }
       ]
     },
@@ -585,24 +585,28 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
+          "name": "Free space",
+          "value": 144000
         },
         {
-          "name": "System tools",
-          "value": 12400
-        },
-        {
-          "name": "MCP tools",
-          "value": 300
+          "name": "Autocompact buffer",
+          "value": 33000
         },
         {
           "name": "MCP tools (deferred)",
           "value": 20600
         },
         {
-          "name": "Custom agents",
-          "value": 450
+          "name": "System tools",
+          "value": 12400
+        },
+        {
+          "name": "Messages",
+          "value": 3600
+        },
+        {
+          "name": "System prompt",
+          "value": 3100
         },
         {
           "name": "Memory files",
@@ -613,16 +617,12 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
           "value": 1200
         },
         {
-          "name": "Messages",
-          "value": 3600
+          "name": "Custom agents",
+          "value": 450
         },
         {
-          "name": "Free space",
-          "value": 144000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
+          "name": "MCP tools",
+          "value": 300
         }
       ]
     },
@@ -1087,32 +1087,20 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
+          "name": "Free space",
+          "value": 136970
         },
         {
-          "name": "System tools",
-          "value": 12400
-        },
-        {
-          "name": "MCP tools",
-          "value": 300
+          "name": "Autocompact buffer",
+          "value": 33000
         },
         {
           "name": "MCP tools (deferred)",
           "value": 20600
         },
         {
-          "name": "Custom agents",
-          "value": 450
-        },
-        {
-          "name": "Memory files",
-          "value": 1800
-        },
-        {
-          "name": "Skills",
-          "value": 1200
+          "name": "System tools",
+          "value": 12400
         },
         {
           "name": "Other at start",
@@ -1123,16 +1111,28 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
           "value": 4221
         },
         {
+          "name": "System prompt",
+          "value": 3100
+        },
+        {
+          "name": "Memory files",
+          "value": 1800
+        },
+        {
+          "name": "Skills",
+          "value": 1200
+        },
+        {
           "name": "Tools loaded this session",
           "value": 800
         },
         {
-          "name": "Free space",
-          "value": 136970
+          "name": "Custom agents",
+          "value": 450
         },
         {
-          "name": "Autocompact buffer",
-          "value": 33000
+          "name": "MCP tools",
+          "value": 300
         }
       ]
     },
@@ -1593,32 +1593,20 @@ exports[`live session with API usage (exact split) 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
+          "name": "Free space",
+          "value": 136970
         },
         {
-          "name": "System tools",
-          "value": 12400
-        },
-        {
-          "name": "MCP tools",
-          "value": 1500
+          "name": "Autocompact buffer",
+          "value": 33000
         },
         {
           "name": "MCP tools (deferred)",
           "value": 18000
         },
         {
-          "name": "Custom agents",
-          "value": 450
-        },
-        {
-          "name": "Memory files",
-          "value": 1800
-        },
-        {
-          "name": "Skills",
-          "value": 1200
+          "name": "System tools",
+          "value": 12400
         },
         {
           "name": "Other at start",
@@ -1629,16 +1617,28 @@ exports[`live session with API usage (exact split) 1`] = `
           "value": 4221
         },
         {
+          "name": "System prompt",
+          "value": 3100
+        },
+        {
+          "name": "Memory files",
+          "value": 1800
+        },
+        {
+          "name": "MCP tools",
+          "value": 1500
+        },
+        {
+          "name": "Skills",
+          "value": 1200
+        },
+        {
           "name": "Tools loaded this session",
           "value": 800
         },
         {
-          "name": "Free space",
-          "value": 136970
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
+          "name": "Custom agents",
+          "value": 450
         }
       ]
     },
@@ -2086,48 +2086,48 @@ exports[`live session without usage (estimated split) 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
-        },
-        {
-          "name": "System tools",
-          "value": 12400
-        },
-        {
-          "name": "MCP tools",
-          "value": 1500
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 18000
-        },
-        {
-          "name": "Custom agents",
-          "value": 450
-        },
-        {
-          "name": "Memory files",
-          "value": 1800
-        },
-        {
-          "name": "Skills",
-          "value": 1200
-        },
-        {
-          "name": "Messages",
-          "value": 2530
-        },
-        {
-          "name": "Tools loaded this session",
-          "value": 1100
-        },
-        {
           "name": "Free space",
           "value": 142920
         },
         {
           "name": "Autocompact buffer",
           "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "value": 18000
+        },
+        {
+          "name": "System tools",
+          "value": 12400
+        },
+        {
+          "name": "System prompt",
+          "value": 3100
+        },
+        {
+          "name": "Messages",
+          "value": 2530
+        },
+        {
+          "name": "Memory files",
+          "value": 1800
+        },
+        {
+          "name": "MCP tools",
+          "value": 1500
+        },
+        {
+          "name": "Skills",
+          "value": 1200
+        },
+        {
+          "name": "Tools loaded this session",
+          "value": 1100
+        },
+        {
+          "name": "Custom agents",
+          "value": 450
         }
       ]
     },
@@ -2476,24 +2476,28 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
+          "name": "Free space",
+          "value": 144000
         },
         {
-          "name": "System tools",
-          "value": 12400
-        },
-        {
-          "name": "MCP tools",
-          "value": 300
+          "name": "Autocompact buffer",
+          "value": 33000
         },
         {
           "name": "MCP tools (deferred)",
           "value": 20600
         },
         {
-          "name": "Custom agents",
-          "value": 450
+          "name": "System tools",
+          "value": 12400
+        },
+        {
+          "name": "Messages",
+          "value": 3600
+        },
+        {
+          "name": "System prompt",
+          "value": 3100
         },
         {
           "name": "Memory files",
@@ -2504,16 +2508,12 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
           "value": 1200
         },
         {
-          "name": "Messages",
-          "value": 3600
+          "name": "Custom agents",
+          "value": 450
         },
         {
-          "name": "Free space",
-          "value": 144000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
+          "name": "MCP tools",
+          "value": 300
         }
       ]
     },
@@ -2825,24 +2825,32 @@ exports[`saved interactive /context output 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "System prompt",
-          "value": 3100
+          "name": "Free space",
+          "value": 126000
         },
         {
-          "name": "System tools",
-          "value": 12400
+          "name": "Autocompact buffer",
+          "value": 33000
         },
         {
-          "name": "MCP tools",
-          "value": 2600
+          "name": "Messages",
+          "value": 19500
         },
         {
           "name": "MCP tools (deferred)",
           "value": 18000
         },
         {
-          "name": "Custom agents",
-          "value": 450
+          "name": "System tools",
+          "value": 12400
+        },
+        {
+          "name": "System prompt",
+          "value": 3100
+        },
+        {
+          "name": "MCP tools",
+          "value": 2600
         },
         {
           "name": "Memory files",
@@ -2853,16 +2861,8 @@ exports[`saved interactive /context output 1`] = `
           "value": 1200
         },
         {
-          "name": "Messages",
-          "value": 19500
-        },
-        {
-          "name": "Free space",
-          "value": 126000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
+          "name": "Custom agents",
+          "value": 450
         }
       ]
     },
