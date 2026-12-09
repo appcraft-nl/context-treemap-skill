@@ -30,13 +30,6 @@ This repository is its own plugin marketplace. In a Claude Code session, run:
 /plugin install ctx --marketplace appcraft-nl/context-treemap-skill
 ```
 
-On Claude Code versions older than 2.1.275, add the marketplace first, then install:
-
-```
-/plugin marketplace add appcraft-nl/context-treemap-skill
-/plugin install ctx@appcraft-nl
-```
-
 Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Update with `/plugin marketplace update appcraft-nl`; remove with `/plugin uninstall ctx@appcraft-nl`.
 
 ### As a standalone skill
