@@ -12,10 +12,11 @@
 //            --no-open                don't open the browser
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
-import { execFileSync, execSync, spawn } from 'node:child_process';
+import { exec, execFile, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 // ---------- options ----------
 const args = process.argv.slice(2);
@@ -241,6 +242,7 @@ function liveSession(entries) {
 }
 
 // ---------- /context: read, parse, normalize ----------
+// `claude -p /context` takes 10–60s, so it runs in the background while the transcripts are read; `md` waits for it.
 let md, fresh = false, entries = null, snapshotAt = -1; // snapshotAt: index of the /context output in this session's transcript
 if (input === '-') md = readFileSync(0, 'utf8');
 else if (input) md = readFileSync(input, 'utf8');
@@ -254,10 +256,15 @@ else {
     const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
     // On Windows an npm-installed `claude` is a .cmd shim, which only starts through a shell.
     // A single command string avoids Node's DEP0190 warning for args combined with `shell`.
-    md = process.platform === 'win32' ? execSync('claude -p /context', opts) : execFileSync('claude', ['-p', '/context'], opts);
+    md = (process.platform === 'win32' ? promisify(exec)('claude -p /context', opts) : promisify(execFile)('claude', ['-p', '/context'], opts))
+      .then((r) => r.stdout);
     fresh = true;
   }
 }
+const live = entries ? liveSession(entries) : null;
+entries = null; // the transcript can be large; only the summaries are needed from here
+const history = scanHistory(historyScope);
+md = await md;
 
 // Markdown -> { meta: { Model, Tokens, … }, tables: { [section]: { headers, rows, more } } }.
 // Interactive /context cuts long tables short with an "and N more" row; it becomes `more: { count, value }`.
@@ -532,9 +539,6 @@ function usageSections(history, u) {
   return sections;
 }
 
-const live = entries ? liveSession(entries) : null;
-entries = null; // the transcript can be large; only the summaries are needed from here
-const history = scanHistory(historyScope);
 const { cats, used, counted } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const data = {

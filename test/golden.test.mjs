@@ -17,13 +17,18 @@ const script = join(here, '..', 'scripts', 'context-treemap.mjs');
 const fixtures = join(here, 'fixtures');
 const home = join(fixtures, 'home');
 
-function run(args, { sessionId } = {}) {
+// `claudeOutput`: a fixture the stub `claude` prints instead of failing, standing in for `claude -p /context`.
+function run(args, { sessionId, claudeOutput } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-test-'));
   try {
     const bin = join(tmp, 'bin');
     mkdirSync(bin);
-    if (process.platform === 'win32') writeFileSync(join(bin, 'claude.cmd'), '@echo stub claude must not run 1>&2\r\n@exit /b 97\r\n');
-    else { writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "stub claude must not run" >&2\nexit 97\n'); chmodSync(join(bin, 'claude'), 0o755); }
+    if (process.platform === 'win32') {
+      writeFileSync(join(bin, 'claude.cmd'), claudeOutput ? `@type "${claudeOutput}"\r\n` : '@echo stub claude must not run 1>&2\r\n@exit /b 97\r\n');
+    } else {
+      writeFileSync(join(bin, 'claude'), claudeOutput ? `#!/bin/sh\n/bin/cat '${claudeOutput}'\n` : '#!/bin/sh\necho "stub claude must not run" >&2\nexit 97\n');
+      chmodSync(join(bin, 'claude'), 0o755);
+    }
     const out = join(tmp, 'out.html');
     const env = {
       PATH: [bin, dirname(process.execPath)].join(delimiter),
@@ -83,6 +88,11 @@ test('exact split weighs redacted thinking like thinking when the reply has no t
   assert.match(data.header[2], /^exact/);
   const parts = data.nodes.find((n) => n.name === 'Messages').children;
   assert.ok(parts.find((c) => c.name === 'Thinking').value > 0, 'redacted thinking got no share of the reply');
+});
+
+test('live session with --fresh takes the categories from `claude -p /context`', (t) => {
+  // The session's own /context output is ignored, so no loaded tool is taken out of MCP tools.
+  t.assert.snapshot(run(['--history', 'none', '--fresh'], { sessionId: 'fixture-exact', claudeOutput: join(fixtures, 'context-print.md') }));
 });
 
 test('a live session without a /context output never runs claude', () => {

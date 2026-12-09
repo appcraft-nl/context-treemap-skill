@@ -777,6 +777,515 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
 }
 `;
 
+exports[`live session with --fresh takes the categories from \`claude -p /context\` 1`] = `
+{
+  "header": [
+    "fixture-model",
+    "30k / 200k (15%)",
+    "exact, last reply at 09:02 AM"
+  ],
+  "nodes": [
+    {
+      "name": "System prompt",
+      "value": 3100
+    },
+    {
+      "name": "System tools",
+      "value": 12400
+    },
+    {
+      "name": "MCP tools (loaded)",
+      "value": 300,
+      "note": "Tools whose full schema is in context. This /context output does not list them; enable \\"deferred tool schemas\\" for per-tool sizes."
+    },
+    {
+      "name": "MCP tools (deferred)",
+      "value": 20600,
+      "deferred": true,
+      "note": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+      "children": [
+        {
+          "name": "acme",
+          "children": [
+            {
+              "name": "search",
+              "full": "mcp__acme__search",
+              "value": 3021
+            },
+            {
+              "name": "fetch",
+              "full": "mcp__acme__fetch",
+              "value": 1648
+            },
+            {
+              "name": "export",
+              "full": "mcp__acme__export",
+              "value": 6592
+            }
+          ]
+        },
+        {
+          "name": "claude_ai_Notes",
+          "children": [
+            {
+              "name": "list_notes",
+              "full": "mcp__claude_ai_Notes__list_notes",
+              "value": 1373
+            },
+            {
+              "name": "create_note",
+              "full": "mcp__claude_ai_Notes__create_note",
+              "value": 2472
+            }
+          ]
+        },
+        {
+          "name": "widgets",
+          "children": [
+            {
+              "name": "render",
+              "full": "mcp__widgets__render",
+              "value": 3571
+            }
+          ]
+        },
+        {
+          "name": "ledger",
+          "children": [
+            {
+              "name": "balance",
+              "full": "mcp__ledger__balance",
+              "value": 1923
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Custom agents",
+      "value": 450,
+      "children": [
+        {
+          "name": "Project",
+          "children": [
+            {
+              "name": "reviewer",
+              "full": "reviewer",
+              "value": 250
+            }
+          ]
+        },
+        {
+          "name": "User",
+          "children": [
+            {
+              "name": "planner",
+              "full": "planner",
+              "value": 200
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Memory files",
+      "value": 1800,
+      "children": [
+        {
+          "name": "User",
+          "children": [
+            {
+              "name": ".claude/CLAUDE.md",
+              "full": "/home/fixture/.claude/CLAUDE.md",
+              "value": 1200
+            }
+          ]
+        },
+        {
+          "name": "Project",
+          "children": [
+            {
+              "name": "fixture-project/CLAUDE.md",
+              "full": "/work/fixture-project/CLAUDE.md",
+              "value": 600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Skills",
+      "value": 1200,
+      "children": [
+        {
+          "name": "User",
+          "children": [
+            {
+              "name": "demo-skill",
+              "full": "demo-skill",
+              "value": 400
+            }
+          ]
+        },
+        {
+          "name": "Plugin",
+          "children": [
+            {
+              "name": "pdf-tools",
+              "full": "pdf-tools",
+              "value": 350
+            },
+            {
+              "name": "plugin-x:lint",
+              "full": "plugin-x:lint",
+              "value": 250
+            }
+          ]
+        },
+        {
+          "name": "Project",
+          "children": [
+            {
+              "name": "idle-skill",
+              "full": "idle-skill",
+              "value": 150
+            },
+            {
+              "name": "other-skill",
+              "full": "other-skill",
+              "value": 50
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Other at start",
+      "value": 5760,
+      "note": "Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot."
+    },
+    {
+      "name": "Messages",
+      "value": 4221,
+      "children": [
+        {
+          "name": "Your messages & commands",
+          "value": 763
+        },
+        {
+          "name": "Claude's replies",
+          "value": 315
+        },
+        {
+          "name": "Thinking",
+          "value": 100
+        },
+        {
+          "name": "Images",
+          "value": 1691
+        },
+        {
+          "name": "System reminders & attachments",
+          "value": 49
+        },
+        {
+          "name": "Tool calls",
+          "children": [
+            {
+              "name": "built-in",
+              "children": [
+                {
+                  "name": "ToolSearch",
+                  "full": "ToolSearch",
+                  "calls": 1,
+                  "input": 200,
+                  "result": 0,
+                  "max": 200,
+                  "value": 200
+                }
+              ]
+            },
+            {
+              "name": "acme",
+              "children": [
+                {
+                  "name": "search",
+                  "full": "mcp__acme__search",
+                  "calls": 1,
+                  "input": 45,
+                  "result": 610,
+                  "max": 655,
+                  "value": 655
+                }
+              ]
+            },
+            {
+              "name": "skills",
+              "children": [
+                {
+                  "name": "demo-skill",
+                  "full": "Skill › demo-skill",
+                  "calls": 1,
+                  "input": 60,
+                  "result": 8,
+                  "max": 68,
+                  "value": 68
+                }
+              ]
+            },
+            {
+              "name": "claude_ai_Notes",
+              "children": [
+                {
+                  "name": "list_notes",
+                  "full": "mcp__claude_ai_Notes__list_notes",
+                  "calls": 1,
+                  "input": 80,
+                  "result": 300,
+                  "max": 380,
+                  "value": 380
+                }
+              ]
+            }
+          ],
+          "note": "Inputs and results of tool calls in this conversation."
+        }
+      ],
+      "note": "This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated."
+    },
+    {
+      "name": "Tools loaded this session",
+      "value": 800,
+      "children": [
+        {
+          "name": "acme",
+          "children": [
+            {
+              "name": "search",
+              "full": "mcp__acme__search",
+              "value": 800
+            }
+          ]
+        }
+      ],
+      "note": "Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them."
+    },
+    {
+      "name": "Free space",
+      "value": 136970,
+      "empty": true
+    },
+    {
+      "name": "Autocompact buffer",
+      "value": 33000,
+      "empty": true
+    }
+  ],
+  "sidebar": [
+    {
+      "title": "Categories",
+      "hue": 210,
+      "rows": [
+        {
+          "name": "System prompt",
+          "value": 3100
+        },
+        {
+          "name": "System tools",
+          "value": 12400
+        },
+        {
+          "name": "MCP tools",
+          "value": 300
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "value": 20600
+        },
+        {
+          "name": "Custom agents",
+          "value": 450
+        },
+        {
+          "name": "Memory files",
+          "value": 1800
+        },
+        {
+          "name": "Skills",
+          "value": 1200
+        },
+        {
+          "name": "Other at start",
+          "value": 5760
+        },
+        {
+          "name": "Messages",
+          "value": 4221
+        },
+        {
+          "name": "Tools loaded this session",
+          "value": 800
+        },
+        {
+          "name": "Free space",
+          "value": 136970
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        }
+      ]
+    },
+    {
+      "title": "Messages",
+      "hue": 330,
+      "note": "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.",
+      "rows": [
+        {
+          "name": "Images",
+          "value": 1691
+        },
+        {
+          "name": "Your messages & commands",
+          "value": 763
+        },
+        {
+          "name": "Tool calls › acme",
+          "title": "acme",
+          "value": 655
+        },
+        {
+          "name": "Tool calls › claude.ai › Notes",
+          "title": "claude_ai_Notes",
+          "value": 380
+        },
+        {
+          "name": "Claude's replies",
+          "value": 315
+        },
+        {
+          "name": "Tool calls › built-in",
+          "title": "built-in",
+          "value": 200
+        },
+        {
+          "name": "Thinking",
+          "value": 100
+        },
+        {
+          "name": "Tool calls › skills",
+          "title": "skills",
+          "value": 68
+        },
+        {
+          "name": "System reminders & attachments",
+          "value": 49
+        }
+      ]
+    },
+    {
+      "title": "MCP tool schemas by server",
+      "hue": 12,
+      "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
+      "rows": [
+        {
+          "name": "acme  ·  3 tools",
+          "title": "acme",
+          "value": 4100
+        },
+        {
+          "name": "claude.ai › Notes  ·  2 tools",
+          "title": "claude_ai_Notes",
+          "value": 1400
+        },
+        {
+          "name": "widgets  ·  1 tools",
+          "title": "widgets",
+          "value": 1300
+        },
+        {
+          "name": "ledger  ·  1 tools",
+          "title": "ledger",
+          "value": 700
+        }
+      ]
+    },
+    {
+      "title": "Heaviest MCP tool schemas",
+      "hue": 12,
+      "rows": [
+        {
+          "name": "export  (acme)",
+          "title": "mcp__acme__export",
+          "value": 2400
+        },
+        {
+          "name": "render  (widgets)",
+          "title": "mcp__widgets__render",
+          "value": 1300
+        },
+        {
+          "name": "search  (acme)",
+          "title": "mcp__acme__search",
+          "value": 1100
+        },
+        {
+          "name": "create_note  (Notes)",
+          "title": "mcp__claude_ai_Notes__create_note",
+          "value": 900
+        },
+        {
+          "name": "balance  (ledger)",
+          "title": "mcp__ledger__balance",
+          "value": 700
+        },
+        {
+          "name": "fetch  (acme)",
+          "title": "mcp__acme__fetch",
+          "value": 600
+        },
+        {
+          "name": "list_notes  (Notes)",
+          "title": "mcp__claude_ai_Notes__list_notes",
+          "value": 500
+        }
+      ]
+    },
+    {
+      "title": "Heaviest skills",
+      "hue": 55,
+      "rows": [
+        {
+          "name": "demo-skill",
+          "full": "demo-skill",
+          "value": 400
+        },
+        {
+          "name": "pdf-tools",
+          "full": "pdf-tools",
+          "value": 350
+        },
+        {
+          "name": "plugin-x:lint",
+          "full": "plugin-x:lint",
+          "value": 250
+        },
+        {
+          "name": "idle-skill",
+          "full": "idle-skill",
+          "value": 150
+        },
+        {
+          "name": "other-skill",
+          "full": "other-skill",
+          "value": 50
+        }
+      ]
+    }
+  ]
+}
+`;
+
 exports[`live session with API usage (exact split) 1`] = `
 {
   "header": [
