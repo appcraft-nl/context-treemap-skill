@@ -1,0 +1,12 @@
+{
+  "name": "appcraft-nl",
+  "owner": { "name": "appcraft-nl" },
+  "description": "Claude Code plugins by appcraft-nl",
+  "plugins": [
+    {
+      "name": "ctx",
+      "source": "./",
+      "description": "Interactive SequoiaView-style treemap of Claude Code /context usage: MCP tools, skills, messages and tool calls by token cost."
+    }
+  ]
+}
