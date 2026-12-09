@@ -10,12 +10,17 @@
 //            --days <n>               only transcripts from the last n days
 //            --fresh                  ignore the session's /context output; always run `claude -p /context`
 //            --no-open                don't open the browser
+//            --serve                  keep the page live: a background server on 127.0.0.1 watches this session's
+//                                     transcript and pushes every change to the page (SSE); prints its URL and returns
+//            --stop                   stop this session's live server
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { exec, execFile, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 // ---------- options ----------
@@ -94,13 +99,22 @@ function sessionTranscript() {
   for (const d of readdirSync(projectsRoot)) { const p = join(projectsRoot, d, id + '.jsonl'); if (existsSync(p)) return p; }
   return null;
 }
-function readEntries(file) {
-  const entries = [];
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (!line) continue;
-    try { entries.push(JSON.parse(line)); } catch {}
+// The entries of the complete lines after byte `from`, and the offset after the last of them. A line still being
+// written has no newline yet: it is left for the next read, which is how --serve follows a growing transcript.
+function readEntries(file, from = 0) {
+  const fd = openSync(file, 'r');
+  try {
+    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.max(0, size - from));
+    if (buf.length) readSync(fd, buf, 0, buf.length, from);
+    const end = buf.lastIndexOf(10) + 1, entries = [];
+    for (const line of buf.subarray(0, end).toString('utf8').split('\n')) {
+      if (!line) continue;
+      try { entries.push(JSON.parse(line)); } catch {}
+    }
+    return { entries, next: from + end, size };
+  } finally {
+    closeSync(fd);
   }
-  return entries;
 }
 const contentOf = (o) => (o.isSidechain || !Array.isArray(o.message?.content) ? [] : o.message.content);
 const isContextOutput = (o) => o.type === 'user' && typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage');
@@ -348,14 +362,66 @@ function liveSession(entries) {
   return split;
 }
 
+// ---------- --serve and --stop: the launcher ----------
+// `--serve` starts this script again as a detached server (marked by SERVER_ENV) and waits only until it is listening:
+// the server does all the work once, sends back its URL and summary, and keeps running after this process returns.
+// One server per session; its pid, URL and arguments are kept in a state file, so running --serve again reuses it.
+const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER';
+const isServer = flag('--serve') && process.env[SERVER_ENV] === '1';
+const statePath = join(tmpdir(), 'context-treemap-' + (process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session') + '.json');
+const serverKey = () => JSON.stringify(args.filter((a) => a !== '--serve' && a !== '--no-open'));
+const fail = (msg) => { console.error(msg); process.exit(1); };
+// stdout to a pipe is asynchronous on macOS: let it drain before exiting, or the summary gets cut off.
+const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).then(() => process.exit(0));
+if (flag('--stop')) { stopServer(true); await exitAfterOutput(); }
+if (flag('--serve') && !isServer) { await launchServer(); await exitAfterOutput(); }
+
+function readState() { // the running server of this session, or null
+  try { const s = JSON.parse(readFileSync(statePath, 'utf8')); process.kill(s.pid, 0); return s; } catch { return null; }
+}
+function stopServer(say) {
+  const s = readState();
+  if (s) try { process.kill(s.pid, 'SIGTERM'); } catch {}
+  rmSync(statePath, { force: true });
+  if (say) console.log(s ? 'Stopped the live treemap at ' + s.url : 'No live treemap is running for this session.');
+}
+async function launchServer() {
+  if (input) fail('--serve follows a live session; it cannot watch a saved /context dump.');
+  if (!sessionTranscript()) fail("--serve needs this session's transcript (CLAUDE_CODE_SESSION_ID): run it inside Claude Code.");
+  const running = readState();
+  if (running?.key === serverKey()) { // 409: the server saw a newer /context output, so a new one should start
+    const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
+    if (text != null) return report(running.url, text, []);
+  }
+  if (running) stopServer(false);
+  const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], {
+    detached: true, windowsHide: true, stdio: ['ignore', log, log, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1' },
+  });
+  closeSync(log);
+  process.stderr.write('Starting the live treemap server …\n');
+  const ready = await new Promise((r) => { child.once('message', r); child.once('exit', () => r(null)); child.once('error', () => r(null)); });
+  if (!ready) { process.stderr.write(readFileSync(logPath, 'utf8')); fail('The live treemap server did not start; its log is ' + logPath); }
+  child.removeAllListeners(); child.disconnect(); child.unref();
+  report(ready.url, ready.summary, ready.warnings);
+}
+// What both modes print: the page's location, then the summary.
+function report(where, text, warnings) {
+  for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
+  console.log(where);
+  console.log('\n' + text);
+  if (!flag('--no-open')) openInBrowser(where);
+}
+
 // ---------- /context: read, parse, normalize ----------
 // `claude -p /context` takes 10–60s, so it runs in the background while the transcripts are read; `md` waits for it.
-let md, fresh = false, entries = null, snapshotAt = -1; // snapshotAt: index of the /context output in this session's transcript
+// snapshotAt: index of the /context output in this session's transcript; offset: bytes of the transcript read so far.
+let md, fresh = false, transcript = null, entries = null, offset = 0, snapshotAt = -1;
 if (input === '-') md = readFileSync(0, 'utf8');
 else if (input) md = readFileSync(input, 'utf8');
 else {
-  const file = sessionTranscript();
-  entries = file ? readEntries(file) : null;
+  transcript = sessionTranscript();
+  if (transcript) ({ entries, next: offset } = readEntries(transcript));
   snapshotAt = entries && !flag('--fresh') ? entries.findLastIndex(isContextOutput) : -1;
   if (snapshotAt >= 0) md = entries[snapshotAt].message.content;
   else {
@@ -369,7 +435,7 @@ else {
   }
 }
 const live = entries ? liveSession(entries) : null;
-entries = null; // the transcript can be large; only the summaries are needed from here
+if (!isServer) entries = null; // the transcript can be large; only the server needs it again
 const history = scanHistory(historyScope);
 md = await md;
 
@@ -682,21 +748,92 @@ function usageSections(history, u) {
   return sections;
 }
 
-const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
-for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
-const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const data = {
-  header: live
-    ? [meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
-      live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
-      ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : [])]
-    : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
-  nodes: cats.map((c) => categoryNode(c, live, counted)),
-  sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history)],
-};
+// The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
+// Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
+function buildData(live) {
+  const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
+  const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const data = {
+    header: live
+      ? [meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
+        live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
+        ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : [])]
+      : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
+    nodes: cats.map((c) => categoryNode(c, live, counted)),
+    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history)],
+  };
+  return { data, warnings };
+}
+
+if (isServer) await serve();
+else {
+  const { data, warnings } = buildData(live);
+  writeFileSync(outPath, page(data, false));
+  report(outPath, summary(data), warnings);
+}
+
+// ---------- the live server (--serve) ----------
+// Serves the page at /, pushes the page model at /events (SSE) whenever the transcript changes, and the summary at
+// /summary. Claude Code appends to the transcript as replies, tool results and attachments arrive; each poll reads only
+// the new complete lines and rebuilds the model from the whole session. It stops when no page has been open for a while.
+async function serve() {
+  const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
+  const clients = new Set();
+  let { data, warnings } = buildData(live), json = JSON.stringify(data), port = 0, idle;
+  // A /context run after the server started isn't used: its categories were read at startup. Say so on the page, and
+  // make /summary answer 409 so the next --serve starts a server that reads it.
+  let stale = false;
+  const send = (res) => res.write('data: ' + json + '\n\n');
+  const server = createServer((req, res) => {
+    // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
+    if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
+    const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, true));
+    else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
+    else if (path === '/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      send(res); // the page may be older than the model
+      clients.add(res); keepAlive();
+      req.on('close', () => { clients.delete(res); keepAlive(); });
+    } else res.writeHead(404).end();
+  });
+  function keepAlive() { clearTimeout(idle); if (!clients.size) idle = setTimeout(shutdown, IDLE_MS); }
+  function update() {
+    let r;
+    try { r = readEntries(transcript, offset); } catch { return; } // it may be mid-rename; the next poll retries
+    if (r.size < offset) r = { ...readEntries(transcript), reset: true }; // rewritten: read it again from the start
+    if (!r.entries.length && !r.reset) return;
+    if (r.reset) entries = r.entries; else entries.push(...r.entries);
+    offset = r.next;
+    if (!flag('--fresh') && entries.findLastIndex(isContextOutput) > snapshotAt) stale = true;
+    data = buildData(liveSession(entries)).data;
+    if (stale) data.header.push('newer /context output: run with --serve again to use it');
+    const next = JSON.stringify(data);
+    if (next !== json) { json = next; clients.forEach(send); }
+  }
+  function shutdown() {
+    unwatchFile(transcript);
+    for (const c of clients) c.end();
+    server.close();
+    try { if (JSON.parse(readFileSync(statePath, 'utf8')).pid === process.pid) rmSync(statePath); } catch {}
+    process.exit(0);
+  }
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  port = server.address().port;
+  const url = 'http://127.0.0.1:' + port + '/';
+  watchFile(transcript, { interval: POLL_MS }, update);
+  setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
+  process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
+  keepAlive();
+  writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey() }));
+  process.send({ url, summary: summary(data), warnings });
+  process.disconnect();
+}
 
 // ---------- HTML ----------
-const html = `<!DOCTYPE html>
+// `live`: the page came from the server and follows its /events stream.
+function page(data, live) {
+  return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Context treemap</title>
 <style>
@@ -724,6 +861,16 @@ const html = `<!DOCTYPE html>
   .bar { grid-column: 1 / -1; height:4px; background:#262b36; border-radius:2px; overflow:hidden; }
   .bar i { display:block; height:100%; }
   .note { color:var(--dim); font-size:12px; }
+  #live { white-space:nowrap; display:flex; align-items:center; gap:7px; color:var(--dim); }
+  #live[hidden] { display:none; }
+  #live i { width:9px; height:9px; border-radius:50%; border:1.5px solid currentColor; }
+  #live.on { color:#6fcf8a; } #live.on i { background:currentColor; }
+  #live.blink i { animation: blink 1s ease-out; } /* restarted for every update */
+  @keyframes blink {
+    0%, 50%, 100% { opacity:1; box-shadow:0 0 0 0 #6fcf8a00; }
+    10% { box-shadow:0 0 0 0 #6fcf8acc; }
+    25%, 75% { opacity:.15; box-shadow:0 0 0 7px #6fcf8a00; }
+  }
 </style></head>
 <body>
 <header>
@@ -732,12 +879,14 @@ const html = `<!DOCTYPE html>
   <label><input type="checkbox" id="deferred"> deferred tool schemas</label>
   <label><input type="checkbox" id="free"> free space &amp; buffer</label>
   <span id="crumbs"></span>
+  <span id="live" hidden><i></i><span></span></span>
 </header>
 <div id="wrap"><canvas id="c"></canvas></div>
 <aside id="side"></aside>
 <div id="tip"></div>
 <script>
-const DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
+let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
+const LIVE = ${live};
 const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
@@ -925,13 +1074,18 @@ function crumbs() {
 }
 
 // ---------- header and sidebar ----------
-document.getElementById('stat').textContent = DATA.header.filter(Boolean).join(' · ');
-document.getElementById('side').innerHTML = DATA.sidebar.map((s) => {
-  const mx = Math.max(...s.rows.map((r) => r.value));
-  return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '') + s.rows.map((r) =>
-    '<div class="row"><span class="n" title="' + esc(r.title || r.name) + '">' + esc(r.name) + '</span><span class="v">' + fmt(r.value) + '</span>'
-    + '<div class="bar"><i style="width:' + (100 * r.value / mx) + '%;background:hsl(' + s.hue + ' 60% 55%)"></i></div></div>').join('');
-}).join('');
+function panels() {
+  document.getElementById('stat').textContent = DATA.header.filter(Boolean).join(' · ');
+  const side = document.getElementById('side'), scroll = side.scrollTop;
+  side.innerHTML = DATA.sidebar.map((s) => {
+    const mx = Math.max(...s.rows.map((r) => r.value));
+    return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '') + s.rows.map((r) =>
+      '<div class="row"><span class="n" title="' + esc(r.title || r.name) + '">' + esc(r.name) + '</span><span class="v">' + fmt(r.value) + '</span>'
+      + '<div class="bar"><i style="width:' + (100 * r.value / mx) + '%;background:hsl(' + s.hue + ' 60% 55%)"></i></div></div>').join('');
+  }).join('');
+  side.scrollTop = scroll;
+}
+panels();
 
 // ---------- browser history: the URL hash holds the zoom path ----------
 // (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
@@ -960,12 +1114,26 @@ const retoggle = () => {
 for (const id of ['deferred', 'free']) document.getElementById(id).onchange = retoggle;
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 80); });
 applyHash();
-</script></body></html>`;
 
-writeFileSync(outPath, html);
-console.log(outPath);
-console.log('\n' + summary(data));
-if (!flag('--no-open')) openInBrowser(outPath);
+// ---------- live updates: the server pushes the whole model on every change; the zoom path stays ----------
+if (LIVE) {
+  const live = document.getElementById('live'), label = live.querySelector('span'), events = new EventSource('/events');
+  const connected = (on) => { live.classList.toggle('on', on); label.textContent = on ? 'live' : 'reconnecting'; };
+  // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
+  const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
+  let last = JSON.stringify(DATA);
+  live.hidden = false;
+  events.onopen = () => connected(true);
+  events.onerror = () => connected(false);
+  events.onmessage = (e) => {
+    if (e.data === last) return;
+    last = e.data; DATA = JSON.parse(e.data);
+    tip.style.display = 'none';
+    panels(); retoggle(); blink();
+  };
+}
+</script></body></html>`;
+}
 
 // The page model as short Markdown, printed after the path so Claude can report the numbers without reading the page.
 // The categories are the top level of the treemap; the other sidebar sections carry the breakdowns.
@@ -979,15 +1147,15 @@ function summary({ header, nodes, sidebar }) {
   return out.join('\n');
 }
 
-// Open with the OS default handler; if that fails, the printed path is enough.
-function openInBrowser(file) {
+// Open a file or URL with the OS default handler; if that fails, the printed path is enough.
+function openInBrowser(target) {
   // Without a display, xdg-open fails silently (or grabs a terminal browser), so say why nothing opened.
   if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
-    process.stderr.write('No display found; open the file above in a browser.\n');
+    process.stderr.write('No display found; open the address above in a browser.\n');
     return;
   }
   const cmd = { darwin: 'open', win32: 'explorer.exe' }[process.platform] ?? 'xdg-open';
-  const child = spawn(cmd, [file], { stdio: 'ignore', detached: true });
-  child.on('error', () => process.stderr.write(`Could not start ${cmd}; open the file above in a browser.\n`));
+  const child = spawn(cmd, [target], { stdio: 'ignore', detached: true });
+  child.on('error', () => process.stderr.write(`Could not start ${cmd}; open the address above in a browser.\n`));
   child.unref();
 }

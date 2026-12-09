@@ -57,7 +57,7 @@ Inside Claude Code, run:
 
 Options go after the command, e.g. `/context-treemap --history all`.
 
-It writes a single self-contained HTML file and opens it. Run it again whenever you want to see the latest state. The first run in a session can take 10–60 seconds.
+It writes a single self-contained HTML file and opens it. Run it again whenever you want to see the latest state, or use `--serve` to have the page follow the conversation as it happens. The first run in a session can take 10–60 seconds.
 
 | Option | Effect |
 |---|---|
@@ -67,6 +67,8 @@ It writes a single self-contained HTML file and opens it. Run it again whenever 
 | `-o <file>` | Output path. The default is `$TMPDIR/context-treemap.html`. |
 | `<file>` or `-` | Parse a saved `/context` markdown dump, or read it from stdin. |
 | `--no-open` | Write the file without opening a browser. |
+| `--serve` | Keep the page live: a small background server on `127.0.0.1` watches the session's transcript and pushes each change to the page over server-sent events, keeping your zoom position. It updates as replies, tool results and attachments are written, not token by token. Running it again reuses the server; it stops 10 minutes after the last page closes. |
+| `--stop` | Stop this session's live server. |
 
 You can also run the script directly, outside Claude Code:
 

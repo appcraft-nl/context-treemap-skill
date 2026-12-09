@@ -50,7 +50,7 @@ function runOnce(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
     const stdout = execFileSync(process.execPath, [script, ...args, '-o', out, '--no-open'], { cwd: tmp, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const [path, ...rest] = stdout.split('\n');
     assert.equal(path, out);
-    const m = readFileSync(out, 'utf8').match(/^const DATA = (.*);$/m);
+    const m = readFileSync(out, 'utf8').match(/^let DATA = (.*);$/m);
     assert.ok(m, 'page has no DATA line');
     return { data: JSON.parse(m[1]), summary: rest.join('\n').trim() };
   } finally {
