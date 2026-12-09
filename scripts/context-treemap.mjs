@@ -10,16 +10,17 @@
 //            --days <n>               only transcripts from the last n days
 //            --fresh                  ignore the session; always run `claude -p /context`
 //            --no-open                don't open the browser
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, execSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const VALUE_FLAGS = ['-o', '--history', '--days'];
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const outPath = opt('-o', join(tmpdir(), 'context-treemap.html'));
+// Absolute, so the opener (e.g. Explorer, which ignores our cwd) finds it and the printed path works anywhere.
+const outPath = resolve(opt('-o', join(tmpdir(), 'context-treemap.html')));
 const historyScope = opt('--history', 'project');
 const days = Number(opt('--days', 0)) || 0;
 const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FLAGS.includes(args[i - 1]));
@@ -134,8 +135,10 @@ else {
   else {
     if (file) process.stderr.write('No /context output in this session yet (run /context first to see this conversation).\n');
     process.stderr.write('Running `claude -p /context` …\n');
+    const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
     // On Windows an npm-installed `claude` is a .cmd shim, which only starts through a shell.
-    md = execFileSync('claude', ['-p', '/context'], { encoding: 'utf8', maxBuffer: 64 << 20, shell: process.platform === 'win32' });
+    // A single command string avoids Node's DEP0190 warning for args combined with `shell`.
+    md = process.platform === 'win32' ? execSync('claude -p /context', opts) : execFileSync('claude', ['-p', '/context'], opts);
     source = { kind: 'fresh' };
   }
 }
@@ -607,6 +610,11 @@ if (!flag('--no-open')) openInBrowser(outPath);
 
 // Open with the OS default handler; if that fails, the printed path is enough.
 function openInBrowser(file) {
+  // Without a display, xdg-open fails silently (or grabs a terminal browser), so say why nothing opened.
+  if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+    process.stderr.write('No display found; open the file above in a browser.\n');
+    return;
+  }
   const cmd = { darwin: 'open', win32: 'explorer.exe' }[process.platform] ?? 'xdg-open';
   const child = spawn(cmd, [file], { stdio: 'ignore', detached: true });
   child.on('error', () => process.stderr.write(`Could not start ${cmd}; open the file above in a browser.\n`));
