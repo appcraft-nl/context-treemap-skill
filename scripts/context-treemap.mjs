@@ -46,6 +46,7 @@ const num = (s) => {
 };
 const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(Math.round(n)));
 const sum = (xs, f = (x) => x.value) => xs.reduce((s, x) => s + f(x), 0);
+const byValue = (a, b) => b.value - a.value;
 const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : n.value), 0);
 const serverLabel = (name) => name.replace(/^claude_ai_/, 'claude.ai › ');
 // Scale the leaves under `nodes` so they add up to `total`: a tile then always matches the category total it stands for.
@@ -111,10 +112,34 @@ const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record'
 const contextStart = (entries) => entries.findLastIndex((o) => o.type === 'system' && o.subtype === 'compact_boundary') + 1;
 
 // ---------- the session's messages ----------
+// A tool call by id, created on first sight: { name, skill, input, result }.
+const call = (calls, id) => calls.get(id) ?? calls.set(id, { input: 0, result: 0 }).get(id);
 // Both splits return { exact, buckets, tools, loaded } where `tools` is server -> tool groups of calls and
 // `loaded` maps each tool ToolSearch loaded to { at: entry index, value: tokens, or null if unknown }.
 const BUCKETS = ['Your messages & commands', "Claude's replies", 'Thinking', 'Images', 'System reminders & attachments'];
 const [YOU, REPLIES, THINKING, IMAGES, REMINDERS] = BUCKETS;
+
+// What one transcript entry put into context, as items weighted ≈ chars/4; both splits share these rules.
+// An item is { bucket, w } for text, thinking, images and attachments; { id, name, skill, w } for a tool call's
+// input; or { result, w, loads, at } for a tool result (`loads`: the tools a ToolSearch result loaded).
+function itemsOf(o, i) {
+  if (o.isSidechain) return [];
+  if (o.type === 'attachment') return INTERNAL_ATTACHMENTS.has(o.attachment?.type) ? [] : [{ bucket: REMINDERS, w: estTok(JSON.stringify(o.attachment ?? {})) }];
+  if (o.type !== 'user' && o.type !== 'assistant') return [];
+  const text = o.type === 'user' ? YOU : REPLIES, c = o.message?.content;
+  if (typeof c === 'string') return [{ bucket: text, w: estTok(c) }];
+  return contentOf(o).flatMap((b) => {
+    switch (b.type) {
+      case 'text': return [{ bucket: text, w: estTok(b.text) }];
+      case 'image': return [{ bucket: IMAGES, w: estTok(b) }];
+      case 'thinking': return [{ bucket: THINKING, w: estTok(b.thinking) }];
+      case 'redacted_thinking': return [{ bucket: THINKING, w: estTok(b.data) }];
+      case 'tool_use': return [{ id: b.id, name: b.name, skill: skillOf(b), w: estTok(JSON.stringify(b.input ?? {})) }];
+      case 'tool_result': return [{ result: b.tool_use_id, w: estTok(b.content), loads: loadedBy(b), at: i }];
+      default: return [];
+    }
+  });
+}
 
 // Exact split from the usage the API reports with every reply:
 //   context(first reply) + every reply's output + every step's new input = context(last reply)
@@ -123,8 +148,9 @@ const [YOU, REPLIES, THINKING, IMAGES, REMINDERS] = BUCKETS;
 // Only the split inside one reply or one step is estimated, in proportion to ≈ chars/4.
 function exactSplit(entries, start) {
   const ctx = (u) => (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-  // API calls in order, each with the blocks it produced and the items that arrived before it.
+  // API calls in order, each with the items it produced and the items that arrived before it.
   // One reply can span several entries (one per content block) that share a message id.
+  // Assistant entries without usage (none from the API) add nothing.
   const calls = [], byId = new Map();
   let gap = [];
   for (let i = start; i < entries.length; i++) {
@@ -132,26 +158,15 @@ function exactSplit(entries, start) {
     if (o.isSidechain) continue;
     if (o.type === 'assistant' && o.message?.usage) {
       const id = o.message.id ?? 'entry' + i;
-      if (!byId.has(id)) { byId.set(id, { time: o.timestamp, blocks: [], before: gap }); calls.push(byId.get(id)); gap = []; }
+      if (!byId.has(id)) { byId.set(id, { time: o.timestamp, items: [], before: gap }); calls.push(byId.get(id)); gap = []; }
       const c = byId.get(id);
       c.usage = o.message.usage; // the last entry of a reply carries its final usage
-      c.blocks.push(...contentOf(o));
-    } else if (o.type === 'user') {
-      const c = o.message?.content;
-      if (typeof c === 'string') gap.push({ bucket: YOU, w: estTok(c) });
-      else for (const b of contentOf(o)) {
-        if (b.type === 'tool_result') gap.push({ result: b.tool_use_id, w: estTok(b.content), loads: loadedBy(b), at: i });
-        else if (b.type === 'text') gap.push({ bucket: YOU, w: estTok(b.text) });
-        else if (b.type === 'image') gap.push({ bucket: IMAGES, w: 1500 });
-      }
-    } else if (o.type === 'attachment' && !INTERNAL_ATTACHMENTS.has(o.attachment?.type)) {
-      gap.push({ bucket: REMINDERS, w: estTok(JSON.stringify(o.attachment ?? {})) });
-    }
+      c.items.push(...itemsOf(o, i));
+    } else if (o.type !== 'assistant') gap.push(...itemsOf(o, i));
   }
   if (!calls.length) return null;
   const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
   const toolCalls = new Map(), loaded = new Map();
-  const call = (id) => toolCalls.get(id) ?? toolCalls.set(id, { input: 0, result: 0 }).get(id);
   // Share `total` over items in proportion to their weights; with no weights it goes to `fallback`.
   const share = (items, total, give, fallback) => {
     const w = sum(items, (x) => x.w);
@@ -169,20 +184,14 @@ function exactSplit(entries, start) {
         for (const { name, at } of loads) loaded.set(name, { at, value: (loaded.get(name)?.value ?? 0) + extra / loads.length });
         rest = d - extra;
       }
-      share(c.before, rest, (x, v) => { if (x.result) call(x.result).result += v; else buckets[x.bucket] += v; }, (v) => { buckets[REMINDERS] += v; });
+      share(c.before, rest, (x, v) => { if (x.result) call(toolCalls, x.result).result += v; else buckets[x.bucket] += v; }, (v) => { buckets[REMINDERS] += v; });
     }
-    // What this reply added: its thinking exactly, the rest split over its text and tool inputs.
+    // What this reply added: its thinking exactly when the API says, the rest split over its other items.
     const out = c.usage.output_tokens ?? 0, think = Math.min(out, c.usage.output_tokens_details?.thinking_tokens ?? 0);
     buckets[THINKING] += think;
-    const items = [];
-    for (const b of c.blocks) {
-      if (b.type === 'text') items.push({ bucket: REPLIES, w: estTok(b.text) });
-      else if (b.type === 'tool_use') {
-        Object.assign(call(b.id), { name: b.name, skill: skillOf(b) });
-        items.push({ id: b.id, w: estTok(JSON.stringify(b.input ?? {})) });
-      } else if (!think && b.type === 'thinking') items.push({ bucket: THINKING, w: estTok(b.thinking) });
-    }
-    share(items, out - think, (x, v) => { if (x.id) call(x.id).input += v; else buckets[x.bucket] += v; }, (v) => { buckets[REPLIES] += v; });
+    for (const x of c.items) if (x.id) Object.assign(call(toolCalls, x.id), { name: x.name, skill: x.skill });
+    const items = think ? c.items.filter((x) => x.bucket !== THINKING) : c.items;
+    share(items, out - think, (x, v) => { if (x.id) call(toolCalls, x.id).input += v; else buckets[x.bucket] += v; }, (v) => { buckets[REPLIES] += v; });
   });
   const last = calls.at(-1);
   return {
@@ -199,30 +208,17 @@ function estimateSplit(entries, start) {
   const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
   const calls = new Map(), loaded = new Map();
   for (let i = start; i < entries.length; i++) {
-    const o = entries[i];
-    if (o.isSidechain) continue;
-    if (o.type === 'attachment' && !INTERNAL_ATTACHMENTS.has(o.attachment?.type)) { buckets[REMINDERS] += estTok(JSON.stringify(o.attachment ?? {})); continue; }
-    if (o.type !== 'user' && o.type !== 'assistant') continue;
-    const textKey = o.type === 'user' ? YOU : REPLIES;
-    const c = o.message?.content;
-    if (typeof c === 'string') { buckets[textKey] += estTok(c); continue; }
-    for (const b of contentOf(o)) {
-      if (b.type === 'tool_use') { Object.assign(call(calls, b.id), { name: b.name, skill: skillOf(b), input: estTok(JSON.stringify(b.input ?? {})) }); continue; }
-      if (b.type === 'tool_result') {
-        call(calls, b.tool_use_id).result = estTok(b.content);
-        for (const name of loadedBy(b)) loaded.set(name, { at: i, value: null }); // sized from /context later
-        continue;
-      }
-      if (b.type === 'text') buckets[textKey] += estTok(b.text);
-      else if (b.type === 'thinking') buckets[THINKING] += estTok(b.thinking);
-      else if (b.type === 'redacted_thinking') buckets[THINKING] += estTok(b.data);
-      else if (b.type === 'image') buckets[IMAGES] += 1500;
+    for (const x of itemsOf(entries[i], i)) {
+      if (x.id) Object.assign(call(calls, x.id), { name: x.name, skill: x.skill }).input += x.w;
+      else if (x.result) {
+        call(calls, x.result).result += x.w;
+        for (const name of x.loads) loaded.set(name, { at: x.at, value: null }); // sized from /context later
+      } else buckets[x.bucket] += x.w;
     }
   }
   const last = entries.findLast((o) => o.timestamp);
   return { exact: false, time: last?.timestamp, buckets, tools: groupCalls(calls), loaded };
 }
-const call = (calls, id) => calls.get(id) ?? calls.set(id, {}).get(id);
 
 // Aggregate calls ({ name, skill, input, result }) into server -> tool groups.
 function groupCalls(calls) {
@@ -245,21 +241,21 @@ function liveSession(entries) {
 }
 
 // ---------- /context: read, parse, normalize ----------
-let md, source, entries = null, snapshotAt = -1; // snapshotAt: index of the /context output in this session's transcript
-if (input === '-') { md = readFileSync(0, 'utf8'); source = 'stdin'; }
-else if (input) { md = readFileSync(input, 'utf8'); source = 'file'; }
+let md, fresh = false, entries = null, snapshotAt = -1; // snapshotAt: index of the /context output in this session's transcript
+if (input === '-') md = readFileSync(0, 'utf8');
+else if (input) md = readFileSync(input, 'utf8');
 else {
   const file = sessionTranscript();
   entries = file ? readEntries(file) : null;
   snapshotAt = entries && !flag('--fresh') ? entries.findLastIndex(isContextOutput) : -1;
-  if (snapshotAt >= 0) { md = entries[snapshotAt].message.content; source = 'session'; }
+  if (snapshotAt >= 0) md = entries[snapshotAt].message.content;
   else {
     process.stderr.write('Running `claude -p /context` for the fixed categories …\n');
     const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
     // On Windows an npm-installed `claude` is a .cmd shim, which only starts through a shell.
     // A single command string avoids Node's DEP0190 warning for args combined with `shell`.
     md = process.platform === 'win32' ? execSync('claude -p /context', opts) : execFileSync('claude', ['-p', '/context'], opts);
-    source = 'fresh';
+    fresh = true;
   }
 }
 
@@ -405,6 +401,7 @@ function findUnused(history) {
 }
 
 // ---------- the page model ----------
+const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + '  ·  ' + tools + ' tools', title, value });
 const NOTES = {
   loaded: 'Tools whose full schema is in context.',
   loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',
@@ -485,7 +482,6 @@ function categoryNode(c, live, counted) {
 
 // Sidebar sections: { title, hue, note, rows: [{ name, title, value }] }.
 function sidebarSections(cats, live, history) {
-  const byValue = (a, b) => b.value - a.value;
   const sections = [];
   const add = (title, hue, rows, note) => { if (rows.length) sections.push({ title, hue, note, rows }); };
   add('Categories', 210, cats.filter((c) => c.value > 0).map((c) => ({ name: c.name, value: c.value })));
@@ -497,8 +493,8 @@ function sidebarSections(cats, live, history) {
       : 'Estimated from the transcript (≈ chars/4); it has no usage figures yet.');
   }
   const servers = mcp.servers.map((s) => ({ s, tools: listedTools(s) })).filter((x) => x.tools.length)
-    .map(({ s, tools }) => ({ name: serverLabel(s.name) + '  ·  ' + tools.length + ' tools', title: s.name, value: sum(tools) })).sort(byValue);
-  const tools = mcpTools.map((t) => ({ name: t.name + '  (' + t.full.match(/^mcp__(.+?)__/)?.[1]?.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value }))
+    .map(({ s, tools }) => serverRow(s.name, tools.length, sum(tools))).sort(byValue);
+  const tools = mcp.servers.flatMap((s) => listedTools(s).map((t) => ({ name: t.name + '  (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll) {
     add('MCP tool schemas by server', 12, servers, 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
@@ -507,7 +503,7 @@ function sidebarSections(cats, live, history) {
     add('Loaded MCP tools by server', 12, servers, 'Full schemas currently in context.');
     add('Heaviest loaded MCP tools', 12, tools);
     add('Deferred MCP servers', 24, mcp.servers.filter((s) => s.deferred.count)
-      .map((s) => ({ name: serverLabel(s.name) + '  ·  ' + s.deferred.count + ' tools', title: s.name, value: s.deferred.value })).sort(byValue),
+      .map((s) => serverRow(s.name, s.deferred.count, s.deferred.value)).sort(byValue),
     'Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.');
   }
   add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).sort(byValue).slice(0, 12));
@@ -517,7 +513,6 @@ function sidebarSections(cats, live, history) {
 function usageSections(history, u) {
   const scope = 'in ' + history.sessions + ' sessions (' + history.scope + (history.days ? ', last ' + history.days + ' days' : '') + ')';
   const hint = history.scope === 'all' ? '' : ' Skills and servers used only in other projects show up here; try --history all.';
-  const byValue = (a, b) => b.value - a.value;
   const sections = [
     { title: 'Skills fired', hue: 55, note: 'Times each skill was invoked, by Claude or as a slash command.',
       rows: u.fired.map((s) => ({ name: s.name, value: s.uses })).sort(byValue) },
@@ -530,10 +525,8 @@ function usageSections(history, u) {
         + (mcp.guessed ? ' (this /context output does not say which tools are loaded, so all are counted as deferred)' : '')
         + '. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.' + hint
         + (u.unlistedServers ? ' ' + u.unlistedServers + ' more servers were not listed by /context and could not be checked.' : ''),
-      rows: u.servers.map((s) => ({
-        name: serverLabel(s.name) + '  ·  ' + (s.loaded + s.deferred) + ' tools',
-        title: s.name + ': ≈' + fmt(s.value) + ' per session (' + s.loaded + ' loaded, ' + s.deferred + ' deferred); ' + fmt(s.full) + ' if all tools were loaded',
-        value: s.value })).sort(byValue) },
+      rows: u.servers.map((s) => serverRow(s.name, s.loaded + s.deferred, s.value,
+        s.name + ': ≈' + fmt(s.value) + ' per session (' + s.loaded + ' loaded, ' + s.deferred + ' deferred); ' + fmt(s.full) + ' if all tools were loaded')).sort(byValue) },
   ].filter((s) => s.rows.length);
   if (!u.skills.length && !u.servers.length && !u.unlistedSkills && !u.unlistedServers) sections.push({ note: 'Every loaded skill and MCP server was used ' + scope + '.', rows: [] });
   return sections;
@@ -548,7 +541,7 @@ const data = {
   header: live
     ? [meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
       live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time)]
-    : [meta.Model, meta.Tokens, source === 'fresh' ? 'fresh session' : 'saved /context output'],
+    : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
   nodes: cats.map((c) => categoryNode(c, live, counted)),
   sidebar: sidebarSections(cats, live, history),
 };

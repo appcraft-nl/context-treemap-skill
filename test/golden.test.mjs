@@ -78,6 +78,13 @@ test('estimated split counts attachments sent to the model, like the exact split
   assert.equal(messages.children.find((c) => c.name === 'System reminders & attachments').value, expected);
 });
 
+test('exact split weighs redacted thinking like thinking when the reply has no thinking_tokens', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-redacted' });
+  assert.match(data.header[2], /^exact/);
+  const parts = data.nodes.find((n) => n.name === 'Messages').children;
+  assert.ok(parts.find((c) => c.name === 'Thinking').value > 0, 'redacted thinking got no share of the reply');
+});
+
 test('a live session without a /context output never runs claude', () => {
   // fixture-older has no "## Context Usage" entry, so the script reaches for `claude -p /context` and hits the stub.
   assert.throws(() => run(['--history', 'none'], { sessionId: 'fixture-older' }), /stub claude must not run/);
