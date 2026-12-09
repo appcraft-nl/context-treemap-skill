@@ -1,6 +1,6 @@
 # context-treemap
 
-A Claude Code skill that turns `/context` into an interactive treemap in your browser, in the style of [SequoiaView](https://en.wikipedia.org/wiki/SequoiaView) (shaded "cushion" tiles). Tile size is token usage, so you can see at a glance what fills your context window and which MCP servers, tools and skills cost the most.
+A Claude Code skill that turns `/context` into an interactive treemap in your browser, in the style of [SequoiaView](https://sequoiaview.win.tue.nl/) (shaded "cushion" tiles). Tile size is token usage, so you can see at a glance what fills your context window and which MCP servers, tools and skills cost the most.
 
 ![context-treemap: Messages split into tool calls, thinking and replies on the left; the "MCP tools (loaded)" group highlighted on hover](docs/screenshot.jpg)
 
@@ -17,6 +17,41 @@ A Claude Code skill that turns `/context` into an interactive treemap in your br
 **Tool calls** (pick it from the dropdown): the estimated tokens that tool inputs and results added to your conversations, read from past session transcripts and grouped by server and tool. Each tool shows its number of calls and its largest single call. Uncheck *built-in tools* to see only the MCP servers. This is the runtime cost of tools, as opposed to the cost of their definitions, and it's usually the bigger number.
 
 The sidebar ranks the same data: categories, the parts of Messages, MCP servers and tools, and skills.
+
+## Install
+
+Requires Claude Code and Node.js 18 or later.
+
+### As a plugin (recommended)
+
+This repository is its own plugin marketplace. In a Claude Code session, run:
+
+```
+/plugin install ctx --marketplace appcraft-nl/context-treemap-skill
+```
+
+On Claude Code versions older than 2.1.275, add the marketplace first, then install:
+
+```
+/plugin marketplace add appcraft-nl/context-treemap-skill
+/plugin install ctx@appcraft-nl
+```
+
+Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Update with `/plugin marketplace update appcraft-nl`; remove with `/plugin uninstall ctx@appcraft-nl`.
+
+### As a standalone skill
+
+Clone the repository into a skills directory. The command is then `/context-treemap`.
+
+```bash
+# for one project: commit it with the project or keep it local
+git clone https://github.com/appcraft-nl/context-treemap-skill.git .claude/skills/context-treemap
+
+# or for all your projects
+git clone https://github.com/appcraft-nl/context-treemap-skill.git ~/.claude/skills/context-treemap
+```
+
+Either way, `SKILL.md` finds its script through `${CLAUDE_SKILL_DIR}`, so the skill works wherever it's installed. It also sets `disable-model-invocation: true`, which keeps the skill out of Claude's skill list: it costs no context tokens and only runs when you type the command.
 
 ## Usage
 
@@ -70,41 +105,6 @@ claude -p /context | node scripts/context-treemap.mjs -
 - **Long lists are cut short.** Interactive `/context` shortens them ("and 11 more"); those remainders appear as single tiles.
 - **A snapshot is only as current as your last `/context` run.**
 - **Claude Code only.** It depends on Claude Code's `/context` output, transcript format and environment variables, so it won't measure the context of other agents such as Codex.
-
-## Install
-
-Requires Claude Code and Node.js 18 or later.
-
-### As a plugin (recommended)
-
-This repository is its own plugin marketplace. In a Claude Code session, run:
-
-```
-/plugin install ctx --marketplace appcraft-nl/context-treemap-skill
-```
-
-On Claude Code versions older than 2.1.275, add the marketplace first, then install:
-
-```
-/plugin marketplace add appcraft-nl/context-treemap-skill
-/plugin install ctx@appcraft-nl
-```
-
-Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Update with `/plugin marketplace update appcraft-nl`; remove with `/plugin uninstall ctx@appcraft-nl`.
-
-### As a standalone skill
-
-Clone the repository into a skills directory. The command is then `/context-treemap`.
-
-```bash
-# for one project: commit it with the project or keep it local
-git clone https://github.com/appcraft-nl/context-treemap-skill.git .claude/skills/context-treemap
-
-# or for all your projects
-git clone https://github.com/appcraft-nl/context-treemap-skill.git ~/.claude/skills/context-treemap
-```
-
-Either way, `SKILL.md` finds its script through `${CLAUDE_SKILL_DIR}`, so the skill works wherever it's installed. It also sets `disable-model-invocation: true`, which keeps the skill out of Claude's skill list: it costs no context tokens and only runs when you type the command.
 
 ## Files
 
