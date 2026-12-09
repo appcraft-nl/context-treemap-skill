@@ -10,7 +10,7 @@
 //            --days <n>               only transcripts from the last n days
 //            --fresh                  ignore the session; always run `claude -p /context`
 //            --no-open                don't open the browser
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,7 +134,8 @@ else {
   else {
     if (file) process.stderr.write('No /context output in this session yet (run /context first to see this conversation).\n');
     process.stderr.write('Running `claude -p /context` …\n');
-    md = execFileSync('claude', ['-p', '/context'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+    // On Windows an npm-installed `claude` is a .cmd shim, which only starts through a shell.
+    md = execFileSync('claude', ['-p', '/context'], { encoding: 'utf8', maxBuffer: 64 << 20, shell: process.platform === 'win32' });
     source = { kind: 'fresh' };
   }
 }
@@ -602,4 +603,12 @@ applyHash();
 
 writeFileSync(outPath, html);
 console.log(outPath);
-if (!flag('--no-open') && process.platform === 'darwin') execFileSync('open', [outPath]);
+if (!flag('--no-open')) openInBrowser(outPath);
+
+// Open with the OS default handler; if that fails, the printed path is enough.
+function openInBrowser(file) {
+  const cmd = { darwin: 'open', win32: 'explorer.exe' }[process.platform] ?? 'xdg-open';
+  const child = spawn(cmd, [file], { stdio: 'ignore', detached: true });
+  child.on('error', () => process.stderr.write(`Could not start ${cmd}; open the file above in a browser.\n`));
+  child.unref();
+}
