@@ -306,30 +306,35 @@ const skills = grouped(tables['Skills'], 'Source', 'Skill');
 const memory = grouped(tables['Memory Files'], 'Type', 'Path', (p) => p.split('/').slice(-2).join('/'));
 const agents = grouped(tables['Custom Agents'], 'Source', 'Agent Type');
 
-// MCP tools as servers -> tools, each tool marked deferred or not.
-// Interactive /context lists the loaded tools and counts the deferred ones per server ("Other MCP tools, by server").
-// `claude -p /context` lists every tool in one table and can't say which are loaded; with deferral on, almost all
-// are deferred (its loaded MCP total is usually tiny), so they are all treated as deferred and `guessed` is set.
+// MCP servers, each as { name, loaded: tools, deferred: { tools, count, value } }, the same for both /context formats:
+// - interactive /context lists the loaded tools and only counts the deferred ones per server ("Other MCP tools, by
+//   server"), so `deferred.tools` is empty and `count`/`value` come from that table;
+// - `claude -p /context` lists every tool in one table (`listsAll`) and can't say which are loaded; with deferral on,
+//   almost all are deferred (its loaded MCP total is usually tiny), so they are all treated as deferred (`guessed`).
 function mcpModel() {
   const toolsTable = tables['MCP Tools'], deferredTable = tables['Other MCP tools, by server'];
-  const listsAll = !deferredTable, deferral = categoryValue('MCP tools (deferred)') > 0;
+  const listsAll = !deferredTable, guessed = listsAll && categoryValue('MCP tools (deferred)') > 0;
   const servers = new Map();
-  const server = (name) => servers.get(name) ?? servers.set(name, { name, tools: [], deferredCount: 0, deferredValue: 0 }).get(name);
+  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], count: 0, value: 0 } }).get(name);
   for (const r of toolsTable?.rows ?? []) {
-    server(r.Server || 'other').tools.push({ name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, value: num(r[toolsTable.tokens]), deferred: listsAll && deferral });
+    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, value: num(r[toolsTable.tokens]) };
+    if (!guessed) s.loaded.push(tool);
+    else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
   }
   for (const r of deferredTable?.rows ?? []) {
     const s = server(r.Server || 'other');
-    s.deferredCount = Number(r.Tools) || 0; s.deferredValue = num(r[deferredTable.tokens]);
+    s.deferred.count = Number(r.Tools) || 0; s.deferred.value = num(r[deferredTable.tokens]);
   }
   return {
-    listsAll, guessed: listsAll && deferral, servers: [...servers.values()],
+    listsAll, guessed, servers: [...servers.values()],
     moreTools: toolsTable?.more ?? null, moreServers: deferredTable?.more ?? null,
   };
 }
 const mcp = mcpModel();
-const mcpTools = mcp.servers.flatMap((s) => s.tools);
+const listedTools = (s) => [...s.loaded, ...s.deferred.tools]; // every tool /context names, with its schema size
+const mcpTools = mcp.servers.flatMap(listedTools);
 const toolSize = new Map(mcpTools.map((t) => [t.full, t.value]));
+const loadedTools = new Set(mcp.servers.flatMap((s) => s.loaded.map((t) => t.full)));
 
 // What each MCP server costs every session, as opposed to what its full schemas would cost if loaded.
 // A deferred tool is in context only as its name (mcp__server__tool) until ToolSearch loads it.
@@ -337,14 +342,12 @@ const toolSize = new Map(mcpTools.map((t) => [t.full, t.value]));
 function serverCosts() {
   const nameTok = (full) => estTok(full) + 1;
   const AVG_TOOL_NAME = 20; // chars after "mcp__server__", for the deferred tools interactive /context only counts
-  return mcp.servers.map((s) => {
-    const loaded = s.tools.filter((t) => !t.deferred), deferred = s.tools.length - loaded.length + s.deferredCount;
-    return {
-      name: s.name, loaded: loaded.length, deferred,
-      value: sum(loaded) + sum(s.tools.filter((t) => t.deferred), (t) => nameTok(t.full)) + s.deferredCount * nameTok('mcp__' + s.name + '__' + 'x'.repeat(AVG_TOOL_NAME)),
-      full: sum(s.tools) + s.deferredValue,
-    };
-  });
+  return mcp.servers.map((s) => ({
+    name: s.name, loaded: s.loaded.length, deferred: s.deferred.count,
+    value: sum(s.loaded) + sum(s.deferred.tools, (t) => nameTok(t.full))
+      + (s.deferred.count - s.deferred.tools.length) * nameTok('mcp__' + s.name + '__' + 'x'.repeat(AVG_TOOL_NAME)),
+    full: sum(s.loaded) + s.deferred.value,
+  }));
 }
 
 // ---------- past sessions: which tools, skills and slash commands were used ----------
@@ -419,8 +422,11 @@ const NOTES = {
 // autocompact buffer is reserved, not used.
 function liveCategories(live) {
   const loaded = [...live.loaded].map(([full, l]) => ({ full, at: l.at, value: Math.round(l.value ?? toolSize.get(full) ?? 0) })).filter((t) => t.value);
-  // A /context run in this session already counts tools loaded before it under MCP tools; they get their own tile here.
-  const counted = new Set(loaded.filter((t) => t.at < snapshotAt && mcpTools.some((m) => m.full === t.full && !m.deferred)).map((t) => t.full));
+  // "Tools loaded this session" holds everything ToolSearch loaded since the last compaction, whenever /context ran.
+  // A /context run in this session already counts the tools loaded before it under MCP tools, so they are taken out
+  // there: they were not in context at the first reply, so leaving them in would inflate the fixed categories past the
+  // baseline (shrinking "Other at start") and count them twice.
+  const counted = new Set(loaded.filter((t) => t.at < snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
   const cats = categories.map((c) => (c.name === 'MCP tools' ? { ...c, value: Math.max(0, c.value - sum([...counted], (f) => toolSize.get(f))) } : c));
   const isFixed = (c) => !/deferred/i.test(c.name) && !['Messages', 'Free space', 'Autocompact buffer'].includes(c.name);
   const fixed = sum(cats.filter(isFixed)), loadedTotal = sum(loaded);
@@ -452,15 +458,16 @@ function categoryNode(c, live, counted) {
   if (n === 'Free space' || n === 'Autocompact buffer') node.empty = true;
   switch (n) {
     case 'MCP tools': {
-      const servers = mcp.servers.map((s) => ({ name: s.name, children: s.tools.filter((t) => !t.deferred && !counted.has(t.full)) }))
+      const servers = mcp.servers.map((s) => ({ name: s.name, children: s.loaded.filter((t) => !counted.has(t.full)) }))
         .filter((s) => s.children.length);
       if (mcp.moreTools && !mcp.listsAll) servers.push({ name: 'not listed', children: [{ name: mcp.moreTools.count + ' more', value: mcp.moreTools.value }] });
       return withChildren(servers, { name: 'MCP tools (loaded)', note: mcp.listsAll ? NOTES.loadedUnknown : NOTES.loaded });
     }
     case 'MCP tools (deferred)': {
-      const servers = mcp.listsAll
-        ? mcp.servers.map((s) => ({ name: s.name, children: s.tools.filter((t) => t.deferred) })).filter((s) => s.children.length)
-        : mcp.servers.filter((s) => s.deferredCount).map((s) => ({ name: s.name + ' · ' + s.deferredCount + ' tools', value: s.deferredValue }));
+      // Per tool where /context lists the deferred tools, else one tile per server.
+      const servers = mcp.servers.filter((s) => s.deferred.count).map((s) => (s.deferred.tools.length
+        ? { name: s.name, children: s.deferred.tools }
+        : { name: s.name + ' · ' + s.deferred.count + ' tools', value: s.deferred.value }));
       return withChildren(servers, { note: NOTES.deferred });
     }
     case 'Messages':
@@ -489,8 +496,8 @@ function sidebarSections(cats, live, history) {
       ? "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply."
       : 'Estimated from the transcript (≈ chars/4); it has no usage figures yet.');
   }
-  const servers = mcp.servers.filter((s) => s.tools.length)
-    .map((s) => ({ name: serverLabel(s.name) + '  ·  ' + s.tools.length + ' tools', title: s.name, value: sum(s.tools) })).sort(byValue);
+  const servers = mcp.servers.map((s) => ({ s, tools: listedTools(s) })).filter((x) => x.tools.length)
+    .map(({ s, tools }) => ({ name: serverLabel(s.name) + '  ·  ' + tools.length + ' tools', title: s.name, value: sum(tools) })).sort(byValue);
   const tools = mcpTools.map((t) => ({ name: t.name + '  (' + t.full.match(/^mcp__(.+?)__/)?.[1]?.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value }))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll) {
@@ -499,8 +506,8 @@ function sidebarSections(cats, live, history) {
   } else {
     add('Loaded MCP tools by server', 12, servers, 'Full schemas currently in context.');
     add('Heaviest loaded MCP tools', 12, tools);
-    add('Deferred MCP servers', 24, mcp.servers.filter((s) => s.deferredCount)
-      .map((s) => ({ name: serverLabel(s.name) + '  ·  ' + s.deferredCount + ' tools', title: s.name, value: s.deferredValue })).sort(byValue),
+    add('Deferred MCP servers', 24, mcp.servers.filter((s) => s.deferred.count)
+      .map((s) => ({ name: serverLabel(s.name) + '  ·  ' + s.deferred.count + ' tools', title: s.name, value: s.deferred.value })).sort(byValue),
     'Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.');
   }
   add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).sort(byValue).slice(0, 12));

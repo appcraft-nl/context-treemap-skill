@@ -25,14 +25,12 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
             {
               "name": "search",
               "full": "mcp__acme__search",
-              "value": 1100,
-              "deferred": false
+              "value": 1100
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
-              "value": 600,
-              "deferred": false
+              "value": 600
             }
           ]
         },
@@ -42,8 +40,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
-              "value": 500,
-              "deferred": false
+              "value": 500
             }
           ]
         },
@@ -418,20 +415,17 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
             {
               "name": "search",
               "full": "mcp__acme__search",
-              "value": 3021,
-              "deferred": true
+              "value": 3021
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
-              "value": 1648,
-              "deferred": true
+              "value": 1648
             },
             {
               "name": "export",
               "full": "mcp__acme__export",
-              "value": 6592,
-              "deferred": true
+              "value": 6592
             }
           ]
         },
@@ -441,14 +435,12 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
-              "value": 1373,
-              "deferred": true
+              "value": 1373
             },
             {
               "name": "create_note",
               "full": "mcp__claude_ai_Notes__create_note",
-              "value": 2472,
-              "deferred": true
+              "value": 2472
             }
           ]
         },
@@ -458,8 +450,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
             {
               "name": "render",
               "full": "mcp__widgets__render",
-              "value": 3571,
-              "deferred": true
+              "value": 3571
             }
           ]
         },
@@ -469,8 +460,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
             {
               "name": "balance",
               "full": "mcp__ledger__balance",
-              "value": 1923,
-              "deferred": true
+              "value": 1923
             }
           ]
         }
@@ -814,8 +804,7 @@ exports[`live session with API usage (exact split) 1`] = `
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
-              "value": 600,
-              "deferred": false
+              "value": 600
             }
           ]
         },
@@ -825,8 +814,7 @@ exports[`live session with API usage (exact split) 1`] = `
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
-              "value": 500,
-              "deferred": false
+              "value": 500
             }
           ]
         },
@@ -1314,8 +1302,7 @@ exports[`live session without usage (estimated split) 1`] = `
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
-              "value": 600,
-              "deferred": false
+              "value": 600
             }
           ]
         },
@@ -1325,8 +1312,7 @@ exports[`live session without usage (estimated split) 1`] = `
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
-              "value": 500,
-              "deferred": false
+              "value": 500
             }
           ]
         },
@@ -1811,20 +1797,17 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
             {
               "name": "search",
               "full": "mcp__acme__search",
-              "value": 3021,
-              "deferred": true
+              "value": 3021
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
-              "value": 1648,
-              "deferred": true
+              "value": 1648
             },
             {
               "name": "export",
               "full": "mcp__acme__export",
-              "value": 6592,
-              "deferred": true
+              "value": 6592
             }
           ]
         },
@@ -1834,14 +1817,12 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
-              "value": 1373,
-              "deferred": true
+              "value": 1373
             },
             {
               "name": "create_note",
               "full": "mcp__claude_ai_Notes__create_note",
-              "value": 2472,
-              "deferred": true
+              "value": 2472
             }
           ]
         },
@@ -1851,8 +1832,7 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
             {
               "name": "render",
               "full": "mcp__widgets__render",
-              "value": 3571,
-              "deferred": true
+              "value": 3571
             }
           ]
         },
@@ -1862,8 +1842,7 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
             {
               "name": "balance",
               "full": "mcp__ledger__balance",
-              "value": 1923,
-              "deferred": true
+              "value": 1923
             }
           ]
         }
@@ -2159,14 +2138,12 @@ exports[`saved interactive /context output 1`] = `
             {
               "name": "search",
               "full": "mcp__acme__search",
-              "value": 1100,
-              "deferred": false
+              "value": 1100
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
-              "value": 600,
-              "deferred": false
+              "value": 600
             }
           ]
         },
@@ -2176,8 +2153,7 @@ exports[`saved interactive /context output 1`] = `
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
-              "value": 500,
-              "deferred": false
+              "value": 500
             }
           ]
         },
