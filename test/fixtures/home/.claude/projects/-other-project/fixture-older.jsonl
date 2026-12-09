@@ -1,0 +1,5 @@
+{"sessionId":"fixture-older","cwd":"/work/fixture-project","type":"user","timestamp":"2026-01-15T09:00:00.000Z","message":{"role":"user","content":"<command-name>/pdf-tools</command-name>\n<command-message>pdf-tools</command-message>"}}
+{"sessionId":"fixture-older","cwd":"/work/fixture-project","type":"user","timestamp":"2026-01-15T09:00:07.000Z","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
+{"sessionId":"fixture-older","cwd":"/work/fixture-project","type":"assistant","timestamp":"2026-01-15T09:00:14.000Z","message":{"id":"h1","role":"assistant","content":[{"type":"tool_use","id":"h1","name":"mcp__widgets__render","input":{"id":1}}]}}
+{"sessionId":"fixture-older","cwd":"/work/fixture-project","type":"assistant","timestamp":"2026-01-15T09:00:21.000Z","message":{"id":"h2","role":"assistant","content":[{"type":"tool_use","id":"h2","name":"Skill","input":{"skill":"plugin-x:lint"}}]}}
+{"sessionId":"fixture-older","cwd":"/work/fixture-project","type":"assistant","timestamp":"2026-01-15T09:00:28.000Z","message":{"id":"h3","role":"assistant","content":[{"type":"tool_use","id":"h3","name":"Skill","input":{"skill":"plugin-x:lint"}}]}}

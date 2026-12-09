@@ -96,7 +96,12 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
 SKILL.md                         skill definition (slash command)
 scripts/context-treemap.mjs      the script (no dependencies)
 docs/screenshot.jpg              screenshot used in this README
+test/golden.test.mjs             golden tests on synthetic fixtures (test/fixtures)
 ```
+
+## Development
+
+`npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.mjs.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests never read your real `~/.claude` or run `claude`.
 
 ## License
 

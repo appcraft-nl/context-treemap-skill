@@ -200,7 +200,9 @@ function estimateSplit(entries, start) {
   const calls = new Map(), loaded = new Map();
   for (let i = start; i < entries.length; i++) {
     const o = entries[i];
-    if ((o.type !== 'user' && o.type !== 'assistant') || o.isSidechain) continue;
+    if (o.isSidechain) continue;
+    if (o.type === 'attachment' && !INTERNAL_ATTACHMENTS.has(o.attachment?.type)) { buckets[REMINDERS] += estTok(JSON.stringify(o.attachment ?? {})); continue; }
+    if (o.type !== 'user' && o.type !== 'assistant') continue;
     const textKey = o.type === 'user' ? YOU : REPLIES;
     const c = o.message?.content;
     if (typeof c === 'string') { buckets[textKey] += estTok(c); continue; }
