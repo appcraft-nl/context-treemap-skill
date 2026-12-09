@@ -515,7 +515,7 @@ function findUnused(history) {
 }
 
 // ---------- the page model ----------
-const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + '  ·  ' + tools + ' tools', title, value });
+const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value });
 const NOTES = {
   loaded: 'Tools whose full schema is in context.',
   loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',
@@ -634,6 +634,7 @@ function sidebarSections(cats, live, history) {
   const sections = [];
   const add = (title, hue, rows, note) => { if (rows.length) sections.push({ title, hue, note, rows }); };
   add('Categories', 210, cats.filter((c) => c.value > 0).map((c) => ({ name: c.name, value: c.value })).sort(byValue));
+  if (sections[0]) sections[0].copyOfNodes = true; // the summary prints the categories from the nodes, with their notes
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
       ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children) })) : [m])).sort(byValue);
@@ -643,7 +644,7 @@ function sidebarSections(cats, live, history) {
   }
   const servers = mcp.servers.map((s) => ({ s, tools: listedTools(s) })).filter((x) => x.tools.length)
     .map(({ s, tools }) => serverRow(s.name, tools.length, sum(tools))).sort(byValue);
-  const tools = mcp.servers.flatMap((s) => listedTools(s).map((t) => ({ name: t.name + '  (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value })))
+  const tools = mcp.servers.flatMap((s) => listedTools(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll) {
     add('MCP tool schemas by server', 12, servers, 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
@@ -668,7 +669,7 @@ function usageSections(history, u) {
     { title: 'Never fired: skills', hue: 55,
       note: 'Loaded skills not invoked ' + scope + '. Size is what each costs in the skill listing of every session.' + hint
         + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills were not listed by /context and could not be checked; run with --fresh for the full list.' : ''),
-      rows: u.skills.map((s) => ({ name: s.name + '  ·  ' + s.source, title: s.name, value: s.value })).sort(byValue) },
+      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value })).sort(byValue) },
     { title: 'Never called: MCP servers', hue: 12,
       note: 'Connected servers with no tool calls ' + scope + '. Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools'
         + (mcp.guessed ? ' (this /context output does not say which tools are loaded, so all are counted as deferred)' : '')
@@ -963,7 +964,20 @@ applyHash();
 
 writeFileSync(outPath, html);
 console.log(outPath);
+console.log('\n' + summary(data));
 if (!flag('--no-open')) openInBrowser(outPath);
+
+// The page model as short Markdown, printed after the path so Claude can report the numbers without reading the page.
+// The categories are the top level of the treemap; the other sidebar sections carry the breakdowns.
+function summary({ header, nodes, sidebar }) {
+  const out = ['# Context usage', header.filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
+    '', '## Categories', ...nodes.map((n) => '- ' + n.name + ': ' + fmt(n.value) + (n.note ? ' (' + n.note + ')' : ''))];
+  for (const s of sidebar.filter((s) => !s.copyOfNodes)) {
+    out.push('', ...(s.title ? ['## ' + s.title] : []), ...(s.note ? [s.note] : []),
+      ...s.rows.map((r) => '- ' + r.name + ': ' + fmt(r.value) + (r.title && !r.name.includes(r.title) ? ' (' + r.title + ')' : '')));
+  }
+  return out.join('\n');
+}
 
 // Open with the OS default handler; if that fails, the printed path is enough.
 function openInBrowser(file) {

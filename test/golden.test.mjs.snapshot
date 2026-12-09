@@ -242,7 +242,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
           "name": "Custom agents",
           "value": 450
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "Loaded MCP tools by server",
@@ -250,12 +251,12 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "note": "Full schemas currently in context.",
       "rows": [
         {
-          "name": "acme  ·  2 tools",
+          "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700
         },
         {
-          "name": "claude.ai › Notes  ·  1 tools",
+          "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500
         }
@@ -266,17 +267,17 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "hue": 12,
       "rows": [
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -288,22 +289,22 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
       "rows": [
         {
-          "name": "claude.ai › Notes  ·  6 tools",
+          "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500
         },
         {
-          "name": "acme  ·  4 tools",
+          "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200
         },
         {
-          "name": "widgets  ·  3 tools",
+          "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100
         },
         {
-          "name": "ledger  ·  2 tools",
+          "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400
         }
@@ -360,7 +361,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "note": "Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session. 3 more skills were not listed by /context and could not be checked; run with --fresh for the full list.",
       "rows": [
         {
-          "name": "idle-skill  ·  Project",
+          "name": "idle-skill · Project",
           "title": "idle-skill",
           "value": 150
         }
@@ -372,7 +373,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "note": "Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded. 1 more servers were not listed by /context and could not be checked.",
       "rows": [
         {
-          "name": "ledger  ·  2 tools",
+          "name": "ledger · 2 tools",
           "title": "ledger: ≈20 per session (0 loaded, 2 deferred); 1.4k if all tools were loaded",
           "value": 20
         }
@@ -624,7 +625,8 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
           "name": "MCP tools",
           "value": 300
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "MCP tool schemas by server",
@@ -632,22 +634,22 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
       "rows": [
         {
-          "name": "acme  ·  3 tools",
+          "name": "acme · 3 tools",
           "title": "acme",
           "value": 4100
         },
         {
-          "name": "claude.ai › Notes  ·  2 tools",
+          "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
           "value": 1400
         },
         {
-          "name": "widgets  ·  1 tools",
+          "name": "widgets · 1 tools",
           "title": "widgets",
           "value": 1300
         },
         {
-          "name": "ledger  ·  1 tools",
+          "name": "ledger · 1 tools",
           "title": "ledger",
           "value": 700
         }
@@ -658,37 +660,37 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "hue": 12,
       "rows": [
         {
-          "name": "export  (acme)",
+          "name": "export (acme)",
           "title": "mcp__acme__export",
           "value": 2400
         },
         {
-          "name": "render  (widgets)",
+          "name": "render (widgets)",
           "title": "mcp__widgets__render",
           "value": 1300
         },
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "create_note  (Notes)",
+          "name": "create_note (Notes)",
           "title": "mcp__claude_ai_Notes__create_note",
           "value": 900
         },
         {
-          "name": "balance  (ledger)",
+          "name": "balance (ledger)",
           "title": "mcp__ledger__balance",
           "value": 700
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -750,12 +752,12 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "note": "Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session.",
       "rows": [
         {
-          "name": "idle-skill  ·  Project",
+          "name": "idle-skill · Project",
           "title": "idle-skill",
           "value": 150
         },
         {
-          "name": "other-skill  ·  Project",
+          "name": "other-skill · Project",
           "title": "other-skill",
           "value": 50
         }
@@ -767,7 +769,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "note": "Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools (this /context output does not say which tools are loaded, so all are counted as deferred). Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.",
       "rows": [
         {
-          "name": "ledger  ·  1 tools",
+          "name": "ledger · 1 tools",
           "title": "ledger: ≈6 per session (0 loaded, 1 deferred); 700 if all tools were loaded",
           "value": 6
         }
@@ -1134,7 +1136,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
           "name": "MCP tools",
           "value": 300
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "Messages",
@@ -1189,22 +1192,22 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
       "rows": [
         {
-          "name": "acme  ·  3 tools",
+          "name": "acme · 3 tools",
           "title": "acme",
           "value": 4100
         },
         {
-          "name": "claude.ai › Notes  ·  2 tools",
+          "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
           "value": 1400
         },
         {
-          "name": "widgets  ·  1 tools",
+          "name": "widgets · 1 tools",
           "title": "widgets",
           "value": 1300
         },
         {
-          "name": "ledger  ·  1 tools",
+          "name": "ledger · 1 tools",
           "title": "ledger",
           "value": 700
         }
@@ -1215,37 +1218,37 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "hue": 12,
       "rows": [
         {
-          "name": "export  (acme)",
+          "name": "export (acme)",
           "title": "mcp__acme__export",
           "value": 2400
         },
         {
-          "name": "render  (widgets)",
+          "name": "render (widgets)",
           "title": "mcp__widgets__render",
           "value": 1300
         },
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "create_note  (Notes)",
+          "name": "create_note (Notes)",
           "title": "mcp__claude_ai_Notes__create_note",
           "value": 900
         },
         {
-          "name": "balance  (ledger)",
+          "name": "balance (ledger)",
           "title": "mcp__ledger__balance",
           "value": 700
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -1640,7 +1643,8 @@ exports[`live session with API usage (exact split) 1`] = `
           "name": "Custom agents",
           "value": 450
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "Messages",
@@ -1695,12 +1699,12 @@ exports[`live session with API usage (exact split) 1`] = `
       "note": "Full schemas currently in context.",
       "rows": [
         {
-          "name": "acme  ·  2 tools",
+          "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700
         },
         {
-          "name": "claude.ai › Notes  ·  1 tools",
+          "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500
         }
@@ -1711,17 +1715,17 @@ exports[`live session with API usage (exact split) 1`] = `
       "hue": 12,
       "rows": [
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -1733,22 +1737,22 @@ exports[`live session with API usage (exact split) 1`] = `
       "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
       "rows": [
         {
-          "name": "claude.ai › Notes  ·  6 tools",
+          "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500
         },
         {
-          "name": "acme  ·  4 tools",
+          "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200
         },
         {
-          "name": "widgets  ·  3 tools",
+          "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100
         },
         {
-          "name": "ledger  ·  2 tools",
+          "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400
         }
@@ -2186,7 +2190,8 @@ exports[`live session with a recorded first request (start split from api-reques
           "name": "Compaction summary",
           "value": 41
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "Messages",
@@ -2241,12 +2246,12 @@ exports[`live session with a recorded first request (start split from api-reques
       "note": "Full schemas currently in context.",
       "rows": [
         {
-          "name": "acme  ·  2 tools",
+          "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700
         },
         {
-          "name": "claude.ai › Notes  ·  1 tools",
+          "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500
         }
@@ -2257,17 +2262,17 @@ exports[`live session with a recorded first request (start split from api-reques
       "hue": 12,
       "rows": [
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -2279,22 +2284,22 @@ exports[`live session with a recorded first request (start split from api-reques
       "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
       "rows": [
         {
-          "name": "claude.ai › Notes  ·  6 tools",
+          "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500
         },
         {
-          "name": "acme  ·  4 tools",
+          "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200
         },
         {
-          "name": "widgets  ·  3 tools",
+          "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100
         },
         {
-          "name": "ledger  ·  2 tools",
+          "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400
         }
@@ -2675,7 +2680,8 @@ exports[`live session without usage (estimated split) 1`] = `
           "name": "Custom agents",
           "value": 450
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "Messages",
@@ -2730,12 +2736,12 @@ exports[`live session without usage (estimated split) 1`] = `
       "note": "Full schemas currently in context.",
       "rows": [
         {
-          "name": "acme  ·  2 tools",
+          "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700
         },
         {
-          "name": "claude.ai › Notes  ·  1 tools",
+          "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500
         }
@@ -2746,17 +2752,17 @@ exports[`live session without usage (estimated split) 1`] = `
       "hue": 12,
       "rows": [
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -2768,22 +2774,22 @@ exports[`live session without usage (estimated split) 1`] = `
       "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
       "rows": [
         {
-          "name": "claude.ai › Notes  ·  6 tools",
+          "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500
         },
         {
-          "name": "acme  ·  4 tools",
+          "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200
         },
         {
-          "name": "widgets  ·  3 tools",
+          "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100
         },
         {
-          "name": "ledger  ·  2 tools",
+          "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400
         }
@@ -3061,7 +3067,8 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
           "name": "MCP tools",
           "value": 300
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "MCP tool schemas by server",
@@ -3069,22 +3076,22 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
       "rows": [
         {
-          "name": "acme  ·  3 tools",
+          "name": "acme · 3 tools",
           "title": "acme",
           "value": 4100
         },
         {
-          "name": "claude.ai › Notes  ·  2 tools",
+          "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
           "value": 1400
         },
         {
-          "name": "widgets  ·  1 tools",
+          "name": "widgets · 1 tools",
           "title": "widgets",
           "value": 1300
         },
         {
-          "name": "ledger  ·  1 tools",
+          "name": "ledger · 1 tools",
           "title": "ledger",
           "value": 700
         }
@@ -3095,37 +3102,37 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "hue": 12,
       "rows": [
         {
-          "name": "export  (acme)",
+          "name": "export (acme)",
           "title": "mcp__acme__export",
           "value": 2400
         },
         {
-          "name": "render  (widgets)",
+          "name": "render (widgets)",
           "title": "mcp__widgets__render",
           "value": 1300
         },
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "create_note  (Notes)",
+          "name": "create_note (Notes)",
           "title": "mcp__claude_ai_Notes__create_note",
           "value": 900
         },
         {
-          "name": "balance  (ledger)",
+          "name": "balance (ledger)",
           "title": "mcp__ledger__balance",
           "value": 700
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -3410,7 +3417,8 @@ exports[`saved interactive /context output 1`] = `
           "name": "Custom agents",
           "value": 450
         }
-      ]
+      ],
+      "copyOfNodes": true
     },
     {
       "title": "Loaded MCP tools by server",
@@ -3418,12 +3426,12 @@ exports[`saved interactive /context output 1`] = `
       "note": "Full schemas currently in context.",
       "rows": [
         {
-          "name": "acme  ·  2 tools",
+          "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700
         },
         {
-          "name": "claude.ai › Notes  ·  1 tools",
+          "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500
         }
@@ -3434,17 +3442,17 @@ exports[`saved interactive /context output 1`] = `
       "hue": 12,
       "rows": [
         {
-          "name": "search  (acme)",
+          "name": "search (acme)",
           "title": "mcp__acme__search",
           "value": 1100
         },
         {
-          "name": "fetch  (acme)",
+          "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
           "value": 600
         },
         {
-          "name": "list_notes  (Notes)",
+          "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
           "value": 500
         }
@@ -3456,22 +3464,22 @@ exports[`saved interactive /context output 1`] = `
       "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
       "rows": [
         {
-          "name": "claude.ai › Notes  ·  6 tools",
+          "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500
         },
         {
-          "name": "acme  ·  4 tools",
+          "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200
         },
         {
-          "name": "widgets  ·  3 tools",
+          "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100
         },
         {
-          "name": "ledger  ·  2 tools",
+          "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400
         }
@@ -3505,4 +3513,116 @@ exports[`saved interactive /context output 1`] = `
     }
   ]
 }
+`;
+
+exports[`summary of a live session with a recorded first request 1`] = `
+# Context usage
+fixture-model · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.340)
+Sizes are tokens unless a section says otherwise.
+
+## Categories
+- System prompt: 5.8k (The system prompt of the first request.)
+- Tool schemas at start: 11k (Full schemas of the tools sent with every request, built-in and MCP.)
+- Memory files: 2.1k
+- Environment & session: 1.7k (Working directory, platform, git status, account and session context, mode instructions and other reminders.)
+- Compaction summary: 41 (The summary of the earlier conversation that replaced it at the last compaction.)
+- Deferred tool names: 83 (The list of deferred tools ToolSearch can load: only their names are in context.)
+- Agent listing: 593 (Descriptions of the agent types the Agent tool can start, built-in and custom.)
+- MCP server instructions: 1.9k (Instructions the connected MCP servers give the model.)
+- Skills: 1.8k
+- MCP tools (deferred): 18k (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
+- Messages: 4.2k (This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated.)
+- Tools loaded this session: 800 (Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them.)
+- Free space: 137k
+- Autocompact buffer: 33k
+
+## Messages
+From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.
+- Images: 1.7k
+- Your messages & commands: 784
+- Tool calls › acme: 655
+- Tool calls › claude.ai › Notes: 380 (claude_ai_Notes)
+- Claude's replies: 315
+- Tool calls › built-in: 200
+- Thinking: 100
+- Tool calls › skills: 68
+- System reminders & attachments: 49
+
+## Loaded MCP tools by server
+Full schemas currently in context.
+- acme · 2 tools: 1.7k
+- claude.ai › Notes · 1 tools: 500 (claude_ai_Notes)
+
+## Heaviest loaded MCP tools
+- search (acme): 1.1k (mcp__acme__search)
+- fetch (acme): 600 (mcp__acme__fetch)
+- list_notes (Notes): 500 (mcp__claude_ai_Notes__list_notes)
+
+## Deferred MCP servers
+Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.
+- claude.ai › Notes · 6 tools: 7.5k (claude_ai_Notes)
+- acme · 4 tools: 5.2k
+- widgets · 3 tools: 4.1k
+- ledger · 2 tools: 1.4k
+
+## Heaviest skills
+- demo-skill: 400
+- pdf-tools: 350
+- plugin-x:lint: 250
+- idle-skill: 150
+`;
+
+exports[`summary with history: never-fired skills and never-called servers 1`] = `
+# Context usage
+fixture-model · 41.2k / 200k (21%) · saved /context output
+Sizes are tokens unless a section says otherwise.
+
+## Categories
+- System prompt: 3.1k
+- System tools: 12k
+- MCP tools (loaded): 2.6k (Tools whose full schema is in context.)
+- MCP tools (deferred): 18k (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
+- Custom agents: 450
+- Memory files: 1.8k
+- Skills: 1.2k
+- Messages: 20k
+- Free space: 126k
+- Autocompact buffer: 33k
+
+## Loaded MCP tools by server
+Full schemas currently in context.
+- acme · 2 tools: 1.7k
+- claude.ai › Notes · 1 tools: 500 (claude_ai_Notes)
+
+## Heaviest loaded MCP tools
+- search (acme): 1.1k (mcp__acme__search)
+- fetch (acme): 600 (mcp__acme__fetch)
+- list_notes (Notes): 500 (mcp__claude_ai_Notes__list_notes)
+
+## Deferred MCP servers
+Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.
+- claude.ai › Notes · 6 tools: 7.5k (claude_ai_Notes)
+- acme · 4 tools: 5.2k
+- widgets · 3 tools: 4.1k
+- ledger · 2 tools: 1.4k
+
+## Heaviest skills
+- demo-skill: 400
+- pdf-tools: 350
+- plugin-x:lint: 250
+- idle-skill: 150
+
+## Skills fired
+Times each skill was invoked, by Claude or as a slash command.
+- demo-skill: 4
+- lint: 2
+- pdf-tools: 1
+
+## Never fired: skills
+Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session. 3 more skills were not listed by /context and could not be checked; run with --fresh for the full list.
+- idle-skill · Project: 150
+
+## Never called: MCP servers
+Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded. 1 more servers were not listed by /context and could not be checked.
+- ledger · 2 tools: 20 (ledger: ≈20 per session (0 loaded, 2 deferred); 1.4k if all tools were loaded)
 `;

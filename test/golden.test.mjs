@@ -19,7 +19,16 @@ const home = join(fixtures, 'home');
 
 // `home`: the HOME to run in (default: the fixture home).
 // `claudeOutput`: a fixture the stub `claude` prints instead of failing, standing in for `claude -p /context`.
-function run(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
+// Returns the page model the HTML embeds; `runFull` also returns the summary printed after the path.
+// Runs are deterministic and callers only read the result, so each distinct run happens once.
+const run = (...a) => runFull(...a).data;
+const runs = new Map();
+function runFull(args, opts = {}) {
+  const key = JSON.stringify([args, opts]);
+  if (!runs.has(key)) runs.set(key, runOnce(args, opts));
+  return runs.get(key);
+}
+function runOnce(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-test-'));
   try {
     const bin = join(tmp, 'bin');
@@ -39,10 +48,11 @@ function run(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
       ...(sessionId && { CLAUDE_CODE_SESSION_ID: sessionId }),
     };
     const stdout = execFileSync(process.execPath, [script, ...args, '-o', out, '--no-open'], { cwd: tmp, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    assert.equal(stdout.trim(), out);
+    const [path, ...rest] = stdout.split('\n');
+    assert.equal(path, out);
     const m = readFileSync(out, 'utf8').match(/^const DATA = (.*);$/m);
     assert.ok(m, 'page has no DATA line');
-    return JSON.parse(m[1]);
+    return { data: JSON.parse(m[1]), summary: rest.join('\n').trim() };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -159,4 +169,21 @@ test('live session with --fresh takes the categories from `claude -p /context`',
 test('a live session without a /context output never runs claude', () => {
   // fixture-older has no "## Context Usage" entry, so the script reaches for `claude -p /context` and hits the stub.
   assert.throws(() => run(['--history', 'none'], { sessionId: 'fixture-older' }), /stub claude must not run/);
+});
+
+// The summary printed after the path is what Claude reads instead of the page: the same numbers, as Markdown.
+const asText = { serializers: [(s) => s] }; // snapshot the Markdown as is, not as an escaped JSON string
+test('summary of a live session with a recorded first request', (t) => {
+  t.assert.snapshot(runFull(['--history', 'none'], { sessionId: 'fixture-request' }).summary, asText);
+});
+
+test('summary with history: never-fired skills and never-called servers', (t) => {
+  t.assert.snapshot(runFull([join(fixtures, 'context-interactive.md'), '--history', 'all']).summary, asText);
+});
+
+test('summary carries every category and the start-split warnings', () => {
+  const { data, summary } = runFull(['--history', 'none'], { sessionId: 'fixture-request-drift' });
+  for (const n of data.nodes) assert.match(summary, new RegExp('^- ' + n.name.replace(/[()]/g, '\\$&') + ': ', 'm'));
+  assert.match(summary, /^## Check the start split$/m);
+  assert.match(summary, /no "Skills" section/);
 });
