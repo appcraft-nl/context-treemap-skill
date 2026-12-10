@@ -98,7 +98,8 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
 
 Newer Claude Code versions (seen from 2.1.340) write each API request into the session file. The script reads the first one and sorts its text into categories by the headings Claude Code uses today, such as "The following skills are available". Neither those records nor the headings are a public format.
 
-- **If a release rewords a heading,** the total stays exact, but that section's tokens are counted under *Environment & session*.
+- **If a release rewords a heading,** the total stays exact, but that section's tokens are counted under *Environment & session*. Each section keeps a list of the openers it has had, so the fix is to add the new wording; transcripts of older versions keep splitting on the old one.
+- **Listings can arrive after the first request.** When a session opens on a background task's notification, Claude Code 2.1.341 sends the skills listing, MCP server instructions, agent listing and deferred tool names with the next request instead. They're recorded as attachments, whose type says what they hold, so no heading is needed: they join the categories of the same name, with their exact share of the step they arrived in, rather than *Messages*. Tools that become available during the session join *Tools loaded this session*.
 - **The page warns you** with "Check the start split" when an expected section is missing, or when *Environment & session* takes more than a quarter of the start.
 - **Versions are shown.** The header names the Claude Code version the split came from. The warning names the version the split was last verified on (`START_VERIFIED_ON` in the script).
 - **Older transcripts** have no request records, so the split comes from `/context`, and whatever it doesn't explain shows as *Other at start*.
@@ -119,7 +120,7 @@ test/golden.test.mjs             golden tests on synthetic fixtures (test/fixtur
 
 `npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.mjs.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests never read your real `~/.claude` or run `claude`.
 
-The tests can't tell whether a new Claude Code release still matches the start split. After an update, run the skill in a real session. If there's no "Check the start split" warning and *Environment & session* looks plausible, bump `START_VERIFIED_ON` in `scripts/context-treemap.mjs`. If there is a warning, update the headings in `START_SECTIONS`.
+The tests can't tell whether a new Claude Code release still matches the start split. After an update, run the skill in a real session. If there's no "Check the start split" warning and *Environment & session* looks plausible, bump `START_VERIFIED_ON` in `scripts/context-treemap.mjs`. If there is a warning, look at the session's first `api-request` and the system message it sent, then add any new heading to its section's `openers` in `START_SECTIONS` (keep the old ones), or map a new attachment type in `LATE_ATTACHMENTS`.
 
 ## License
 

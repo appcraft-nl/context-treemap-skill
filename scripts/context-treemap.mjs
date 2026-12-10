@@ -149,10 +149,15 @@ const [YOU, REPLIES, THINKING, IMAGES, REMINDERS] = BUCKETS;
 
 // What one transcript entry put into context, as items weighted ≈ chars/4; both splits share these rules.
 // An item is { bucket, w } for text, thinking, images and attachments; { id, name, skill, w } for a tool call's
-// input; or { result, w, loads, at } for a tool result (`loads`: the tools a ToolSearch result loaded).
+// input; { result, w, loads, at } for a tool result (`loads`: the tools a ToolSearch result loaded); or, for an
+// attachment that carries a listing, { bucket, late, attachment, w } and { surfaced, w, at } (see lateItems).
 function itemsOf(o, i) {
   if (o.isSidechain) return [];
-  if (o.type === 'attachment') return INTERNAL_ATTACHMENTS.has(o.attachment?.type) ? [] : [{ bucket: REMINDERS, w: estTok(JSON.stringify(o.attachment ?? {})) }];
+  if (o.type === 'attachment') {
+    const a = o.attachment ?? {};
+    if (INTERNAL_ATTACHMENTS.has(a.type)) return [];
+    return lateItems(a, i) ?? [{ bucket: REMINDERS, w: estTok(JSON.stringify(a)) }];
+  }
   if (o.type !== 'user' && o.type !== 'assistant') return [];
   const text = o.type === 'user' ? YOU : REPLIES, c = o.message?.content;
   if (typeof c === 'string') return [{ bucket: text, w: estTok(c) }];
@@ -195,6 +200,7 @@ function exactSplit(entries, start) {
   if (!calls.length) return null;
   const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
   const toolCalls = new Map(), loaded = new Map();
+  const late = { values: new Map(), attachments: new Set() }; // listings sent after the first reply: see fitStart
   // Share `total` over items in proportion to their weights; with no weights it goes to `fallback`.
   const share = (items, total, give, fallback) => {
     const w = sum(items, (x) => x.w);
@@ -212,7 +218,14 @@ function exactSplit(entries, start) {
         for (const { name, at } of loads) loaded.set(name, { at, value: (loaded.get(name)?.value ?? 0) + extra / loads.length });
         rest = d - extra;
       }
-      share(c.before, rest, (x, v) => { if (x.result) call(toolCalls, x.result).result += v; else buckets[x.bucket] += v; }, (v) => { buckets[REMINDERS] += v; });
+      share(c.before, rest, (x, v) => {
+        if (x.result) call(toolCalls, x.result).result += v;
+        else if (x.surfaced) loaded.set(x.surfaced, { at: x.at, value: (loaded.get(x.surfaced)?.value ?? 0) + v });
+        else {
+          buckets[x.bucket] += v;
+          if (x.late) { late.values.set(x.late, (late.values.get(x.late) ?? 0) + v); late.attachments.add(x.attachment); }
+        }
+      }, (v) => { buckets[REMINDERS] += v; });
     }
     // What this reply added: its thinking exactly when the API says, the rest split over its other items.
     const out = c.usage.output_tokens ?? 0, think = Math.min(out, c.usage.output_tokens_details?.thinking_tokens ?? 0);
@@ -227,7 +240,7 @@ function exactSplit(entries, start) {
     baseline: ctx(calls[0].usage),
     total: ctx(last.usage) + (last.usage.output_tokens ?? 0),
     time: last.time,
-    buckets, tools: groupCalls(toolCalls), loaded,
+    buckets, tools: groupCalls(toolCalls), loaded, late,
   };
 }
 
@@ -241,7 +254,8 @@ function estimateSplit(entries, start) {
       else if (x.result) {
         call(calls, x.result).result += x.w;
         for (const name of x.loads) loaded.set(name, { at: x.at, value: null }); // sized from /context later
-      } else buckets[x.bucket] += x.w;
+      } else if (x.surfaced) loaded.set(x.surfaced, { at: x.at, value: (loaded.get(x.surfaced)?.value ?? 0) + x.w });
+      else buckets[x.bucket] += x.w;
     }
   }
   const last = entries.findLast((o) => o.timestamp);
@@ -290,16 +304,20 @@ const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) 
 // The Claude Code version whose request records and section headings the start split was last checked against.
 // After a Claude Code update, run the script in a real session; if the split still holds (no "Check the start split"
 // warning and a plausible Environment & session), bump this. It only appears in warnings, never raises one itself.
-const START_VERIFIED_ON = '2.1.340';
+const START_VERIFIED_ON = '2.1.341';
+// Each section lists every opener it has had: when Claude Code rewords one, add the new wording and keep the old, so
+// transcripts of older versions still split. Note the version that introduced each new opener.
 const START_SECTIONS = [
-  [/^The following deferred tools/, 'Deferred tool names'],
-  [/^The following tools just became available/, 'Tool schemas at start'],
-  [/^Available agent types/, 'Agent listing'],
-  [/^# MCP Server Instructions/, 'MCP server instructions'],
-  [/^The following skills are available/, 'Skills'],
+  { name: 'Deferred tool names', openers: [/^The following deferred tools/] },
+  { name: 'Tool schemas at start', openers: [/^The following tools just became available/] },
+  { name: 'Agent listing', openers: [/^Available agent types/] },
+  { name: 'MCP server instructions', openers: [/^# MCP Server Instructions/] },
+  { name: 'Skills', openers: [/^The following skills are available/] },
   // Known openers of environment text; generic ones like "# " would also match headings inside server instructions.
-  [/^(# Environment|The following MCP servers are configured but failed|<tools-used-before-summary>|While auto mode|Today's date)/, 'Environment & session'],
+  { name: 'Environment & session', openers: [/^# Environment/, /^The following MCP servers are configured but failed/,
+    /^<tools-used-before-summary>/, /^While auto mode/, /^Today's date/] },
 ];
+const sectionOf = (line) => START_SECTIONS.find((s) => s.openers.some((re) => re.test(line)))?.name;
 const MEMORY_REMINDER = /^<system-reminder>\s*Codebase and user instructions/;
 const START_NOTES = {
   'System prompt': 'The system prompt of the first request.',
@@ -310,6 +328,7 @@ const START_NOTES = {
   'Environment & session': 'Working directory, platform, git status, account and session context, mode instructions and other reminders.',
   'Compaction summary': 'The summary of the earlier conversation that replaced it at the last compaction.',
 };
+const LATE_NOTE = 'Part of it was sent after the first reply, and is sized like Messages: an exact share of its step.';
 
 // The first request as start categories ({ name, est, leaves }), what belongs to Messages (the first prompt), and
 // the details of its tools and MCP servers (id -> detail, see startDetails).
@@ -342,12 +361,12 @@ function startParts(req) {
 }
 // Tools surfaced to the model after the first request ("just became available"): Claude Code records their full
 // definitions in a deferred_tools_delta attachment. A definition the first request already sent is kept.
+const surfacedDefinitions = (a) => (a?.type === 'deferred_tools_delta' ? a.surfacedDefinitions ?? [] : []).map((s) => s.definition).filter((t) => t?.name);
 function addSurfaced(entries, start, details) {
   for (let i = start; i < entries.length; i++) {
-    const o = entries[i];
-    if (o.isSidechain || o.attachment?.type !== 'deferred_tools_delta') continue;
-    for (const { definition: t } of o.attachment.surfacedDefinitions ?? []) {
-      if (!t?.name || details.has('tool:' + t.name) && !details.get('tool:' + t.name).deferred) continue;
+    if (entries[i].isSidechain) continue;
+    for (const t of surfacedDefinitions(entries[i].attachment)) {
+      if (details.has('tool:' + t.name) && !details.get('tool:' + t.name).deferred) continue;
       details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: toolGroup(t.name)[0], surfaced: true,
         description: t.description, schema: t.input_schema, tokens: estTok(JSON.stringify(t)) });
     }
@@ -385,6 +404,41 @@ function splitInstructions(chunk, add, details, servers = new Set()) {
     details.set('server:' + id, { kind: 'server', name: p.display, id, instructions: p.lines.slice(1).join('\n').trim(), tokens });
   }
 }
+// Lines of the deferred tool list ("name" or "name: description"), one leaf and one detail per tool.
+function deferredLines(lines, add, details) {
+  const name = 'Deferred tool names';
+  for (const line of lines) {
+    const [head, ...rest] = line.split(':'), full = head.trim(), description = rest.join(':').trim();
+    if (!full) continue;
+    const [group, n] = toolGroup(full);
+    add(name, 0, { group, name: n, full, ref: 'tool:' + full, value: estTok(line) });
+    if (!details.has('tool:' + full)) details.set('tool:' + full, { kind: 'tool', name: full, server: group, deferred: true, ...(description && { description }) });
+  }
+}
+// The skills listing: "- name: description" or "- name (alias): description", where a plugin skill's name has a
+// colon of its own; a description may run on over the next lines, up to a blank line or the next skill.
+// One leaf and one detail per skill, and a leaf for any other text.
+function skillListing(lines, add, details) {
+  const name = 'Skills', entries = [], rest = [];
+  let open = false; // the last line belongs to a skill's description
+  for (const line of lines) {
+    const m = line.match(/^- (\S+?)(?: \(([^)]*)\))?: (.*)$/);
+    if (m) entries.push({ name: m[1], alias: m[2], description: m[3], lines: [line] });
+    else if (open && line.trim()) entries.at(-1).lines.push(line);
+    else rest.push(line);
+    open = !!m || (open && !!line.trim());
+  }
+  for (const e of entries) {
+    const tokens = estTok(e.lines.join('\n'));
+    // A skill of a subdirectory ends its line with "(from <skills folder> — applies when …)": where its folder is.
+    let listing = [e.description, ...e.lines.slice(1)].join('\n').trim(), from;
+    const scope = listing.match(/\s*\(from (\S[^()]*?) — [^()]*\)$/);
+    if (scope) { listing = listing.slice(0, scope.index); from = scope[1]; }
+    add(name, 0, { name: e.name, ref: 'skill:' + e.name, value: tokens });
+    details.set('skill:' + e.name, { kind: 'skill', name: e.name, ...(e.alias && { alias: e.alias }), listing, ...(from && { from }), tokens });
+  }
+  if (rest.join('').trim()) add(name, 0, { name: 'section text', value: estTok(rest.join('\n')) });
+}
 function splitSections(text, add, details, instructionServers) {
   let name = 'Environment & session', buf = [];
   const instructions = []; // split once every section is read, so all tool names are known
@@ -392,51 +446,58 @@ function splitSections(text, add, details, instructionServers) {
     const chunk = buf.join('\n');
     if (!chunk.trim()) { buf = []; return; }
     add(name, estTok(chunk), name === 'Tool schemas at start' ? { group: 'system message', name: 'tools it announces', value: estTok(chunk) } : undefined);
-    if (name === 'Deferred tool names') for (const line of buf.slice(1)) {
-      const [head, ...rest] = line.split(':'), full = head.trim(), description = rest.join(':').trim();
-      if (!full) continue;
-      const [group, n] = toolGroup(full);
-      add(name, 0, { group, name: n, full, ref: 'tool:' + full, value: estTok(line) });
-      if (!details.has('tool:' + full)) details.set('tool:' + full, { kind: 'tool', name: full, server: group, deferred: true, ...(description && { description }) });
-    }
+    if (name === 'Deferred tool names') deferredLines(buf.slice(1), add, details);
     if (name === 'MCP server instructions') instructions.push(chunk);
-    if (name === 'Skills') {
-      // "- name: description" or "- name (alias): description", where a plugin skill's name has a colon of its own;
-      // a description may run on over the next lines, up to a blank line or the next skill.
-      const entries = [], rest = [];
-      let open = false; // the last line belongs to a skill's description
-      for (const line of buf) {
-        const m = line.match(/^- (\S+?)(?: \(([^)]*)\))?: (.*)$/);
-        if (m) entries.push({ name: m[1], alias: m[2], description: m[3], lines: [line] });
-        else if (open && line.trim()) entries.at(-1).lines.push(line);
-        else rest.push(line);
-        open = !!m || (open && !!line.trim());
-      }
-      for (const e of entries) {
-        const tokens = estTok(e.lines.join('\n'));
-        // A skill of a subdirectory ends its line with "(from <skills folder> — applies when …)": where its folder is.
-        let listing = [e.description, ...e.lines.slice(1)].join('\n').trim(), from;
-        const scope = listing.match(/\s*\(from (\S[^()]*?) — [^()]*\)$/);
-        if (scope) { listing = listing.slice(0, scope.index); from = scope[1]; }
-        add(name, 0, { name: e.name, ref: 'skill:' + e.name, value: tokens });
-        details.set('skill:' + e.name, { kind: 'skill', name: e.name, ...(e.alias && { alias: e.alias }), listing, ...(from && { from }), tokens });
-      }
-      if (rest.join('').trim()) add(name, 0, { name: 'section text', value: estTok(rest.join('\n')) });
-    }
+    if (name === 'Skills') skillListing(buf, add, details);
     buf = [];
   };
   for (const line of text.split('\n')) {
-    const hit = START_SECTIONS.find(([re]) => re.test(line));
-    if (hit) { flush(); name = hit[1]; }
+    const hit = sectionOf(line);
+    if (hit) { flush(); name = hit; }
     buf.push(line);
   }
   flush();
   for (const chunk of instructions) splitInstructions(chunk, add, details, instructionServers);
 }
 
+// ---------- listings sent after the first reply ----------
+// Claude Code may send the listings later than the first request (when a session opens on a background task's
+// notification, the first request has none). They arrive as attachments, which say by their type what they hold, so
+// no heading is needed. The exact split counts each under Messages and tallies its share by category; fitStart then
+// moves that share into the category. One entry per type: its category, the text it sends, and how that text splits
+// into leaves (per skill, server or tool).
+const LATE_ATTACHMENTS = {
+  skill_listing: { name: 'Skills', text: (a) => a.content ?? '',
+    leaves: (text, _a, add, details) => skillListing(text.split('\n'), add, details) },
+  mcp_instructions_delta: { name: 'MCP server instructions', text: (a) => (a.addedBlocks ?? []).join('\n\n'),
+    leaves: (text, a, add, details) => splitInstructions(text, add, details, new Set(a.addedNames ?? [])) },
+  agent_listing_delta: { name: 'Agent listing', text: (a) => (a.addedLines ?? []).join('\n') },
+  deferred_tools_delta: { name: 'Deferred tool names', text: (a) => (a.addedLines ?? []).join('\n'),
+    leaves: (text, _a, add, details) => deferredLines(text.split('\n'), add, details) },
+  environment: { name: 'Environment & session', text: (a) => a.snapshot ?? '' },
+  model: { name: 'Environment & session', text: (a) => a.text ?? '' },
+  auto_mode: { name: 'Environment & session', text: (a) => JSON.stringify(a) },
+};
+// The items of such an attachment: { bucket, late: category, attachment, w }, and for each tool that became
+// available { surfaced: tool name, w, at }, which joins "Tools loaded this session". Null for any other attachment.
+function lateItems(a, at) {
+  const kind = LATE_ATTACHMENTS[a.type];
+  if (!kind) return null;
+  return [{ bucket: REMINDERS, late: kind.name, attachment: a, w: estTok(kind.text(a)) },
+    ...surfacedDefinitions(a).map((t) => ({ surfaced: t.name, w: estTok(JSON.stringify(t)), at }))];
+}
+// The leaves of the given late attachments by category, adding the details of the skills, servers and tools they list.
+function lateLeaves(attachments, details) {
+  const leaves = new Map();
+  const add = (name, _est, child) => { if (child) (leaves.get(name) ?? leaves.set(name, []).get(name)).push(child); };
+  for (const a of attachments) { const kind = LATE_ATTACHMENTS[a.type]; kind.leaves?.(kind.text(a), a, add, details); }
+  return leaves;
+}
+
 // Fit the first request's parts to the exact baseline: scale them to it when the request is complete; with messages
-// missing only scale down, and leave what they don't explain as "Other at start".
-function fitStart(live, req) {
+// missing only scale down, and leave what they don't explain as "Other at start". Listings sent after the first reply
+// (`late`, from the exact split) then move out of Messages into the categories of the same name.
+function fitStart(live, req, late) {
   const { parts, first, details } = startParts(req);
   const est = sum(parts, (p) => p.est) + sum(first, (x) => x.w);
   if (!est) return;
@@ -444,16 +505,31 @@ function fitStart(live, req) {
   for (const x of first) live.buckets[x.bucket] += x.w * k;
   live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
   live.details = details;
-  live.start = parts.map((p) => ({ name: p.name, value: Math.round(p.est * k), children: p.leaves.length ? byGroup(p.leaves, serverRef) : undefined }));
+  // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
+  const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
   const rest = Math.round(live.baseline - est * k);
+  const leavesOf = lateLeaves(late.attachments, details);
+  for (const [name, value] of late.values) {
+    if (!value) continue;
+    live.buckets[REMINDERS] -= value;
+    const c = cats.get(name) ?? cats.set(name, { value: 0, leaves: [] }).get(name);
+    // Leaves cover the whole category or none of it.
+    const added = scaleTo(leavesOf.get(name) ?? [], value);
+    if (added.length && !c.leaves.length && c.value) c.leaves.push({ name: 'in the first request', value: Math.round(c.value) });
+    if (!added.length && c.leaves.length) added.push({ name: 'sent after the first reply', value });
+    c.leaves.push(...added);
+    c.value += value;
+    c.late = true;
+  }
+  live.start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
   if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
 }
 
 function liveSession(entries) {
   const start = contextStart(entries);
-  const split = exactSplit(entries, start) ?? estimateSplit(entries, start);
+  const { late, ...split } = exactSplit(entries, start) ?? estimateSplit(entries, start);
   const req = split.exact ? firstRequest(entries, start) : null;
-  if (req) fitStart(split, req);
+  if (req) fitStart(split, req, late);
   split.details = serverDetails(addSurfaced(entries, start, split.details ?? new Map()));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   return split;
@@ -807,8 +883,8 @@ const NOTES = {
   deferred: 'Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.',
   messagesExact: "This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated.",
   messagesEstimated: 'This conversation now, since the last compaction. Estimated from the transcript (≈ chars/4).',
-  toolsLoadedExact: 'Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them.',
-  toolsLoadedEstimated: 'Full definitions of tools that ToolSearch loaded, sized from /context.',
+  toolsLoadedExact: 'Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session.',
+  toolsLoadedEstimated: 'Full definitions of tools that ToolSearch loaded, sized from /context, or that became available during the session.',
   atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
@@ -869,8 +945,9 @@ function startWarnings(live) {
   ];
   const missing = expected.filter(([name, expect]) => expect && !names.has(name)).map(([name]) => name);
   const warnings = [];
-  if (missing.length) warnings.push('The first request has no ' + missing.map((n) => '"' + n + '"').join(', ') + ' section, though this session should have one: '
-    + cc + ' may have reworded its heading, so that text is probably counted under Environment & session' + verified);
+  if (missing.length) warnings.push('The first request has no ' + missing.map((n) => '"' + n + '"').join(', ')
+    + ' section, and no later attachment sent one, though this session should have one: ' + cc
+    + ' may have reworded its heading (add the new wording to START_SECTIONS), so that text is probably counted under Environment & session' + verified);
   const env = live.start.find((p) => p.name === 'Environment & session')?.value ?? 0;
   if (total && env / total > 0.25) warnings.push('Environment & session is ' + Math.round(100 * env / total) + '% of the start, more than usual: '
     + cc + ' may have changed a section heading the split looks for' + verified);
@@ -884,6 +961,8 @@ function messageParts(live) {
 // One treemap node per category; `deferred` and `empty` nodes are hidden until their toggle is on.
 function categoryNode(c, live, counted, skillRef) {
   const n = c.name, node = { name: n, value: c.value };
+  const startNote = live?.start && [START_NOTES[n], c.late && LATE_NOTE].filter(Boolean).join(' ');
+  if (startNote) node.note = startNote;
   const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
   if (/\(deferred\)/i.test(n)) node.deferred = true;
   if (n === 'Free space' || n === 'Autocompact buffer') node.empty = true;
@@ -914,7 +993,7 @@ function categoryNode(c, live, counted, skillRef) {
       return withChildren(c.children?.some((l) => l.ref?.startsWith('skill:')) ? c.children : skills.map((g) => ({ ...g, children: g.children.map((l) => (l.unlisted ? l : { ...l, ref: skillRef(l.full) })) })));
     case 'Memory files': return withChildren(memory);
     case 'Custom agents': return withChildren(agents);
-    default: return withChildren(c.children ?? [], live?.start && START_NOTES[n] && { note: START_NOTES[n] });
+    default: return withChildren(c.children ?? []);
   }
 }
 

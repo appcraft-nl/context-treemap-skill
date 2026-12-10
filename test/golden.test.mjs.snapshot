@@ -1190,7 +1190,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
           ]
         }
       ],
-      "note": "Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them."
+      "note": "Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session."
     },
     {
       "name": "Free space",
@@ -1754,7 +1754,7 @@ exports[`live session with API usage (exact split) 1`] = `
           ]
         }
       ],
-      "note": "Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them."
+      "note": "Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session."
     },
     {
       "name": "Free space",
@@ -2009,7 +2009,7 @@ exports[`live session with a recorded first request (start split from api-reques
     "fixture-model",
     "30k / 200k (15%)",
     "exact, last reply at 09:02 AM",
-    "start split from the first request (Claude Code 2.1.340)"
+    "start split from the first request (Claude Code 2.1.341)"
   ],
   "nodes": [
     {
@@ -2149,7 +2149,7 @@ exports[`live session with a recorded first request (start split from api-reques
               "name": "CronCreate",
               "full": "CronCreate",
               "ref": "tool:CronCreate",
-              "value": 29
+              "value": 28
             }
           ]
         }
@@ -2336,7 +2336,7 @@ exports[`live session with a recorded first request (start split from api-reques
           ]
         }
       ],
-      "note": "Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them."
+      "note": "Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session."
     },
     {
       "name": "Free space",
@@ -3023,7 +3023,7 @@ exports[`live session without usage (estimated split) 1`] = `
           ]
         }
       ],
-      "note": "Full definitions of tools that ToolSearch loaded, sized from /context."
+      "note": "Full definitions of tools that ToolSearch loaded, sized from /context, or that became available during the session."
     },
     {
       "name": "Free space",
@@ -4056,7 +4056,7 @@ exports[`saved interactive /context output 1`] = `
 
 exports[`summary of a live session with a recorded first request 1`] = `
 # Context usage
-fixture-model · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.340)
+fixture-model · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.341)
 Sizes are tokens unless a section says otherwise.
 
 ## Categories
@@ -4071,7 +4071,7 @@ Sizes are tokens unless a section says otherwise.
 - Skills: 1.8k
 - MCP tools (deferred): 18k (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Messages: 4.2k (This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated.)
-- Tools loaded this session: 800 (Full definitions of tools that ToolSearch loaded: what the context grew by beyond the text that arrived with them.)
+- Tools loaded this session: 800 (Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session.)
 - Free space: 137k
 - Autocompact buffer: 33k
 

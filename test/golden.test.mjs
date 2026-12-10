@@ -135,7 +135,7 @@ test('the recorded first request explains the whole start of the context', () =>
 
 test('the start split names the Claude Code version and raises no warning when every section is found', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  assert.match(data.header.at(-1), /start split from the first request \(Claude Code 2\.1\.340\)/);
+  assert.match(data.header.at(-1), /start split from the first request \(Claude Code 2\.1\.341\)/);
   assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'));
 });
 
@@ -148,7 +148,7 @@ test('a reworded section heading raises a warning instead of failing silently', 
   assert.match(warnings, /last verified on Claude Code \d+\.\d+\.\d+/);
   // The fixture's request is from the verified version, so no "this session is" aside.
   const verified = warnings.match(/last verified on Claude Code (\S+?)[;)]/)[1];
-  assert.equal(verified, '2.1.340');
+  assert.equal(verified, '2.1.341');
   assert.doesNotMatch(warnings, /this session is/);
 });
 
@@ -167,11 +167,64 @@ function runEdited(sessionId, edit, opts = {}) {
   }
 }
 
+// fixture-request as when Claude Code sends the listings after the first reply (seen in 2.1.341, in a session that
+// opened on a background task's notification): the MCP server instructions and the skills listing leave the first
+// request's system message and arrive as attachments before the fifth reply, with a tool that became available.
+function lateListings(src) {
+  const lines = src.trim().split('\n').map((l) => JSON.parse(l));
+  const blob = lines.find((o) => o.type === 'api-request-blob' && o.message.role === 'system');
+  const block = blob.message.content.find((b) => b.type === 'text');
+  const text = block.text.split('\n');
+  const from = text.indexOf('# MCP Server Instructions'), skills = text.findIndex((l) => l.startsWith('The following skills'));
+  const to = text.findIndex((l) => l.startsWith('While auto mode'));
+  const acme = text.slice(text.indexOf('## acme'), skills).join('\n').trim(), listing = text.slice(skills + 1, to).join('\n').trim();
+  block.text = [...text.slice(0, from), ...text.slice(to)].join('\n');
+  const at = lines.findIndex((o) => o.message?.content === 'Thanks. Now list my notes.');
+  const attachment = (a) => ({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:02:30.000Z', attachment: a });
+  const guide = { name: 'mcp__docs__guide', description: 'Explains the docs.', input_schema: { type: 'object' } };
+  lines.splice(at, 0,
+    attachment({ type: 'mcp_instructions_delta', addedNames: ['acme'], addedBlocks: [acme], removedNames: [] }),
+    attachment({ type: 'skill_listing', content: listing, contentWithoutServedSkills: listing, isInitial: true, names: ['demo-skill', 'pdf-tools'] }),
+    attachment({ type: 'deferred_tools_delta', addedNames: [], addedLines: [], surfacedNames: [guide.name], surfacedDefinitions: [{ name: guide.name, definition: guide }] }));
+  return lines.map((o) => JSON.stringify(o)).join('\n') + '\n';
+}
+
+test('listings sent after the first reply get their own categories, out of Messages', () => {
+  const data = runEdited('fixture-request', lateListings);
+  const before = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const node = (d, name) => d.nodes.find((n) => n.name === name);
+  assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'), 'no warning: the sections were sent, just later');
+  // Per skill and per server, with their details, as when the first request carries them.
+  const skills = node(data, 'Skills');
+  assert.deepEqual(skills.children.filter((c) => c.ref).map((c) => c.ref), ['skill:demo-skill', 'skill:pdf-tools']);
+  assert.match(skills.note, /sent after the first reply/);
+  assert.match(data.details['skill:demo-skill'].listing, /^A demo skill\./);
+  const instr = node(data, 'MCP server instructions');
+  assert.deepEqual(instr.children.map((c) => c.ref), ['server:acme']);
+  assert.match(data.details['server:acme'].instructions, /^Use acme search before fetch\./);
+  // A tool that became available joins the tools loaded this session.
+  const loaded = node(data, 'Tools loaded this session').children.flatMap((g) => g.children.map((c) => c.full));
+  assert.ok(loaded.includes('mcp__docs__guide'), loaded.join(', '));
+  // The value comes out of Messages; the window still adds up to the last reply's exact context.
+  const reminders = (d) => node(d, 'Messages').children.find((c) => c.name === 'System reminders & attachments').value;
+  assert.ok(reminders(data) <= reminders(before), 'listings left in Messages');
+  const used = data.nodes.filter((n) => !n.deferred && !n.empty).reduce((s, n) => s + n.value, 0);
+  assert.ok(Math.abs(used - 30030) <= data.nodes.length, 'window adds up to ' + used);
+});
+
+test('without the start split, listings sent later stay in Messages', () => {
+  // The same session without its request records: /context's categories, and the attachments under Messages.
+  const data = runEdited('fixture-request', (src) => lateListings(src).split('\n').filter((l) => !l.includes('"type":"api-request')).join('\n'));
+  assert.ok(!data.nodes.some((n) => n.name === 'MCP server instructions' && n.children));
+  const reminders = data.nodes.find((n) => n.name === 'Messages').children.find((c) => c.name === 'System reminders & attachments');
+  assert.ok(reminders.value > 0);
+});
+
 test('a warning names the session version when it differs from the last verified one', () => {
   // A copy of the drift fixture whose request comes from a newer Claude Code.
-  const data = runEdited('fixture-request-drift', (src) => src.replaceAll('"version":"2.1.340"', '"version":"9.9.9"'));
+  const data = runEdited('fixture-request-drift', (src) => src.replaceAll('"version":"2.1.341"', '"version":"9.9.9"'));
   const warnings = data.sidebar.filter((s) => s.title === 'Check the start split').map((s) => s.note).join(' ');
-  assert.match(warnings, /last verified on Claude Code 2\.1\.340; this session is 9\.9\.9/);
+  assert.match(warnings, /last verified on Claude Code 2\.1\.341; this session is 9\.9\.9/);
 });
 
 // Details: what the page shows when a tile or row is clicked, keyed by tool:, server: and skill: ids.
