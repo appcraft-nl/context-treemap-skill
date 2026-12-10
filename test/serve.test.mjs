@@ -43,7 +43,7 @@ const get = (url, headers = {}) => new Promise((res, rej) => {
     .on('error', rej).end();
 });
 
-// An SSE subscription: next() resolves with the next event's parsed data.
+// An SSE subscription: next() resolves with the next page model's parsed data; `details` holds the last details event.
 function subscribe(url) {
   const queue = [], waiting = [];
   let buf = '';
@@ -55,6 +55,7 @@ function subscribe(url) {
       const line = event.split('\n').find((l) => l.startsWith('data: '));
       if (!line) continue; // heartbeat
       const data = JSON.parse(line.slice(6));
+      if (event.startsWith('event: details\n')) { sub.details = data; continue; }
       if (waiting.length) waiting.shift()(data); else queue.push(data);
     }
   }));
@@ -63,7 +64,8 @@ function subscribe(url) {
     const t = setTimeout(() => rej(new Error('no SSE event within ' + ms + 'ms')), ms);
     waiting.push((d) => { clearTimeout(t); res(d); });
   }));
-  return { next, close: () => req.destroy() };
+  const sub = { next, close: () => req.destroy(), details: null };
+  return sub;
 }
 
 const line = (o) => JSON.stringify({ sessionId: 'fixture-exact', cwd: '/work/fixture-project', timestamp: '2026-01-15T09:03:00.000Z', ...o }) + '\n';
@@ -85,6 +87,9 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     const events = subscribe(url + 'events');
     const first = await events.next();
     assert.match(first.header[1], /^30k \//); // the fixture's last reply: 29,990 in + 40 out
+    // The details go out once, as their own event, before the model; the model itself leaves them out.
+    assert.equal(first.details, undefined);
+    assert.ok(events.details && typeof events.details === 'object', 'no details event on connect');
 
     // A new user message and reply: the window grows to 30,100 + 60.
     appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: 'And now?' } })

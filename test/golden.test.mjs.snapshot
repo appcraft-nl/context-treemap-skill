@@ -21,25 +21,30 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 1100
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 600
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 500
             }
           ]
@@ -63,18 +68,22 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "children": [
         {
           "name": "acme · 4 tools",
+          "ref": "server:acme",
           "value": 5143
         },
         {
           "name": "claude_ai_Notes · 6 tools",
+          "ref": "server:claude_ai_Notes",
           "value": 7418
         },
         {
           "name": "widgets · 3 tools",
+          "ref": "server:widgets",
           "value": 4055
         },
         {
           "name": "ledger · 2 tools",
+          "ref": "server:ledger",
           "value": 1385
         }
       ]
@@ -141,7 +150,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -253,12 +263,14 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
         {
           "name": "acme · 2 tools",
           "title": "acme",
-          "value": 1700
+          "value": 1700,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
-          "value": 500
+          "value": 500,
+          "ref": "server:claude_ai_Notes"
         }
       ]
     },
@@ -269,17 +281,20 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -291,22 +306,26 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
         {
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
-          "value": 7500
+          "value": 7500,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
-          "value": 5200
+          "value": 5200,
+          "ref": "server:acme"
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -317,7 +336,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -343,7 +363,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "rows": [
         {
           "name": "demo-skill",
-          "value": 4
+          "value": 4,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "lint",
@@ -375,11 +396,38 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
         {
           "name": "ledger · 2 tools",
           "title": "ledger: ≈20 per session (0 loaded, 2 deferred); 1.4k if all tools were loaded",
-          "value": 20
+          "value": 20,
+          "ref": "server:ledger"
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -412,55 +460,66 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 3021
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 1648
             },
             {
               "name": "export",
               "full": "mcp__acme__export",
+              "ref": "tool:mcp__acme__export",
               "value": 6592
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 1373
             },
             {
               "name": "create_note",
               "full": "mcp__claude_ai_Notes__create_note",
+              "ref": "tool:mcp__claude_ai_Notes__create_note",
               "value": 2472
             }
           ]
         },
         {
           "name": "widgets",
+          "ref": "server:widgets",
           "children": [
             {
               "name": "render",
               "full": "mcp__widgets__render",
+              "ref": "tool:mcp__widgets__render",
               "value": 3571
             }
           ]
         },
         {
           "name": "ledger",
+          "ref": "server:ledger",
           "children": [
             {
               "name": "balance",
               "full": "mcp__ledger__balance",
+              "ref": "tool:mcp__ledger__balance",
               "value": 1923
             }
           ]
@@ -529,7 +588,8 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -636,22 +696,26 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
         {
           "name": "acme · 3 tools",
           "title": "acme",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "widgets · 1 tools",
           "title": "widgets",
-          "value": 1300
+          "value": 1300,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 1 tools",
           "title": "ledger",
-          "value": 700
+          "value": 700,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -662,37 +726,44 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
         {
           "name": "export (acme)",
           "title": "mcp__acme__export",
-          "value": 2400
+          "value": 2400,
+          "ref": "tool:mcp__acme__export"
         },
         {
           "name": "render (widgets)",
           "title": "mcp__widgets__render",
-          "value": 1300
+          "value": 1300,
+          "ref": "tool:mcp__widgets__render"
         },
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "create_note (Notes)",
           "title": "mcp__claude_ai_Notes__create_note",
-          "value": 900
+          "value": 900,
+          "ref": "tool:mcp__claude_ai_Notes__create_note"
         },
         {
           "name": "balance (ledger)",
           "title": "mcp__ledger__balance",
-          "value": 700
+          "value": 700,
+          "ref": "tool:mcp__ledger__balance"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -703,7 +774,8 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -734,7 +806,8 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "rows": [
         {
           "name": "demo-skill",
-          "value": 4
+          "value": 4,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "lint",
@@ -771,11 +844,38 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
         {
           "name": "ledger · 1 tools",
           "title": "ledger: ≈6 per session (0 loaded, 1 deferred); 700 if all tools were loaded",
-          "value": 6
+          "value": 6,
+          "ref": "server:ledger"
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -808,55 +908,66 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 3021
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 1648
             },
             {
               "name": "export",
               "full": "mcp__acme__export",
+              "ref": "tool:mcp__acme__export",
               "value": 6592
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 1373
             },
             {
               "name": "create_note",
               "full": "mcp__claude_ai_Notes__create_note",
+              "ref": "tool:mcp__claude_ai_Notes__create_note",
               "value": 2472
             }
           ]
         },
         {
           "name": "widgets",
+          "ref": "server:widgets",
           "children": [
             {
               "name": "render",
               "full": "mcp__widgets__render",
+              "ref": "tool:mcp__widgets__render",
               "value": 3571
             }
           ]
         },
         {
           "name": "ledger",
+          "ref": "server:ledger",
           "children": [
             {
               "name": "balance",
               "full": "mcp__ledger__balance",
+              "ref": "tool:mcp__ledger__balance",
               "value": 1923
             }
           ]
@@ -925,7 +1036,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -999,6 +1111,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
                 {
                   "name": "ToolSearch",
                   "full": "ToolSearch",
+                  "ref": "tool:ToolSearch",
                   "calls": 1,
                   "input": 200,
                   "result": 0,
@@ -1009,10 +1122,12 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
             },
             {
               "name": "acme",
+              "ref": "server:acme",
               "children": [
                 {
                   "name": "search",
                   "full": "mcp__acme__search",
+                  "ref": "tool:mcp__acme__search",
                   "calls": 1,
                   "input": 45,
                   "result": 610,
@@ -1027,6 +1142,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
                 {
                   "name": "demo-skill",
                   "full": "Skill › demo-skill",
+                  "ref": "skill:demo-skill",
                   "calls": 1,
                   "input": 60,
                   "result": 8,
@@ -1037,10 +1153,12 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
             },
             {
               "name": "claude_ai_Notes",
+              "ref": "server:claude_ai_Notes",
               "children": [
                 {
                   "name": "list_notes",
                   "full": "mcp__claude_ai_Notes__list_notes",
+                  "ref": "tool:mcp__claude_ai_Notes__list_notes",
                   "calls": 1,
                   "input": 80,
                   "result": 300,
@@ -1061,10 +1179,12 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 800
             }
           ]
@@ -1155,12 +1275,14 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         {
           "name": "Tool calls › acme",
           "title": "acme",
-          "value": 655
+          "value": 655,
+          "ref": "server:acme"
         },
         {
           "name": "Tool calls › claude.ai › Notes",
           "title": "claude_ai_Notes",
-          "value": 380
+          "value": 380,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "Claude's replies",
@@ -1194,22 +1316,26 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         {
           "name": "acme · 3 tools",
           "title": "acme",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "widgets · 1 tools",
           "title": "widgets",
-          "value": 1300
+          "value": 1300,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 1 tools",
           "title": "ledger",
-          "value": 700
+          "value": 700,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -1220,37 +1346,44 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         {
           "name": "export (acme)",
           "title": "mcp__acme__export",
-          "value": 2400
+          "value": 2400,
+          "ref": "tool:mcp__acme__export"
         },
         {
           "name": "render (widgets)",
           "title": "mcp__widgets__render",
-          "value": 1300
+          "value": 1300,
+          "ref": "tool:mcp__widgets__render"
         },
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "create_note (Notes)",
           "title": "mcp__claude_ai_Notes__create_note",
-          "value": 900
+          "value": 900,
+          "ref": "tool:mcp__claude_ai_Notes__create_note"
         },
         {
           "name": "balance (ledger)",
           "title": "mcp__ledger__balance",
-          "value": 700
+          "value": 700,
+          "ref": "tool:mcp__ledger__balance"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -1261,7 +1394,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -1285,7 +1419,33 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -1312,20 +1472,24 @@ exports[`live session with API usage (exact split) 1`] = `
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 600
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 500
             }
           ]
@@ -1349,18 +1513,22 @@ exports[`live session with API usage (exact split) 1`] = `
       "children": [
         {
           "name": "acme · 4 tools",
+          "ref": "server:acme",
           "value": 5143
         },
         {
           "name": "claude_ai_Notes · 6 tools",
+          "ref": "server:claude_ai_Notes",
           "value": 7418
         },
         {
           "name": "widgets · 3 tools",
+          "ref": "server:widgets",
           "value": 4055
         },
         {
           "name": "ledger · 2 tools",
+          "ref": "server:ledger",
           "value": 1385
         }
       ]
@@ -1427,7 +1595,8 @@ exports[`live session with API usage (exact split) 1`] = `
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -1506,6 +1675,7 @@ exports[`live session with API usage (exact split) 1`] = `
                 {
                   "name": "ToolSearch",
                   "full": "ToolSearch",
+                  "ref": "tool:ToolSearch",
                   "calls": 1,
                   "input": 200,
                   "result": 0,
@@ -1516,10 +1686,12 @@ exports[`live session with API usage (exact split) 1`] = `
             },
             {
               "name": "acme",
+              "ref": "server:acme",
               "children": [
                 {
                   "name": "search",
                   "full": "mcp__acme__search",
+                  "ref": "tool:mcp__acme__search",
                   "calls": 1,
                   "input": 45,
                   "result": 610,
@@ -1534,6 +1706,7 @@ exports[`live session with API usage (exact split) 1`] = `
                 {
                   "name": "demo-skill",
                   "full": "Skill › demo-skill",
+                  "ref": "skill:demo-skill",
                   "calls": 1,
                   "input": 60,
                   "result": 8,
@@ -1544,10 +1717,12 @@ exports[`live session with API usage (exact split) 1`] = `
             },
             {
               "name": "claude_ai_Notes",
+              "ref": "server:claude_ai_Notes",
               "children": [
                 {
                   "name": "list_notes",
                   "full": "mcp__claude_ai_Notes__list_notes",
+                  "ref": "tool:mcp__claude_ai_Notes__list_notes",
                   "calls": 1,
                   "input": 80,
                   "result": 300,
@@ -1568,10 +1743,12 @@ exports[`live session with API usage (exact split) 1`] = `
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 800
             }
           ]
@@ -1662,12 +1839,14 @@ exports[`live session with API usage (exact split) 1`] = `
         {
           "name": "Tool calls › acme",
           "title": "acme",
-          "value": 655
+          "value": 655,
+          "ref": "server:acme"
         },
         {
           "name": "Tool calls › claude.ai › Notes",
           "title": "claude_ai_Notes",
-          "value": 380
+          "value": 380,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "Claude's replies",
@@ -1701,12 +1880,14 @@ exports[`live session with API usage (exact split) 1`] = `
         {
           "name": "acme · 2 tools",
           "title": "acme",
-          "value": 1700
+          "value": 1700,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
-          "value": 500
+          "value": 500,
+          "ref": "server:claude_ai_Notes"
         }
       ]
     },
@@ -1717,17 +1898,20 @@ exports[`live session with API usage (exact split) 1`] = `
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -1739,22 +1923,26 @@ exports[`live session with API usage (exact split) 1`] = `
         {
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
-          "value": 7500
+          "value": 7500,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
-          "value": 5200
+          "value": 5200,
+          "ref": "server:acme"
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -1765,7 +1953,8 @@ exports[`live session with API usage (exact split) 1`] = `
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -1784,7 +1973,33 @@ exports[`live session with API usage (exact split) 1`] = `
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -1813,31 +2028,37 @@ exports[`live session with a recorded first request (start split from api-reques
             {
               "name": "Bash",
               "full": "Bash",
+              "ref": "tool:Bash",
               "value": 4765
             },
             {
               "name": "Read",
               "full": "Read",
+              "ref": "tool:Read",
               "value": 1183
             }
           ]
         },
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 2844
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "create_note",
               "full": "mcp__claude_ai_Notes__create_note",
+              "ref": "tool:mcp__claude_ai_Notes__create_note",
               "value": 2212
             }
           ]
@@ -1887,30 +2108,36 @@ exports[`live session with a recorded first request (start split from api-reques
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "export",
               "full": "mcp__acme__export",
+              "ref": "tool:mcp__acme__export",
               "value": 18
             }
           ]
         },
         {
           "name": "widgets",
+          "ref": "server:widgets",
           "children": [
             {
               "name": "render",
               "full": "mcp__widgets__render",
+              "ref": "tool:mcp__widgets__render",
               "value": 18
             }
           ]
         },
         {
           "name": "ledger",
+          "ref": "server:ledger",
           "children": [
             {
               "name": "balance",
               "full": "mcp__ledger__balance",
+              "ref": "tool:mcp__ledger__balance",
               "value": 18
             }
           ]
@@ -1921,6 +2148,7 @@ exports[`live session with a recorded first request (start split from api-reques
             {
               "name": "CronCreate",
               "full": "CronCreate",
+              "ref": "tool:CronCreate",
               "value": 29
             }
           ]
@@ -1935,56 +2163,36 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "name": "MCP server instructions",
       "value": 1945,
-      "note": "Instructions the connected MCP servers give the model."
+      "note": "Instructions the connected MCP servers give the model.",
+      "children": [
+        {
+          "name": "section heading",
+          "value": 15
+        },
+        {
+          "name": "acme",
+          "ref": "server:acme",
+          "value": 1930
+        }
+      ]
     },
     {
       "name": "Skills",
       "value": 1761,
       "children": [
         {
-          "name": "User",
-          "children": [
-            {
-              "name": "demo-skill",
-              "full": "demo-skill",
-              "value": 587
-            }
-          ]
+          "name": "demo-skill",
+          "ref": "skill:demo-skill",
+          "value": 1132
         },
         {
-          "name": "Plugin",
-          "children": [
-            {
-              "name": "pdf-tools",
-              "full": "pdf-tools",
-              "value": 514
-            },
-            {
-              "name": "plugin-x:lint",
-              "full": "plugin-x:lint",
-              "value": 367
-            }
-          ]
+          "name": "pdf-tools",
+          "ref": "skill:pdf-tools",
+          "value": 595
         },
         {
-          "name": "Project",
-          "children": [
-            {
-              "name": "idle-skill",
-              "full": "idle-skill",
-              "value": 220
-            }
-          ]
-        },
-        {
-          "name": "not listed",
-          "children": [
-            {
-              "name": "3 more",
-              "value": 73,
-              "unlisted": true
-            }
-          ]
+          "name": "section text",
+          "value": 34
         }
       ]
     },
@@ -1996,18 +2204,22 @@ exports[`live session with a recorded first request (start split from api-reques
       "children": [
         {
           "name": "acme · 4 tools",
+          "ref": "server:acme",
           "value": 5143
         },
         {
           "name": "claude_ai_Notes · 6 tools",
+          "ref": "server:claude_ai_Notes",
           "value": 7418
         },
         {
           "name": "widgets · 3 tools",
+          "ref": "server:widgets",
           "value": 4055
         },
         {
           "name": "ledger · 2 tools",
+          "ref": "server:ledger",
           "value": 1385
         }
       ]
@@ -2045,6 +2257,7 @@ exports[`live session with a recorded first request (start split from api-reques
                 {
                   "name": "ToolSearch",
                   "full": "ToolSearch",
+                  "ref": "tool:ToolSearch",
                   "calls": 1,
                   "input": 200,
                   "result": 0,
@@ -2055,10 +2268,12 @@ exports[`live session with a recorded first request (start split from api-reques
             },
             {
               "name": "acme",
+              "ref": "server:acme",
               "children": [
                 {
                   "name": "search",
                   "full": "mcp__acme__search",
+                  "ref": "tool:mcp__acme__search",
                   "calls": 1,
                   "input": 45,
                   "result": 610,
@@ -2073,6 +2288,7 @@ exports[`live session with a recorded first request (start split from api-reques
                 {
                   "name": "demo-skill",
                   "full": "Skill › demo-skill",
+                  "ref": "skill:demo-skill",
                   "calls": 1,
                   "input": 60,
                   "result": 8,
@@ -2083,10 +2299,12 @@ exports[`live session with a recorded first request (start split from api-reques
             },
             {
               "name": "claude_ai_Notes",
+              "ref": "server:claude_ai_Notes",
               "children": [
                 {
                   "name": "list_notes",
                   "full": "mcp__claude_ai_Notes__list_notes",
+                  "ref": "tool:mcp__claude_ai_Notes__list_notes",
                   "calls": 1,
                   "input": 80,
                   "result": 300,
@@ -2107,10 +2325,12 @@ exports[`live session with a recorded first request (start split from api-reques
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 800
             }
           ]
@@ -2209,12 +2429,14 @@ exports[`live session with a recorded first request (start split from api-reques
         {
           "name": "Tool calls › acme",
           "title": "acme",
-          "value": 655
+          "value": 655,
+          "ref": "server:acme"
         },
         {
           "name": "Tool calls › claude.ai › Notes",
           "title": "claude_ai_Notes",
-          "value": 380
+          "value": 380,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "Claude's replies",
@@ -2248,12 +2470,14 @@ exports[`live session with a recorded first request (start split from api-reques
         {
           "name": "acme · 2 tools",
           "title": "acme",
-          "value": 1700
+          "value": 1700,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
-          "value": 500
+          "value": 500,
+          "ref": "server:claude_ai_Notes"
         }
       ]
     },
@@ -2264,17 +2488,20 @@ exports[`live session with a recorded first request (start split from api-reques
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -2286,22 +2513,26 @@ exports[`live session with a recorded first request (start split from api-reques
         {
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
-          "value": 7500
+          "value": 7500,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
-          "value": 5200
+          "value": 5200,
+          "ref": "server:acme"
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -2312,12 +2543,14 @@ exports[`live session with a recorded first request (start split from api-reques
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
           "full": "pdf-tools",
-          "value": 350
+          "value": 350,
+          "ref": "skill:pdf-tools"
         },
         {
           "name": "plugin-x:lint",
@@ -2331,7 +2564,162 @@ exports[`live session with a recorded first request (start split from api-reques
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "tool:Bash": {
+      "kind": "tool",
+      "name": "Bash",
+      "server": "built-in",
+      "description": "Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command. Runs a shell command.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          }
+        }
+      },
+      "tokens": 2227
+    },
+    "tool:Read": {
+      "kind": "tool",
+      "name": "Read",
+      "server": "built-in",
+      "description": "Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file. Reads a file.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string"
+          }
+        }
+      },
+      "tokens": 553
+    },
+    "tool:mcp__acme__fetch": {
+      "kind": "tool",
+      "name": "mcp__acme__fetch",
+      "server": "acme",
+      "description": "Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document. Fetches an acme document.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "tokens": 1329
+    },
+    "tool:mcp__claude_ai_Notes__create_note": {
+      "kind": "tool",
+      "name": "mcp__claude_ai_Notes__create_note",
+      "server": "claude_ai_Notes",
+      "description": "Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note. Creates a note.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "tokens": 1034
+    },
+    "tool:mcp__acme__export": {
+      "kind": "tool",
+      "name": "mcp__acme__export",
+      "server": "acme",
+      "deferred": true
+    },
+    "tool:mcp__widgets__render": {
+      "kind": "tool",
+      "name": "mcp__widgets__render",
+      "server": "widgets",
+      "deferred": true
+    },
+    "tool:mcp__ledger__balance": {
+      "kind": "tool",
+      "name": "mcp__ledger__balance",
+      "server": "ledger",
+      "deferred": true
+    },
+    "tool:CronCreate": {
+      "kind": "tool",
+      "name": "CronCreate",
+      "server": "built-in",
+      "deferred": true,
+      "description": "Schedules a prompt."
+    },
+    "skill:demo-skill": {
+      "source": "User",
+      "kind": "skill",
+      "name": "demo-skill",
+      "listing": "A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill. A demo skill.",
+      "tokens": 529,
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    },
+    "skill:pdf-tools": {
+      "source": "Plugin",
+      "kind": "skill",
+      "name": "pdf-tools",
+      "listing": "PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools. PDF tools.",
+      "tokens": 278
+    },
+    "server:acme": {
+      "kind": "server",
+      "name": "acme",
+      "id": "acme",
+      "instructions": "Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch. Use acme search before fetch.",
+      "tokens": 902,
+      "tools": [
+        "mcp__acme__fetch",
+        "mcp__acme__export"
+      ]
+    },
+    "server:claude_ai_Notes": {
+      "kind": "server",
+      "name": "claude_ai_Notes",
+      "id": "claude_ai_Notes",
+      "tools": [
+        "mcp__claude_ai_Notes__create_note"
+      ]
+    },
+    "server:widgets": {
+      "kind": "server",
+      "name": "widgets",
+      "id": "widgets",
+      "tools": [
+        "mcp__widgets__render"
+      ]
+    },
+    "server:ledger": {
+      "kind": "server",
+      "name": "ledger",
+      "id": "ledger",
+      "tools": [
+        "mcp__ledger__balance"
+      ]
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -2358,20 +2746,24 @@ exports[`live session without usage (estimated split) 1`] = `
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 600
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 500
             }
           ]
@@ -2395,18 +2787,22 @@ exports[`live session without usage (estimated split) 1`] = `
       "children": [
         {
           "name": "acme · 4 tools",
+          "ref": "server:acme",
           "value": 5143
         },
         {
           "name": "claude_ai_Notes · 6 tools",
+          "ref": "server:claude_ai_Notes",
           "value": 7418
         },
         {
           "name": "widgets · 3 tools",
+          "ref": "server:widgets",
           "value": 4055
         },
         {
           "name": "ledger · 2 tools",
+          "ref": "server:ledger",
           "value": 1385
         }
       ]
@@ -2473,7 +2869,8 @@ exports[`live session without usage (estimated split) 1`] = `
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -2547,6 +2944,7 @@ exports[`live session without usage (estimated split) 1`] = `
                 {
                   "name": "ToolSearch",
                   "full": "ToolSearch",
+                  "ref": "tool:ToolSearch",
                   "calls": 1,
                   "input": 9,
                   "result": 0,
@@ -2557,10 +2955,12 @@ exports[`live session without usage (estimated split) 1`] = `
             },
             {
               "name": "acme",
+              "ref": "server:acme",
               "children": [
                 {
                   "name": "search",
                   "full": "mcp__acme__search",
+                  "ref": "tool:mcp__acme__search",
                   "calls": 1,
                   "input": 3,
                   "result": 495,
@@ -2575,6 +2975,7 @@ exports[`live session without usage (estimated split) 1`] = `
                 {
                   "name": "demo-skill",
                   "full": "Skill › demo-skill",
+                  "ref": "skill:demo-skill",
                   "calls": 1,
                   "input": 6,
                   "result": 7,
@@ -2585,10 +2986,12 @@ exports[`live session without usage (estimated split) 1`] = `
             },
             {
               "name": "claude_ai_Notes",
+              "ref": "server:claude_ai_Notes",
               "children": [
                 {
                   "name": "list_notes",
                   "full": "mcp__claude_ai_Notes__list_notes",
+                  "ref": "tool:mcp__claude_ai_Notes__list_notes",
                   "calls": 1,
                   "input": 1,
                   "result": 6,
@@ -2609,10 +3012,12 @@ exports[`live session without usage (estimated split) 1`] = `
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 1100
             }
           ]
@@ -2695,7 +3100,8 @@ exports[`live session without usage (estimated split) 1`] = `
         {
           "name": "Tool calls › acme",
           "title": "acme",
-          "value": 498
+          "value": 498,
+          "ref": "server:acme"
         },
         {
           "name": "Your messages & commands",
@@ -2726,7 +3132,8 @@ exports[`live session without usage (estimated split) 1`] = `
         {
           "name": "Tool calls › claude.ai › Notes",
           "title": "claude_ai_Notes",
-          "value": 7
+          "value": 7,
+          "ref": "server:claude_ai_Notes"
         }
       ]
     },
@@ -2738,12 +3145,14 @@ exports[`live session without usage (estimated split) 1`] = `
         {
           "name": "acme · 2 tools",
           "title": "acme",
-          "value": 1700
+          "value": 1700,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
-          "value": 500
+          "value": 500,
+          "ref": "server:claude_ai_Notes"
         }
       ]
     },
@@ -2754,17 +3163,20 @@ exports[`live session without usage (estimated split) 1`] = `
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -2776,22 +3188,26 @@ exports[`live session without usage (estimated split) 1`] = `
         {
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
-          "value": 7500
+          "value": 7500,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
-          "value": 5200
+          "value": 5200,
+          "ref": "server:acme"
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -2802,7 +3218,8 @@ exports[`live session without usage (estimated split) 1`] = `
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -2821,7 +3238,33 @@ exports[`live session without usage (estimated split) 1`] = `
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -2854,55 +3297,66 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 3021
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 1648
             },
             {
               "name": "export",
               "full": "mcp__acme__export",
+              "ref": "tool:mcp__acme__export",
               "value": 6592
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 1373
             },
             {
               "name": "create_note",
               "full": "mcp__claude_ai_Notes__create_note",
+              "ref": "tool:mcp__claude_ai_Notes__create_note",
               "value": 2472
             }
           ]
         },
         {
           "name": "widgets",
+          "ref": "server:widgets",
           "children": [
             {
               "name": "render",
               "full": "mcp__widgets__render",
+              "ref": "tool:mcp__widgets__render",
               "value": 3571
             }
           ]
         },
         {
           "name": "ledger",
+          "ref": "server:ledger",
           "children": [
             {
               "name": "balance",
               "full": "mcp__ledger__balance",
+              "ref": "tool:mcp__ledger__balance",
               "value": 1923
             }
           ]
@@ -2971,7 +3425,8 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -3078,22 +3533,26 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
         {
           "name": "acme · 3 tools",
           "title": "acme",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "widgets · 1 tools",
           "title": "widgets",
-          "value": 1300
+          "value": 1300,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 1 tools",
           "title": "ledger",
-          "value": 700
+          "value": 700,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -3104,37 +3563,44 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
         {
           "name": "export (acme)",
           "title": "mcp__acme__export",
-          "value": 2400
+          "value": 2400,
+          "ref": "tool:mcp__acme__export"
         },
         {
           "name": "render (widgets)",
           "title": "mcp__widgets__render",
-          "value": 1300
+          "value": 1300,
+          "ref": "tool:mcp__widgets__render"
         },
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "create_note (Notes)",
           "title": "mcp__claude_ai_Notes__create_note",
-          "value": 900
+          "value": 900,
+          "ref": "tool:mcp__claude_ai_Notes__create_note"
         },
         {
           "name": "balance (ledger)",
           "title": "mcp__ledger__balance",
-          "value": 700
+          "value": 700,
+          "ref": "tool:mcp__ledger__balance"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -3145,7 +3611,8 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -3169,7 +3636,33 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 
@@ -3196,25 +3689,30 @@ exports[`saved interactive /context output 1`] = `
       "children": [
         {
           "name": "acme",
+          "ref": "server:acme",
           "children": [
             {
               "name": "search",
               "full": "mcp__acme__search",
+              "ref": "tool:mcp__acme__search",
               "value": 1100
             },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
+              "ref": "tool:mcp__acme__fetch",
               "value": 600
             }
           ]
         },
         {
           "name": "claude_ai_Notes",
+          "ref": "server:claude_ai_Notes",
           "children": [
             {
               "name": "list_notes",
               "full": "mcp__claude_ai_Notes__list_notes",
+              "ref": "tool:mcp__claude_ai_Notes__list_notes",
               "value": 500
             }
           ]
@@ -3238,18 +3736,22 @@ exports[`saved interactive /context output 1`] = `
       "children": [
         {
           "name": "acme · 4 tools",
+          "ref": "server:acme",
           "value": 5143
         },
         {
           "name": "claude_ai_Notes · 6 tools",
+          "ref": "server:claude_ai_Notes",
           "value": 7418
         },
         {
           "name": "widgets · 3 tools",
+          "ref": "server:widgets",
           "value": 4055
         },
         {
           "name": "ledger · 2 tools",
+          "ref": "server:ledger",
           "value": 1385
         }
       ]
@@ -3316,7 +3818,8 @@ exports[`saved interactive /context output 1`] = `
             {
               "name": "demo-skill",
               "full": "demo-skill",
-              "value": 400
+              "value": 400,
+              "ref": "skill:demo-skill"
             }
           ]
         },
@@ -3428,12 +3931,14 @@ exports[`saved interactive /context output 1`] = `
         {
           "name": "acme · 2 tools",
           "title": "acme",
-          "value": 1700
+          "value": 1700,
+          "ref": "server:acme"
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
-          "value": 500
+          "value": 500,
+          "ref": "server:claude_ai_Notes"
         }
       ]
     },
@@ -3444,17 +3949,20 @@ exports[`saved interactive /context output 1`] = `
         {
           "name": "search (acme)",
           "title": "mcp__acme__search",
-          "value": 1100
+          "value": 1100,
+          "ref": "tool:mcp__acme__search"
         },
         {
           "name": "fetch (acme)",
           "title": "mcp__acme__fetch",
-          "value": 600
+          "value": 600,
+          "ref": "tool:mcp__acme__fetch"
         },
         {
           "name": "list_notes (Notes)",
           "title": "mcp__claude_ai_Notes__list_notes",
-          "value": 500
+          "value": 500,
+          "ref": "tool:mcp__claude_ai_Notes__list_notes"
         }
       ]
     },
@@ -3466,22 +3974,26 @@ exports[`saved interactive /context output 1`] = `
         {
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
-          "value": 7500
+          "value": 7500,
+          "ref": "server:claude_ai_Notes"
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
-          "value": 5200
+          "value": 5200,
+          "ref": "server:acme"
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
-          "value": 4100
+          "value": 4100,
+          "ref": "server:widgets"
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
-          "value": 1400
+          "value": 1400,
+          "ref": "server:ledger"
         }
       ]
     },
@@ -3492,7 +4004,8 @@ exports[`saved interactive /context output 1`] = `
         {
           "name": "demo-skill",
           "full": "demo-skill",
-          "value": 400
+          "value": 400,
+          "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
@@ -3511,7 +4024,33 @@ exports[`saved interactive /context output 1`] = `
         }
       ]
     }
-  ]
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "source": "User",
+      "dir": "<home>/.claude/skills/demo-skill",
+      "description": "A demo skill that shows the details panel. Its description is longer than the listing.",
+      "frontmatter": {
+        "allowed-tools": "Bash(ls:*), Read",
+        "argument-hint": "[path]"
+      },
+      "skillTokens": 76,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 301
+        },
+        {
+          "path": "references/notes.md",
+          "size": 33
+        }
+      ],
+      "fileCount": 2
+    }
+  },
+  "editor": null
 }
 `;
 

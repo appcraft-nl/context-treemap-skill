@@ -1,7 +1,7 @@
 ---
 name: context-treemap
 description: Treemap of /context usage in the browser.
-argument-hint: "[--serve | --stop] [--fresh] [--history project|all|none] [--days N]"
+argument-hint: "[--serve | --stop] [--fresh] [--history project|all|none] [--days N] [--editor NAME]"
 disable-model-invocation: true
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.mjs"*)
 ---
@@ -22,6 +22,7 @@ Options:
 - `--days N`: only scan transcripts from the last N days.
 - `--serve`: keep the page live. Instead of writing a file, the script starts a background server on 127.0.0.1 that watches the session's transcript and pushes every change to the open page (SSE), keeping the zoom position. It prints the page's URL instead of a file path, then the same summary, and returns; the server keeps running. Running `--serve` again in the same session reuses that server. The server stops by itself 10 minutes after the last page closes. The baseline categories are read once, when it starts: if the user runs `/context` later, the page says so, and the next `--serve` replaces the server.
 - `--stop`: stop this session's live server.
+- `--editor vscode|vscode-insiders|vscodium|cursor|windsurf|zed|none`: the editor the page's skill links open in. The default comes from `$VISUAL` or `$EDITOR`.
 - `-o <file>`: choose the output path. The default is `$TMPDIR/context-treemap.html`.
 - A file path, or `-`, parses a saved `/context` markdown dump instead; the page then shows that snapshot.
 

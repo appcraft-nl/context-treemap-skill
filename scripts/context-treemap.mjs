@@ -13,20 +13,22 @@
 //            --serve                  keep the page live: a background server on 127.0.0.1 watches this session's
 //                                     transcript and pushes every change to the page (SSE); prints its URL and returns
 //            --stop                   stop this session's live server
+//            --editor <name>          editor that skill folders open in: vscode, cursor, windsurf, zed, … or none
+//                                     (default: from $VISUAL or $EDITOR)
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { exec, execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 // ---------- options ----------
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
-const VALUE_FLAGS = ['-o', '--history', '--days'];
+const VALUE_FLAGS = ['-o', '--history', '--days', '--editor'];
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 // Absolute, so the opener (e.g. Explorer, which ignores our cwd) finds it and the printed path works anywhere.
 const outPath = resolve(opt('-o', join(tmpdir(), 'context-treemap.html')));
@@ -72,11 +74,22 @@ function toolGroup(name, skill) {
   const m = name.match(/^mcp__(.+?)__(.+)$/);
   return m ? [m[1], m[2]] : ['built-in', name];
 }
-// Rows carrying a `group` -> [{ name: group, children: rows }], in first-seen order.
-function byGroup(rows) {
-  const groups = new Map();
-  for (const { group, ...row } of rows) (groups.get(group) ?? groups.set(group, []).get(group)).push(row);
-  return [...groups].map(([name, children]) => ({ name, children }));
+// The details id of a tool group that is an MCP server (its `mcp__<id>__` prefix), else undefined: the other groups
+// tool rows fall into are these.
+const NOT_SERVERS = new Set(['built-in', SKILLS_GROUP, 'system message']);
+const serverRef = (group) => (NOT_SERVERS.has(group) ? undefined : 'server:' + group);
+// A server's name as its instructions give it ("claude.ai Notes") -> the id in its tool names ("claude_ai_Notes").
+const serverId = (display) => display.trim().replace(/[^A-Za-z0-9_-]/g, '_');
+// Rows carrying a `group` -> [{ name: group, ref, children: rows }] in first-seen order, with rows without one left as
+// they are; `ref` names a group's details (serverRef for tool rows, whose groups are servers).
+function byGroup(rows, ref = () => undefined) {
+  const groups = new Map(), out = [];
+  for (const { group, ...row } of rows) {
+    if (group === undefined) { out.push(row); continue; }
+    if (!groups.has(group)) { groups.set(group, { name: group, ref: ref(group), children: [] }); out.push(groups.get(group)); }
+    groups.get(group).children.push(row);
+  }
+  return out;
 }
 
 // ---------- transcripts ----------
@@ -241,11 +254,14 @@ function groupCalls(calls) {
   for (const c of calls.values()) {
     if (!c.name) continue;
     const full = c.skill ? 'Skill › ' + c.skill : c.name;
-    if (!tools.has(full)) { const [group, name] = toolGroup(c.name, c.skill); tools.set(full, { group, name, full, calls: 0, input: 0, result: 0, max: 0 }); }
+    if (!tools.has(full)) {
+      const [group, name] = toolGroup(c.name, c.skill);
+      tools.set(full, { group, name, full, ref: c.skill ? 'skill:' + c.skill : 'tool:' + c.name, calls: 0, input: 0, result: 0, max: 0 });
+    }
     const t = tools.get(full), input = Math.round(c.input ?? 0), result = Math.round(c.result ?? 0);
     t.calls++; t.input += input; t.result += result; t.max = Math.max(t.max, input + result);
   }
-  return byGroup([...tools.values()].map((t) => ({ ...t, value: t.input + t.result })));
+  return byGroup([...tools.values()].map((t) => ({ ...t, value: t.input + t.result })), serverRef);
 }
 
 // ---------- the first request ----------
@@ -262,8 +278,11 @@ function firstRequest(entries, start) {
   if (!shape) return null;
   const blobs = new Map(entries.filter((o) => o.type === 'api-request-blob').map((o) => [o.hash, o.message]));
   const messages = (req.tail ?? []).map((h) => blobs.get(h));
-  const summaries = new Set(entries.slice(start, firstReply).filter((o) => o.isCompactSummary).map((o) => textOf(o.message?.content).trim()));
-  return { shape, messages: messages.filter(Boolean), complete: messages.every(Boolean), summaries, version: req.version };
+  const before = entries.slice(start, firstReply < 0 ? undefined : firstReply);
+  const summaries = new Set(before.filter((o) => o.isCompactSummary).map((o) => textOf(o.message?.content).trim()));
+  // The servers whose instructions Claude Code sent, by display name, including servers without tools.
+  const instructionServers = new Set(before.flatMap((o) => (o.attachment?.type === 'mcp_instructions_delta' ? o.attachment.addedNames ?? [] : [])));
+  return { shape, messages: messages.filter(Boolean), complete: messages.every(Boolean), summaries, instructionServers, version: req.version };
 }
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('') : '');
 
@@ -292,9 +311,10 @@ const START_NOTES = {
   'Compaction summary': 'The summary of the earlier conversation that replaced it at the last compaction.',
 };
 
-// The first request as start categories ({ name, est, children? }) plus what belongs to Messages (the first prompt).
+// The first request as start categories ({ name, est, leaves }), what belongs to Messages (the first prompt), and
+// the details of its tools and MCP servers (id -> detail, see startDetails).
 function startParts(req) {
-  const parts = new Map(), first = [];
+  const parts = new Map(), first = [], details = new Map();
   const add = (name, est, child) => {
     const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [] }).get(name);
     p.est += est;
@@ -303,31 +323,105 @@ function startParts(req) {
   add('System prompt', estTok(req.shape.system));
   for (const t of req.shape.tools ?? []) {
     if (t.defer_loading) continue; // a stub; its name is counted with the deferred tool names
-    const [group, name] = toolGroup(t.name);
-    add('Tool schemas at start', estTok(JSON.stringify(t)), { group, name, full: t.name, value: estTok(JSON.stringify(t)) });
+    const [group, name] = toolGroup(t.name), tokens = estTok(JSON.stringify(t));
+    add('Tool schemas at start', tokens, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens });
+    details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: group, description: t.description, schema: t.input_schema, tokens });
   }
   for (const m of req.messages) {
     const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content ?? [];
     for (const b of blocks) {
       const text = b.type === 'text' ? b.text : null;
-      if (m.role === 'system' && text != null) splitSections(text, add);
+      if (m.role === 'system' && text != null) splitSections(text, add, details, req.instructionServers);
       else if (text != null && MEMORY_REMINDER.test(text)) add('Memory files', estTok(text));
       else if (text != null && text.startsWith('<system-reminder>')) add('Environment & session', estTok(text));
       else if (text != null && req.summaries.has(text.trim())) add('Compaction summary', estTok(text));
       else first.push({ bucket: b.type === 'image' ? IMAGES : m.role === 'assistant' ? REPLIES : YOU, w: estTok(b) });
     }
   }
-  return { parts: [...parts.values()], first };
+  return { parts: [...parts.values()], first, details };
 }
-function splitSections(text, add) {
+// Tools surfaced to the model after the first request ("just became available"): Claude Code records their full
+// definitions in a deferred_tools_delta attachment. A definition the first request already sent is kept.
+function addSurfaced(entries, start, details) {
+  for (let i = start; i < entries.length; i++) {
+    const o = entries[i];
+    if (o.isSidechain || o.attachment?.type !== 'deferred_tools_delta') continue;
+    for (const { definition: t } of o.attachment.surfacedDefinitions ?? []) {
+      if (!t?.name || details.has('tool:' + t.name) && !details.get('tool:' + t.name).deferred) continue;
+      details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: toolGroup(t.name)[0], surfaced: true,
+        description: t.description, schema: t.input_schema, tokens: estTok(JSON.stringify(t)) });
+    }
+  }
+  return details;
+}
+// Add a detail per MCP server that has tools or instructions, listing its tools in the order they were found.
+function serverDetails(details) {
+  for (const d of details.values()) if (d.kind === 'server') d.tools = [];
+  for (const t of [...details.values()]) {
+    if (t.kind !== 'tool' || !serverRef(t.server)) continue;
+    const key = 'server:' + t.server;
+    if (!details.has(key)) details.set(key, { kind: 'server', name: t.server, id: t.server, tools: [] });
+    details.get(key).tools.push(t.name);
+  }
+  return details;
+}
+// The MCP server instructions section, one leaf and one detail per server. Instructions may have "## " headings of
+// their own, so only a heading that names a known server starts a new one (any heading, if none is known): a server
+// with tools, or one whose instructions Claude Code recorded sending (`servers`, display names).
+function splitInstructions(chunk, add, details, servers = new Set()) {
+  const name = 'MCP server instructions';
+  const known = new Set([...[...details.values()].filter((d) => d.kind === 'tool').map((d) => d.server), ...[...servers].map(serverId)]);
+  const parts = [{ lines: [] }];
+  for (const line of chunk.split('\n')) {
+    const m = line.match(/^## (.+)$/);
+    if (m && (!known.size || known.has(serverId(m[1])))) parts.push({ display: m[1].trim(), lines: [] });
+    parts.at(-1).lines.push(line);
+  }
+  for (const p of parts) {
+    const text = p.lines.join('\n'), tokens = estTok(text);
+    if (!p.display) { if (text.trim()) add(name, 0, { name: 'section heading', value: tokens }); continue; }
+    const id = serverId(p.display);
+    add(name, 0, { name: id, ref: 'server:' + id, value: tokens });
+    details.set('server:' + id, { kind: 'server', name: p.display, id, instructions: p.lines.slice(1).join('\n').trim(), tokens });
+  }
+}
+function splitSections(text, add, details, instructionServers) {
   let name = 'Environment & session', buf = [];
+  const instructions = []; // split once every section is read, so all tool names are known
   const flush = () => {
     const chunk = buf.join('\n');
     if (!chunk.trim()) { buf = []; return; }
     add(name, estTok(chunk), name === 'Tool schemas at start' ? { group: 'system message', name: 'tools it announces', value: estTok(chunk) } : undefined);
     if (name === 'Deferred tool names') for (const line of buf.slice(1)) {
-      const full = line.split(':')[0].trim();
-      if (full) { const [group, n] = toolGroup(full); add(name, 0, { group, name: n, full, value: estTok(line) }); }
+      const [head, ...rest] = line.split(':'), full = head.trim(), description = rest.join(':').trim();
+      if (!full) continue;
+      const [group, n] = toolGroup(full);
+      add(name, 0, { group, name: n, full, ref: 'tool:' + full, value: estTok(line) });
+      if (!details.has('tool:' + full)) details.set('tool:' + full, { kind: 'tool', name: full, server: group, deferred: true, ...(description && { description }) });
+    }
+    if (name === 'MCP server instructions') instructions.push(chunk);
+    if (name === 'Skills') {
+      // "- name: description" or "- name (alias): description", where a plugin skill's name has a colon of its own;
+      // a description may run on over the next lines, up to a blank line or the next skill.
+      const entries = [], rest = [];
+      let open = false; // the last line belongs to a skill's description
+      for (const line of buf) {
+        const m = line.match(/^- (\S+?)(?: \(([^)]*)\))?: (.*)$/);
+        if (m) entries.push({ name: m[1], alias: m[2], description: m[3], lines: [line] });
+        else if (open && line.trim()) entries.at(-1).lines.push(line);
+        else rest.push(line);
+        open = !!m || (open && !!line.trim());
+      }
+      for (const e of entries) {
+        const tokens = estTok(e.lines.join('\n'));
+        // A skill of a subdirectory ends its line with "(from <skills folder> — applies when …)": where its folder is.
+        let listing = [e.description, ...e.lines.slice(1)].join('\n').trim(), from;
+        const scope = listing.match(/\s*\(from (\S[^()]*?) — [^()]*\)$/);
+        if (scope) { listing = listing.slice(0, scope.index); from = scope[1]; }
+        add(name, 0, { name: e.name, ref: 'skill:' + e.name, value: tokens });
+        details.set('skill:' + e.name, { kind: 'skill', name: e.name, ...(e.alias && { alias: e.alias }), listing, ...(from && { from }), tokens });
+      }
+      if (rest.join('').trim()) add(name, 0, { name: 'section text', value: estTok(rest.join('\n')) });
     }
     buf = [];
   };
@@ -337,18 +431,20 @@ function splitSections(text, add) {
     buf.push(line);
   }
   flush();
+  for (const chunk of instructions) splitInstructions(chunk, add, details, instructionServers);
 }
 
 // Fit the first request's parts to the exact baseline: scale them to it when the request is complete; with messages
 // missing only scale down, and leave what they don't explain as "Other at start".
 function fitStart(live, req) {
-  const { parts, first } = startParts(req);
+  const { parts, first, details } = startParts(req);
   const est = sum(parts, (p) => p.est) + sum(first, (x) => x.w);
   if (!est) return;
   const k = req.complete ? live.baseline / est : Math.min(1, live.baseline / est);
   for (const x of first) live.buckets[x.bucket] += x.w * k;
   live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
-  live.start = parts.map((p) => ({ name: p.name, value: Math.round(p.est * k), children: p.leaves.length ? byGroup(p.leaves) : undefined }));
+  live.details = details;
+  live.start = parts.map((p) => ({ name: p.name, value: Math.round(p.est * k), children: p.leaves.length ? byGroup(p.leaves, serverRef) : undefined }));
   const rest = Math.round(live.baseline - est * k);
   if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
 }
@@ -358,6 +454,7 @@ function liveSession(entries) {
   const split = exactSplit(entries, start) ?? estimateSplit(entries, start);
   const req = split.exact ? firstRequest(entries, start) : null;
   if (req) fitStart(split, req);
+  split.details = serverDetails(addSurfaced(entries, start, split.details ?? new Map()));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   return split;
 }
@@ -371,9 +468,22 @@ const isServer = flag('--serve') && process.env[SERVER_ENV] === '1';
 const statePath = join(tmpdir(), 'context-treemap-' + (process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session') + '.json');
 const serverKey = () => JSON.stringify(args.filter((a) => a !== '--serve' && a !== '--no-open'));
 const fail = (msg) => { console.error(msg); process.exit(1); };
+// The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
+// --editor takes the names on the left (the documented ones); $VISUAL and $EDITOR also the commands on the right.
+const EDITOR_SCHEMES = { vscode: 'vscode', 'vscode-insiders': 'vscode-insiders', vscodium: 'vscodium', cursor: 'cursor', windsurf: 'windsurf', zed: 'zed' };
+const EDITOR_COMMANDS = { ...EDITOR_SCHEMES, code: 'vscode', 'code-insiders': 'vscode-insiders', codium: 'vscodium' };
+function editorScheme() {
+  const chosen = opt('--editor');
+  if (flag('--editor') && (!chosen || chosen.startsWith('-'))) fail('--editor needs a value: one of ' + Object.keys(EDITOR_SCHEMES).join(', ') + ', or none.');
+  if (chosen === 'none') return null;
+  if (chosen) return EDITOR_SCHEMES[chosen] ?? fail('--editor must be one of ' + Object.keys(EDITOR_SCHEMES).join(', ') + ', or none.');
+  const command = (v) => v && basename(v.trim().split(/\s+/)[0]).replace(/\.(exe|cmd)$/i, '').toLowerCase();
+  return [process.env.VISUAL, process.env.EDITOR].map((v) => EDITOR_COMMANDS[command(v)]).find(Boolean) ?? null;
+}
 // stdout to a pipe is asynchronous on macOS: let it drain before exiting, or the summary gets cut off.
 const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).then(() => process.exit(0));
 if (flag('--stop')) { stopServer(true); await exitAfterOutput(); }
+const editor = editorScheme(); // checked before --serve starts a server that would fail on it
 if (flag('--serve') && !isServer) { await launchServer(); await exitAfterOutput(); }
 
 function readState() { // the running server of this session, or null
@@ -482,6 +592,116 @@ const skills = grouped(tables['Skills'], 'Source', 'Skill');
 const memory = grouped(tables['Memory Files'], 'Type', 'Path', (p) => p.split('/').slice(-2).join('/'));
 const agents = grouped(tables['Custom Agents'], 'Source', 'Agent Type');
 
+// ---------- skills on disk ----------
+// A skill is a folder with a SKILL.md: in ~/.claude/skills, <cwd>/.claude/skills (or that of a subdirectory), or an
+// installed plugin (its skills/ folder, or a SKILL.md at its root), where the skill's name is "<plugin>:<folder>".
+const claudeDir = join(homedir(), '.claude');
+const bareSkill = (name) => name.slice(name.lastIndexOf(':') + 1);
+// SKILL.md frontmatter as strings: enough YAML for `key: value`, quoted values, folded blocks and lists.
+function frontmatter(text) {
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/), out = {};
+  let key = null;
+  for (const line of m ? m[1].split(/\r?\n/) : []) {
+    const kv = line.match(/^([\w-]+):\s*(.*)$/);
+    if (kv) { key = kv[1]; out[key] = /^[>|][+-]?$/.test(kv[2]) ? '' : kv[2].replace(/^(["'])(.*)\1$/, '$2'); continue; }
+    const item = line.trim();
+    if (key && item && /^\s/.test(line)) out[key] += item.startsWith('- ') ? (out[key] ? ', ' : '') + item.slice(2) : (out[key] ? ' ' : '') + item;
+  }
+  return out;
+}
+// Plugins installed for this project, else for the user: [{ name, path }].
+function installedPlugins() {
+  let plugins;
+  try { plugins = JSON.parse(readFileSync(join(claudeDir, 'plugins', 'installed_plugins.json'), 'utf8')).plugins ?? {}; } catch { return []; }
+  return Object.entries(plugins).flatMap(([key, entries]) => {
+    const usable = (Array.isArray(entries) ? entries : []).filter((e) => e.installPath && existsSync(e.installPath));
+    const e = usable.find((e) => e.projectPath === process.cwd()) ?? usable.find((e) => e.scope === 'user');
+    return e ? [{ name: key.split('@')[0], path: e.installPath }] : [];
+  });
+}
+let skillDirs; // skill name -> { dir, source }, read on first use; the first place a name is found wins
+function localSkillDirs() {
+  if (skillDirs) return skillDirs;
+  skillDirs = new Map();
+  const add = (name, dir, source) => { if (!skillDirs.has(name) && existsSync(join(dir, 'SKILL.md'))) skillDirs.set(name, { dir, source }); };
+  const addAll = (root, source, prefix = '') => { try { for (const e of readdirSync(root)) add(prefix + e, join(root, e), source); } catch {} };
+  addAll(join(claudeDir, 'skills'), 'User'); // a personal skill wins over a project skill of the same name
+  addAll(join(process.cwd(), '.claude', 'skills'), 'Project');
+  for (const p of installedPlugins()) {
+    addAll(join(p.path, 'skills'), 'Plugin ' + p.name, p.name + ':');
+    try { add(p.name + ':' + (frontmatter(readFileSync(join(p.path, 'SKILL.md'), 'utf8')).name || p.name), p.path, 'Plugin ' + p.name); } catch {}
+  }
+  return skillDirs;
+}
+// The folder of a skill by the name it goes by; a name without a plugin prefix matches a single plugin skill.
+// `from`: the skills folder its listing line names, for a skill of a subdirectory ("… (from apps/web/.claude/skills — …)").
+function findSkillDir(name, from) {
+  const inSubdir = (sub, folder) => {
+    const dir = join(process.cwd(), sub, '.claude', 'skills', folder);
+    return existsSync(join(dir, 'SKILL.md')) ? { dir, source: 'Project ' + sub } : null;
+  };
+  const sub = from?.match(/^(.+?)[\\/]\.claude[\\/]skills[\\/]?$/)?.[1];
+  if (sub) return inSubdir(sub, bareSkill(name));
+  const dirs = localSkillDirs();
+  if (dirs.has(name)) return dirs.get(name);
+  const scoped = name.match(/^(.*\/.*):([^:]+)$/); // a skill of a subdirectory, "apps/web:deploy"
+  if (scoped) return inSubdir(scoped[1], scoped[2]);
+  if (name.includes(':')) return null;
+  const hits = [...dirs].filter(([n]) => bareSkill(n) === name);
+  return hits.length === 1 ? hits[0][1] : null;
+}
+const FILE_WALK_LIMIT = 200, FILES_SHOWN = 30; // a plugin skill at its plugin's root walks the whole plugin
+function listFiles(dir, base = dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (out.length >= FILE_WALK_LIMIT) break;
+    if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) listFiles(p, base, out);
+    else if (e.isFile()) out.push({ path: relative(base, p).split('\\').join('/'), size: statSync(p).size });
+  }
+  return out;
+}
+// What a skill folder holds, read once: its frontmatter (description apart), the size of SKILL.md and its files.
+const skillInfos = new Map();
+function skillInfo({ dir, source }) {
+  if (!skillInfos.has(dir)) {
+    let info = { source, dir };
+    try {
+      const text = readFileSync(join(dir, 'SKILL.md'), 'utf8'), { name, description, ...rest } = frontmatter(text);
+      const files = listFiles(dir);
+      info = { ...info, description: description || undefined, frontmatter: rest, skillTokens: estTok(text),
+        files: files.slice(0, FILES_SHOWN), fileCount: files.length >= FILE_WALK_LIMIT ? FILE_WALK_LIMIT + '+' : files.length };
+    } catch {}
+    skillInfos.set(dir, info);
+  }
+  return skillInfos.get(dir);
+}
+// Skill details: the listing line from the first request (already in `details`), the skills /context lists, and each
+// one's folder where it is found. Returns name -> details id for any name a skill goes by: /context and past
+// transcripts may drop a plugin prefix the listing has.
+function addSkillDetails(details) {
+  const byBare = new Map(); // bare name -> the full names of skills with details
+  const index = (name) => { const b = bareSkill(name); (byBare.get(b) ?? byBare.set(b, []).get(b)).push(name); };
+  for (const d of details.values()) if (d.kind === 'skill') index(d.name);
+  const refFor = (name) => {
+    if (!name) return undefined;
+    if (details.has('skill:' + name)) return 'skill:' + name;
+    const hits = (byBare.get(bareSkill(name)) ?? []).filter((other) => !other.includes(':') || !name.includes(':'));
+    return hits.length === 1 ? 'skill:' + hits[0] : undefined;
+  };
+  for (const g of skills) for (const c of g.children) {
+    if (c.unlisted) continue;
+    const ref = refFor(c.full);
+    if (ref) details.set(ref, { source: g.name, ...details.get(ref) });
+    else if (findSkillDir(c.full)) { details.set('skill:' + c.full, { kind: 'skill', name: c.full, source: g.name }); index(c.full); }
+  }
+  for (const [k, d] of details) {
+    const dir = d.kind === 'skill' && findSkillDir(d.name, d.from);
+    if (dir) details.set(k, { ...d, ...skillInfo(dir) });
+  }
+  return refFor;
+}
+
 // MCP servers, each as { name, loaded: tools, deferred: { tools, count, value } }, the same for both /context formats:
 // - interactive /context lists the loaded tools and only counts the deferred ones per server ("Other MCP tools, by
 //   server"), so `deferred.tools` is empty and `count`/`value` come from that table;
@@ -493,7 +713,7 @@ function mcpModel() {
   const servers = new Map();
   const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], count: 0, value: 0 } }).get(name);
   for (const r of toolsTable?.rows ?? []) {
-    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, value: num(r[toolsTable.tokens]) };
+    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, ref: 'tool:' + r.Tool, value: num(r[toolsTable.tokens]) };
     if (!guessed) s.loaded.push(tool);
     else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
   }
@@ -564,16 +784,15 @@ function scanHistory(scope) {
 // Skills and MCP servers in context now that the scanned transcripts never used.
 // Skill names differ by where they appear ("docs" in /context, "anthropic-skills:docs" in a call), so match on the part after the last colon.
 function findUnused(history) {
-  const bare = (s) => s.split(':').pop();
   const listed = skills.flatMap((g) => g.children.filter((c) => !c.unlisted).map((c) => ({ ...c, source: g.name })));
-  const isSkill = new Set(listed.map((c) => bare(c.name)));
+  const isSkill = new Set(listed.map((c) => bareSkill(c.name)));
   const fired = new Map(); // bare skill name -> times invoked (Skill tool + slash command)
-  const add = (name, n) => fired.set(bare(name), (fired.get(bare(name)) ?? 0) + n);
+  const add = (name, n) => fired.set(bareSkill(name), (fired.get(bareSkill(name)) ?? 0) + n);
   for (const [name, n] of history.skillCalls) add(name, n);
-  for (const [name, n] of history.commands) if (isSkill.has(bare(name))) add(name, n);
+  for (const [name, n] of history.commands) if (isSkill.has(bareSkill(name))) add(name, n);
   return {
     fired: [...fired].map(([name, uses]) => ({ name, uses })),
-    skills: listed.filter((c) => !fired.has(bare(c.name))),
+    skills: listed.filter((c) => !fired.has(bareSkill(c.name))),
     servers: serverCosts().filter((s) => !history.groups.has(s.name)),
     unlistedSkills: tables['Skills']?.more?.count ?? 0,
     unlistedServers: mcp.moreServers?.count ?? 0,
@@ -581,7 +800,7 @@ function findUnused(history) {
 }
 
 // ---------- the page model ----------
-const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value });
+const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value, ref: serverRef(name) });
 const NOTES = {
   loaded: 'Tools whose full schema is in context.',
   loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',
@@ -663,14 +882,14 @@ function messageParts(live) {
 }
 
 // One treemap node per category; `deferred` and `empty` nodes are hidden until their toggle is on.
-function categoryNode(c, live, counted) {
+function categoryNode(c, live, counted, skillRef) {
   const n = c.name, node = { name: n, value: c.value };
   const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
   if (/\(deferred\)/i.test(n)) node.deferred = true;
   if (n === 'Free space' || n === 'Autocompact buffer') node.empty = true;
   switch (n) {
     case 'MCP tools': {
-      const servers = mcp.servers.map((s) => ({ name: s.name, children: s.loaded.filter((t) => !counted.has(t.full)) }))
+      const servers = mcp.servers.map((s) => ({ name: s.name, ref: serverRef(s.name), children: s.loaded.filter((t) => !counted.has(t.full)) }))
         .filter((s) => s.children.length);
       if (mcp.moreTools && !mcp.listsAll) servers.push({ name: 'not listed', children: [{ name: mcp.moreTools.count + ' more', value: mcp.moreTools.value }] });
       return withChildren(servers, { name: 'MCP tools (loaded)', note: mcp.listsAll ? NOTES.loadedUnknown : NOTES.loaded });
@@ -678,17 +897,21 @@ function categoryNode(c, live, counted) {
     case 'MCP tools (deferred)': {
       // Per tool where /context lists the deferred tools, else one tile per server.
       const servers = mcp.servers.filter((s) => s.deferred.count).map((s) => (s.deferred.tools.length
-        ? { name: s.name, children: s.deferred.tools }
-        : { name: s.name + ' · ' + s.deferred.count + ' tools', value: s.deferred.value }));
+        ? { name: s.name, ref: serverRef(s.name), children: s.deferred.tools }
+        : { name: s.name + ' · ' + s.deferred.count + ' tools', ref: serverRef(s.name), value: s.deferred.value }));
       return withChildren(servers, { note: NOTES.deferred });
     }
-    case 'Messages':
-      return c.parts ? { ...node, children: c.parts, note: live.exact ? NOTES.messagesExact : NOTES.messagesEstimated } : node;
+    case 'Messages': { // a Skill call names the skill as the model wrote it: point it at the listed skill it means
+      const callRef = (l) => (l.ref?.startsWith('skill:') ? { ...l, ref: skillRef(l.ref.slice(6)) } : l);
+      const parts = c.parts?.map((p) => (p.children ? { ...p, children: p.children.map((g) => (g.children ? { ...g, children: g.children.map(callRef) } : callRef(g))) } : p));
+      return parts ? { ...node, children: parts, note: live.exact ? NOTES.messagesExact : NOTES.messagesEstimated } : node;
+    }
     case 'Tools loaded this session':
-      return { ...node, children: byGroup(c.loaded.map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, value: t.value }; })),
+      return { ...node, children: byGroup(c.loaded.map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, ref: 'tool:' + t.full, value: t.value }; }), serverRef),
         note: live.exact ? NOTES.toolsLoadedExact : NOTES.toolsLoadedEstimated };
     case 'Other at start': return { ...node, note: live?.start ? NOTES.atStartPartial : NOTES.atStart };
-    case 'Skills': return withChildren(skills);
+    case 'Skills': // per skill from the first request's listing, else (no listing line recognized) from /context
+      return withChildren(c.children?.some((l) => l.ref?.startsWith('skill:')) ? c.children : skills.map((g) => ({ ...g, children: g.children.map((l) => (l.unlisted ? l : { ...l, ref: skillRef(l.full) })) })));
     case 'Memory files': return withChildren(memory);
     case 'Custom agents': return withChildren(agents);
     default: return withChildren(c.children ?? [], live?.start && START_NOTES[n] && { note: START_NOTES[n] });
@@ -696,21 +919,21 @@ function categoryNode(c, live, counted) {
 }
 
 // Sidebar sections: { title, hue, note, rows: [{ name, title, value }] }.
-function sidebarSections(cats, live, history) {
+function sidebarSections(cats, live, history, skillRef) {
   const sections = [];
   const add = (title, hue, rows, note) => { if (rows.length) sections.push({ title, hue, note, rows }); };
   add('Categories', 210, cats.filter((c) => c.value > 0).map((c) => ({ name: c.name, value: c.value })).sort(byValue));
   if (sections[0]) sections[0].copyOfNodes = true; // the summary prints the categories from the nodes, with their notes
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
-      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children) })) : [m])).sort(byValue);
+      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children), ref: g.ref })) : [m])).sort(byValue);
     add('Messages', 330, rows, live.exact
       ? "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply."
       : 'Estimated from the transcript (≈ chars/4); it has no usage figures yet.');
   }
   const servers = mcp.servers.map((s) => ({ s, tools: listedTools(s) })).filter((x) => x.tools.length)
     .map(({ s, tools }) => serverRow(s.name, tools.length, sum(tools))).sort(byValue);
-  const tools = mcp.servers.flatMap((s) => listedTools(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value })))
+  const tools = mcp.servers.flatMap((s) => listedTools(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll) {
     add('MCP tool schemas by server', 12, servers, 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
@@ -722,20 +945,20 @@ function sidebarSections(cats, live, history) {
       .map((s) => serverRow(s.name, s.deferred.count, s.deferred.value)).sort(byValue),
     'Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.');
   }
-  add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).sort(byValue).slice(0, 12));
-  if (history) sections.push(...usageSections(history, findUnused(history)));
+  add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).map((c) => ({ ...c, ref: skillRef(c.full) })).sort(byValue).slice(0, 12));
+  if (history) sections.push(...usageSections(history, findUnused(history), skillRef));
   return sections;
 }
-function usageSections(history, u) {
+function usageSections(history, u, skillRef) {
   const scope = 'in ' + history.sessions + ' sessions (' + history.scope + (history.days ? ', last ' + history.days + ' days' : '') + ')';
   const hint = history.scope === 'all' ? '' : ' Skills and servers used only in other projects show up here; try --history all.';
   const sections = [
     { title: 'Skills fired', hue: 55, note: 'Times each skill was invoked, by Claude or as a slash command.',
-      rows: u.fired.map((s) => ({ name: s.name, value: s.uses })).sort(byValue) },
+      rows: u.fired.map((s) => ({ name: s.name, value: s.uses, ref: skillRef(s.name) })).sort(byValue) },
     { title: 'Never fired: skills', hue: 55,
       note: 'Loaded skills not invoked ' + scope + '. Size is what each costs in the skill listing of every session.' + hint
         + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills were not listed by /context and could not be checked; run with --fresh for the full list.' : ''),
-      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value })).sort(byValue) },
+      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value, ref: skillRef(s.full ?? s.name) })).sort(byValue) },
     { title: 'Never called: MCP servers', hue: 12,
       note: 'Connected servers with no tool calls ' + scope + '. Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools'
         + (mcp.guessed ? ' (this /context output does not say which tools are loaded, so all are counted as deferred)' : '')
@@ -752,6 +975,7 @@ function usageSections(history, u) {
 // Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
 function buildData(live) {
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
+  const details = new Map(live?.details), skillRef = addSkillDetails(details);
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const data = {
     header: live
@@ -759,8 +983,11 @@ function buildData(live) {
         live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
         ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : [])]
       : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
-    nodes: cats.map((c) => categoryNode(c, live, counted)),
-    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history)],
+    nodes: cats.map((c) => categoryNode(c, live, counted, skillRef)),
+    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, skillRef)],
+    // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
+    details: Object.fromEntries(details),
+    editor, // URL scheme for opening skill folders, or null
   };
   return { data, warnings };
 }
@@ -779,11 +1006,15 @@ else {
 async function serve() {
   const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
   const clients = new Set();
-  let { data, warnings } = buildData(live), json = JSON.stringify(data), port = 0, idle;
+  // The details barely change during a session but are the bulk of the model: they go out as their own event, only
+  // when they change.
+  const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
+  let { data, warnings } = buildData(live), [json, detailsJson] = encode(data), port = 0, idle;
   // A /context run after the server started isn't used: its categories were read at startup. Say so on the page, and
   // make /summary answer 409 so the next --serve starts a server that reads it.
   let stale = false;
   const send = (res) => res.write('data: ' + json + '\n\n');
+  const sendDetails = (res) => res.write('event: details\ndata: ' + detailsJson + '\n\n');
   const server = createServer((req, res) => {
     // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
@@ -792,7 +1023,7 @@ async function serve() {
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
     else if (path === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      send(res); // the page may be older than the model
+      sendDetails(res); send(res); // the page may be older than the model
       clients.add(res); keepAlive();
       req.on('close', () => { clients.delete(res); keepAlive(); });
     } else res.writeHead(404).end();
@@ -808,7 +1039,8 @@ async function serve() {
     if (!flag('--fresh') && entries.findLastIndex(isContextOutput) > snapshotAt) stale = true;
     data = buildData(liveSession(entries)).data;
     if (stale) data.header.push('newer /context output: run with --serve again to use it');
-    const next = JSON.stringify(data);
+    const [next, nextDetails] = encode(data);
+    if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
     if (next !== json) { json = next; clients.forEach(send); }
   }
   function shutdown() {
@@ -861,6 +1093,25 @@ function page(data, live) {
   .bar { grid-column: 1 / -1; height:4px; background:#262b36; border-radius:2px; overflow:hidden; }
   .bar i { display:block; height:100%; }
   .note { color:var(--dim); font-size:12px; }
+  [data-ref] { cursor:pointer; } .row[data-ref]:hover .n, .link:hover { text-decoration:underline; text-underline-offset:2px; }
+  #detail:empty { display:none; }
+  #detail { border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:14px; background:#1d212a; }
+  #detail h3 { font-size:13px; margin:0 26px 4px 0; word-break:break-all; }
+  #detail .close { float:right; background:none; border:0; color:var(--dim); font-size:18px; line-height:1; cursor:pointer; padding:0; }
+  #detail .close:hover { color:var(--fg); }
+  #detail h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:12px 0 5px; }
+  #detail .text { white-space:pre-wrap; word-break:break-word; max-height:320px; overflow:auto; font-size:12px; margin:0; }
+  #detail pre.json { font:11px/1.4 ui-monospace, monospace; white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto; margin:6px 0 0; }
+  #detail summary { cursor:pointer; color:var(--dim); font-size:12px; margin-top:6px; }
+  #detail .prop { display:grid; grid-template-columns: 1fr auto; gap:0 10px; font-size:12px; margin-bottom:3px; }
+  #detail .prop code { font:11px ui-monospace, monospace; } #detail .prop span { color:var(--dim); }
+  .link { color:var(--fg); }
+  #detail .kv { font-size:12px; margin-bottom:3px; word-break:break-word; } #detail .kv code { font:11px ui-monospace, monospace; color:var(--dim); margin-right:6px; }
+  #detail .path code { font:11px ui-monospace, monospace; word-break:break-all; }
+  #detail .actions { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0; }
+  .btn { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:5px; padding:3px 9px; cursor:pointer; text-decoration:none; }
+  .btn:hover { background:#2f3542; }
+  #detail .prop a { color:inherit; text-decoration:none; } #detail .prop a:hover { text-decoration:underline; }
   #live { white-space:nowrap; display:flex; align-items:center; gap:7px; color:var(--dim); }
   #live[hidden] { display:none; }
   #live i { width:9px; height:9px; border-radius:50%; border:1.5px solid currentColor; }
@@ -882,7 +1133,7 @@ function page(data, live) {
   <span id="live" hidden><i></i><span></span></span>
 </header>
 <div id="wrap"><canvas id="c"></canvas></div>
-<aside id="side"></aside>
+<aside id="side"><div id="detail"></div><div id="sections"></div></aside>
 <div id="tip"></div>
 <script>
 let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
@@ -1043,27 +1294,37 @@ function zoomTarget(lf) {
   const p = path(lf.node), next = p[p.indexOf(viewRoot) + 1];
   return next?.children ? next : null;
 }
+const hasDetail = (n) => !!DATA.details[n?.ref]; // a node opens the details its ref names
+// A click zooms one level towards the leaf; a leaf that can't zoom further opens its details, if it has any.
+const clickTarget = (lf) => zoomTarget(lf) ?? (lf && hasDetail(lf.node) ? lf.node : null);
 canvas.addEventListener('mousemove', (e) => {
   const lf = leafAt(e);
-  drawHover(zoomTarget(lf));
+  drawHover(clickTarget(lf));
   if (!lf) { tip.style.display = 'none'; return; }
   const n = lf.node, total = tree.value;
   const trail = path(n).slice(1).map((c) => c.name).join(' › ');
   const note = path(n).map((c) => c.note).filter(Boolean)[0];
   const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(n.result) + ' · inputs ≈' + fmt(n.input) + ' · largest call ≈' + fmt(n.max) : '';
   tip.innerHTML = '<b>' + esc(n.full || n.name) + '</b>' + (n.calls ? '≈' : '') + fmt(n.value) + ' tokens · ' + (100 * n.value / total).toFixed(1) + '% of view' + callInfo
-    + '<br><span>' + esc(trail) + '</span>' + (note ? '<br><span>' + esc(note) + '</span>' : '');
+    + '<br><span>' + esc(trail) + '</span>' + (note ? '<br><span>' + esc(note) + '</span>' : '')
+    + (!zoomTarget(lf) && hasDetail(n) ? '<br><span>Click for details</span>' : '');
   tip.style.display = 'block';
   tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
   tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
 });
 canvas.addEventListener('mouseleave', () => { tip.style.display = 'none'; drawHover(null); });
-canvas.addEventListener('click', (e) => { // zoom one level towards the clicked leaf
-  const target = zoomTarget(leafAt(e));
+canvas.addEventListener('click', (e) => {
+  const lf = leafAt(e), target = zoomTarget(lf);
   if (target) go(target);
+  const n = target ?? lf?.node;
+  if (hasDetail(n)) openDetail(n.ref); // zooming into a server shows it too
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && viewRoot.parent) go(viewRoot.parent); });
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
+  if (DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
+});
 function crumbs() {
   const el = document.getElementById('crumbs'); el.innerHTML = '';
   path(viewRoot).forEach((n, i, a) => {
@@ -1077,15 +1338,89 @@ function crumbs() {
 function panels() {
   document.getElementById('stat').textContent = DATA.header.filter(Boolean).join(' · ');
   const side = document.getElementById('side'), scroll = side.scrollTop;
-  side.innerHTML = DATA.sidebar.map((s) => {
+  document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
     return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '') + s.rows.map((r) =>
-      '<div class="row"><span class="n" title="' + esc(r.title || r.name) + '">' + esc(r.name) + '</span><span class="v">' + fmt(r.value) + '</span>'
+      '<div class="row"' + refAttr(r.ref) + '><span class="n" title="' + esc(r.title || r.name) + '">' + esc(r.name) + '</span><span class="v">' + fmt(r.value) + '</span>'
       + '<div class="bar"><i style="width:' + (100 * r.value / mx) + '%;background:hsl(' + s.hue + ' 60% 55%)"></i></div></div>').join('');
   }).join('');
   side.scrollTop = scroll;
 }
+const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
+
+// ---------- details: what a tool, MCP server or skill is made of ----------
+let openRef = null;
+const estTok = ${estTok}; // the script's own ≈ chars/4 estimate
+const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
+const serverLabel = ${serverLabel};
+function openDetail(ref) {
+  openRef = ref; renderDetail();
+  if (ref) document.getElementById('side').scrollTop = 0;
+}
+function renderDetail() {
+  const el = document.getElementById('detail'), d = DATA.details[openRef];
+  if (!d) { el.innerHTML = ''; return; }
+  const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
+  el.innerHTML = head + { skill: skillDetail, server: serverDetail, tool: toolDetail }[d.kind](d);
+}
+function serverDetail(d) {
+  const tools = d.tools.map((t) => DATA.details['tool:' + t]);
+  return '<p class="note">MCP server' + (d.id !== d.name ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
+    + (d.instructions != null
+      ? '<h4>Instructions · ≈' + fmt(d.tokens) + ' tokens</h4><p class="text">' + esc(d.instructions || '(empty)') + '</p>'
+      : '<p class="note">No server instructions.</p>')
+    + (tools.length ? '<h4>Tools · ' + tools.length + '</h4>' + tools.map((t) =>
+      '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(t.name.slice(('mcp__' + d.id + '__').length)) + '</code><span>'
+      + (t.deferred ? 'deferred' : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
+}
+function toolDetail(d) {
+  const props = Object.entries(d.schema?.properties ?? {}), required = new Set(d.schema?.required ?? []);
+  const server = d.server === 'built-in' ? 'Built-in tool' : 'Tool of <span class="link"' + refAttr('server:' + d.server) + '>' + esc(serverLabel(d.server)) + '</span>';
+  return '<p class="note">' + server + (d.surfaced ? ' · surfaced during the session' : '')
+    + (d.deferred ? ' · deferred: only its name' + (d.description ? ' and this line are' : ' is') + ' in context; the transcript does not record its schema'
+      : ' · ≈' + fmt(d.tokens) + ' tokens in all') + '</p>'
+    + (d.description ? '<h4>Description' + (d.deferred ? '' : ' · ≈' + fmt(est(d.description))) + '</h4><p class="text">' + esc(d.description) + '</p>' : '')
+    + (d.schema ? '<h4>Input schema · ≈' + fmt(est(d.schema)) + '</h4>'
+      + props.map(([k, v]) => '<div class="prop"><code>' + esc(k) + (required.has(k) ? '' : '?') + ': ' + esc(v.type ?? (v.anyOf ? 'anyOf' : v.enum ? 'enum' : '…'))
+        + '</code><span>≈' + fmt(est(v)) + '</span></div>').join('')
+      + '<details><summary>JSON</summary><pre class="json">' + esc(JSON.stringify(d.schema, null, 2)) + '</pre></details>' : '');
+}
+// A link that opens a local file or folder in the editor (DATA.editor is its URL scheme, e.g. vscode://file/<path>).
+const editorUrl = (p) => DATA.editor + '://file' + encodeURI(('/' + p.replace(/\\\\/g, '/')).replace(/^\\/+/, '/')).replace(/[?#]/g, encodeURIComponent);
+const inDir = (dir, file) => dir + (dir.includes('\\\\') && !dir.includes('/') ? '\\\\' : '/') + file;
+function skillDetail(d) {
+  const open = (p, text) => (DATA.editor ? '<a class="btn" href="' + esc(editorUrl(p)) + '">' + text + '</a>' : '');
+  const fm = Object.entries(d.frontmatter ?? {}), files = d.files ?? [];
+  const description = d.description || d.listing;
+  return '<p class="note">Skill' + (d.alias ? ' (' + esc(d.alias) + ')' : '') + (d.source ? ' · ' + esc(d.source) : '')
+      + (d.tokens ? ' · ≈' + fmt(d.tokens) + ' tokens in the listing of every session' : '') + '</p>'
+    + (description ? '<h4>Description</h4><p class="text">' + esc(description) + '</p>'
+      + (!d.description && /…$/.test(d.listing) ? '<p class="note">Cut short in the listing.</p>' : '') : '')
+    + (d.skillTokens ? '<h4>When it fires</h4><p class="note">SKILL.md adds ≈' + fmt(d.skillTokens) + ' tokens; other files only when read.</p>' : '')
+    + (fm.length ? '<h4>Frontmatter</h4>' + fm.map(([k, v]) => '<div class="kv"><code>' + esc(k) + '</code>' + esc(v) + '</div>').join('') : '')
+    + (d.dir
+      ? '<h4>Folder</h4><p class="path"><code>' + esc(d.dir) + '</code></p><p class="actions">' + open(inDir(d.dir, 'SKILL.md'), 'Open SKILL.md')
+        + open(d.dir, 'Open folder') + '<button class="btn" data-copy="' + esc(d.dir) + '">Copy path</button></p>'
+        + (DATA.editor ? '' : '<p class="note">Run with --editor (vscode, cursor, …) or set $VISUAL for links that open it.</p>')
+        + (files.length ? '<h4>Files · ' + d.fileCount + '</h4>' + files.map((f) => '<div class="prop"><code>'
+          + (DATA.editor ? '<a href="' + esc(editorUrl(inDir(d.dir, f.path))) + '">' + esc(f.path) + '</a>' : esc(f.path))
+          + '</code><span>≈' + fmt(Math.ceil(f.size / 4)) + '</span></div>').join('')
+          + (parseInt(d.fileCount) > files.length ? '<p class="note">and ' + (parseInt(d.fileCount) - files.length) + (String(d.fileCount).endsWith('+') ? '+' : '') + ' more</p>' : '') : '')
+      : '<p class="note">No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.</p>');
+}
+document.getElementById('side').addEventListener('click', (e) => {
+  if (e.target.closest('.close')) return openDetail(null);
+  const copy = e.target.closest('[data-copy]');
+  if (copy) { // the clipboard API needs a secure context; else select the path for a manual copy
+    const select = () => getSelection().selectAllChildren(copy.closest('#detail').querySelector('.path code'));
+    if (navigator.clipboard) navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, select); else select();
+    return;
+  }
+  const r = e.target.closest('[data-ref]');
+  if (r) openDetail(r.dataset.ref);
+});
 panels();
+renderDetail();
 
 // ---------- browser history: the URL hash holds the zoom path ----------
 // (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
@@ -1121,13 +1456,20 @@ if (LIVE) {
   const connected = (on) => { live.classList.toggle('on', on); label.textContent = on ? 'live' : 'reconnecting'; };
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
-  let last = JSON.stringify(DATA);
+  const { details: _, ...model } = DATA;
+  let last = JSON.stringify(model); // the model without its details, as the server sends it
   live.hidden = false;
   events.onopen = () => connected(true);
   events.onerror = () => connected(false);
+  events.addEventListener('details', (e) => {
+    const details = JSON.parse(e.data);
+    if (JSON.stringify(details) === JSON.stringify(DATA.details)) return;
+    DATA.details = details;
+    panels(); renderDetail();
+  });
   events.onmessage = (e) => {
     if (e.data === last) return;
-    last = e.data; DATA = JSON.parse(e.data);
+    last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
     panels(); retoggle(); blink();
   };

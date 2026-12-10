@@ -1,13 +1,13 @@
 // Golden tests: run the script end to end on synthetic fixtures and snapshot the page model it embeds.
 // Update the snapshots after an intended change with: node --test --test-update-snapshots
 //
-// The script runs in a sealed environment: HOME points at test/fixtures/home, the environment is built from scratch
+// The script runs in a sealed environment: HOME is a copy of test/fixtures/home, the environment is built from scratch
 // (so a CLAUDE_CODE_SESSION_ID from the calling session can't leak in), and a stub `claude` comes first on PATH and
 // fails, so the test can never fall back to `claude -p /context` and read the real setup.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +15,16 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '..', 'scripts', 'context-treemap.mjs');
 const fixtures = join(here, 'fixtures');
-const home = join(fixtures, 'home');
+// The fixture home with the user skills of test/fixtures/skills installed. They live outside a .claude/skills folder
+// in the repo, or Claude Code would load them as real skills in every session here.
+const home = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
+cpSync(join(fixtures, 'home'), home, { recursive: true });
+cpSync(join(fixtures, 'skills'), join(home, '.claude', 'skills'), { recursive: true });
+after(() => rmSync(home, { recursive: true, force: true }));
 
-// `home`: the HOME to run in (default: the fixture home).
+// `home`: the HOME to run in (default: the fixture home). `cwd`: the directory to run in (default: a scratch one).
 // `claudeOutput`: a fixture the stub `claude` prints instead of failing, standing in for `claude -p /context`.
+// `env`: extra environment variables. Paths under HOME read back as `<home>`, so snapshots don't depend on the checkout.
 // Returns the page model the HTML embeds; `runFull` also returns the summary printed after the path.
 // Runs are deterministic and callers only read the result, so each distinct run happens once.
 const run = (...a) => runFull(...a).data;
@@ -28,7 +34,7 @@ function runFull(args, opts = {}) {
   if (!runs.has(key)) runs.set(key, runOnce(args, opts));
   return runs.get(key);
 }
-function runOnce(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
+function runOnce(args, { sessionId, claudeOutput, home: homeDir = home, cwd, env: extraEnv } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-test-'));
   try {
     const bin = join(tmp, 'bin');
@@ -46,13 +52,14 @@ function runOnce(args, { sessionId, claudeOutput, home: homeDir = home } = {}) {
       TZ: 'UTC', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8',
       ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
       ...(sessionId && { CLAUDE_CODE_SESSION_ID: sessionId }),
+      ...extraEnv,
     };
-    const stdout = execFileSync(process.execPath, [script, ...args, '-o', out, '--no-open'], { cwd: tmp, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const stdout = execFileSync(process.execPath, [script, ...args, '-o', out, '--no-open'], { cwd: cwd ?? tmp, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const [path, ...rest] = stdout.split('\n');
     assert.equal(path, out);
     const m = readFileSync(out, 'utf8').match(/^let DATA = (.*);$/m);
     assert.ok(m, 'page has no DATA line');
-    return { data: JSON.parse(m[1]), summary: rest.join('\n').trim() };
+    return { data: JSON.parse(m[1].replaceAll(JSON.stringify(homeDir).slice(1, -1), '<home>')), summary: rest.join('\n').trim() };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -145,19 +152,249 @@ test('a reworded section heading raises a warning instead of failing silently', 
   assert.doesNotMatch(warnings, /this session is/);
 });
 
-test('a warning names the session version when it differs from the last verified one', () => {
+// Run on a copy of the fixture transcript `sessionId` that `edit` (text -> text) changed, in a home of its own.
+// `opts` go to run, e.g. a `cwd`.
+function runEdited(sessionId, edit, opts = {}) {
   const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
   try {
-    // A copy of the drift fixture whose request comes from a newer Claude Code.
     const dir = join(tmpHome, '.claude', 'projects', '-fixture-project');
     mkdirSync(dir, { recursive: true });
-    const src = readFileSync(join(home, '.claude', 'projects', '-fixture-project', 'fixture-request-drift.jsonl'), 'utf8');
-    writeFileSync(join(dir, 'fixture-request-drift.jsonl'), src.replaceAll('"version":"2.1.340"', '"version":"9.9.9"'));
-    const data = run(['--history', 'none'], { sessionId: 'fixture-request-drift', home: tmpHome });
-    const warnings = data.sidebar.filter((s) => s.title === 'Check the start split').map((s) => s.note).join(' ');
-    assert.match(warnings, /last verified on Claude Code 2\.1\.340; this session is 9\.9\.9/);
+    const src = readFileSync(join(home, '.claude', 'projects', '-fixture-project', sessionId + '.jsonl'), 'utf8');
+    writeFileSync(join(dir, sessionId + '.jsonl'), edit(src));
+    return run(['--history', 'none'], { sessionId, home: tmpHome, ...opts });
   } finally {
     rmSync(tmpHome, { recursive: true, force: true });
+  }
+}
+
+test('a warning names the session version when it differs from the last verified one', () => {
+  // A copy of the drift fixture whose request comes from a newer Claude Code.
+  const data = runEdited('fixture-request-drift', (src) => src.replaceAll('"version":"2.1.340"', '"version":"9.9.9"'));
+  const warnings = data.sidebar.filter((s) => s.title === 'Check the start split').map((s) => s.note).join(' ');
+  assert.match(warnings, /last verified on Claude Code 2\.1\.340; this session is 9\.9\.9/);
+});
+
+// Details: what the page shows when a tile or row is clicked, keyed by tool:, server: and skill: ids.
+test('details carry the first request\'s tool schemas, deferred tool lines and server instructions', () => {
+  const { details } = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const bash = details['tool:Bash'];
+  assert.equal(bash.server, 'built-in');
+  assert.match(bash.description, /^Runs a shell command\./);
+  assert.deepEqual(bash.schema, { type: 'object', properties: { command: { type: 'string' } } });
+  assert.ok(bash.tokens > 2000, 'size of the whole definition');
+  assert.equal(details['tool:mcp__acme__fetch'].server, 'acme');
+  // Deferred tools: only their line in the deferred list is in context.
+  assert.deepEqual(details['tool:CronCreate'], { kind: 'tool', name: 'CronCreate', server: 'built-in', deferred: true, description: 'Schedules a prompt.' });
+  assert.deepEqual(details['tool:mcp__widgets__render'], { kind: 'tool', name: 'mcp__widgets__render', server: 'widgets', deferred: true });
+  const acme = details['server:acme'];
+  assert.match(acme.instructions, /^Use acme search before fetch\./);
+  assert.ok(acme.tokens > 0);
+  assert.deepEqual(acme.tools, ['mcp__acme__fetch', 'mcp__acme__export']);
+});
+
+test('MCP server instructions get one tile per server, and server groups point at their details', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const instr = data.nodes.find((n) => n.name === 'MCP server instructions');
+  const acme = instr.children.find((c) => c.name === 'acme');
+  assert.equal(acme.ref, 'server:acme');
+  assert.equal(instr.children.reduce((s, c) => s + c.value, 0), instr.value);
+  const tools = data.nodes.find((n) => n.name === 'Tool schemas at start');
+  assert.equal(tools.children.find((g) => g.name === 'acme').ref, 'server:acme');
+  assert.equal(tools.children.find((g) => g.name === 'built-in').ref, undefined);
+  // Every ref on a tile or row names a details entry or a known kind; rows of tools and servers carry one.
+  const refs = [];
+  (function walk(ns) { for (const n of ns) { if (n.ref) refs.push(n.ref); if (n.children) walk(n.children); } })(data.nodes);
+  for (const s of data.sidebar) for (const r of s.rows) if (r.ref) refs.push(r.ref);
+  assert.ok(refs.every((r) => /^(tool|server|skill):./.test(r)), refs.join(', '));
+  const rowRefs = data.sidebar.flatMap((s) => s.rows.map((r) => r.ref)).filter(Boolean);
+  assert.ok(rowRefs.some((r) => r in data.details), 'no sidebar row opens details');
+});
+
+test('server display names in the instructions map to their tool-name prefix', () => {
+  const { details } = runEdited('fixture-request', (src) => src.replace('## acme\\n', '## claude.ai Notes\\nUse notes sparingly.\\n\\n## acme\\n'));
+  const notes = details['server:claude_ai_Notes'];
+  assert.equal(notes.name, 'claude.ai Notes');
+  assert.equal(notes.instructions, 'Use notes sparingly.');
+  assert.deepEqual(notes.tools, ['mcp__claude_ai_Notes__create_note']);
+});
+
+test('a server with instructions but no tools gets a tile and details of its own', () => {
+  // Claude Code records the servers whose instructions it sends; notes-server has no tools at all.
+  const delta = JSON.stringify({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:00:00.000Z',
+    attachment: { type: 'mcp_instructions_delta', addedNames: ['acme', 'notes-server'], addedBlocks: [] } });
+  const data = runEdited('fixture-request', (src) => {
+    const lines = src.replace('Use acme search before fetch.\\n\\nThe following skills', 'Use acme search before fetch.\\n\\n## notes-server\\nTake notes.\\n\\nThe following skills')
+      .trim().split('\n');
+    lines.splice(10, 0, delta);
+    return lines.join('\n') + '\n';
+  });
+  const instr = data.nodes.find((n) => n.name === 'MCP server instructions');
+  assert.deepEqual(instr.children.map((c) => c.name), ['section heading', 'acme', 'notes-server']);
+  assert.equal(data.details['server:notes-server'].instructions, 'Take notes.');
+  assert.doesNotMatch(data.details['server:acme'].instructions, /notes-server|Take notes/);
+});
+
+test('tools surfaced during the session have their definitions in the details', () => {
+  const delta = (name, description) => JSON.stringify({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:01:00.000Z',
+    attachment: { type: 'deferred_tools_delta', addedNames: [], addedLines: [], surfacedNames: [name],
+      surfacedDefinitions: [{ name, listing: 'abc', definition: { name, description, input_schema: { type: 'object', properties: { q: { type: 'string' } } } } }] } });
+  const { details } = runEdited('fixture-request', (src) => {
+    const lines = src.trim().split('\n');
+    lines.splice(1, 0, delta('mcp__old__gone', 'Before the compaction, so no longer in context.'));
+    lines.push(delta('mcp__docs__guide', 'Explains the docs.'), delta('Bash', 'Not the definition the first request sent.'));
+    return lines.join('\n') + '\n';
+  });
+  const guide = details['tool:mcp__docs__guide'];
+  assert.equal(guide.server, 'docs');
+  assert.equal(guide.surfaced, true);
+  assert.equal(guide.description, 'Explains the docs.');
+  assert.deepEqual(guide.schema, { type: 'object', properties: { q: { type: 'string' } } });
+  assert.ok(guide.tokens > 0);
+  assert.deepEqual(details['server:docs'].tools, ['mcp__docs__guide']);
+  assert.match(details['tool:Bash'].description, /^Runs a shell command\./, 'the first request\'s definition wins');
+  assert.equal(details['tool:mcp__old__gone'], undefined);
+});
+
+test('the summary leaves details out', () => {
+  const { summary } = runFull(['--history', 'none'], { sessionId: 'fixture-request' });
+  assert.doesNotMatch(summary, /Runs a shell command|Use acme search/);
+});
+
+test('without a recorded first request only skill folders have details', () => {
+  assert.deepEqual(Object.keys(run([join(fixtures, 'context-interactive.md'), '--history', 'none']).details), ['skill:demo-skill']);
+});
+
+// A copy of the fixture home with a plugin installed for the user: plugin-x, whose lint skill sits in its install path.
+function homeWithPlugin() {
+  const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
+  cpSync(home, tmpHome, { recursive: true });
+  const installPath = join(tmpHome, '.claude', 'plugins', 'cache', 'mkt', 'plugin-x', '1.0.0');
+  mkdirSync(join(installPath, 'skills', 'lint'), { recursive: true });
+  writeFileSync(join(installPath, 'skills', 'lint', 'SKILL.md'), '---\nname: lint\ndescription: "Lints the project."\n---\nRun the linter.\n');
+  writeFileSync(join(tmpHome, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
+    'plugin-x@mkt': [{ scope: 'project', projectPath: '/somewhere/else', installPath: join(installPath, 'missing') }, { scope: 'user', installPath }],
+  } }));
+  return tmpHome;
+}
+
+test('skill details join the listing line with the local skill folder', () => {
+  const { details } = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const demo = details['skill:demo-skill'];
+  assert.match(demo.listing, /^A demo skill\./);
+  assert.ok(demo.tokens > 0, 'listing line size');
+  assert.equal(demo.source, 'User');
+  assert.equal(demo.dir, '<home>/.claude/skills/demo-skill');
+  assert.equal(demo.description, 'A demo skill that shows the details panel. Its description is longer than the listing.');
+  assert.deepEqual(demo.frontmatter, { 'allowed-tools': 'Bash(ls:*), Read', 'argument-hint': '[path]' });
+  assert.ok(demo.skillTokens > 20, 'SKILL.md size');
+  assert.deepEqual(demo.files.map((f) => f.path).sort(), ['SKILL.md', 'references/notes.md']);
+  // Listed but not on disk (a remote skill, or one the script can't find): the listing line only.
+  assert.equal(details['skill:pdf-tools'].dir, undefined);
+  assert.match(details['skill:pdf-tools'].listing, /^PDF tools\./);
+});
+
+test('the skills listing gets one tile per skill, pointing at its details', () => {
+  const skills = run(['--history', 'none'], { sessionId: 'fixture-request' }).nodes.find((n) => n.name === 'Skills');
+  assert.deepEqual(skills.children.filter((c) => c.ref).map((c) => [c.name, c.ref]), [['demo-skill', 'skill:demo-skill'], ['pdf-tools', 'skill:pdf-tools']]);
+});
+
+test('a listing line may name an alias and run over several lines', () => {
+  const data = runEdited('fixture-request', (src) =>
+    src.replace('\\n- pdf-tools: ', '\\nTRIGGER when a demo is asked for.\\nSKIP otherwise.\\n- pdf-tools (pdf): '));
+  const leaves = data.nodes.find((n) => n.name === 'Skills').children;
+  assert.deepEqual(leaves.map((c) => c.name), ['demo-skill', 'pdf-tools', 'section text']);
+  assert.match(data.details['skill:demo-skill'].listing, /A demo skill\.\nTRIGGER when a demo is asked for\.\nSKIP otherwise\.$/);
+  assert.equal(data.details['skill:pdf-tools'].alias, 'pdf');
+});
+
+// A scratch project directory with `skills` ({ '<dir>/.claude/skills/<name>': description }) on disk; `fn` gets its path.
+function withProject(skills, fn) {
+  const cwd = mkdtempSync(join(tmpdir(), 'ctx-treemap-cwd-'));
+  try {
+    for (const [dir, description] of Object.entries(skills)) {
+      mkdirSync(join(cwd, dir), { recursive: true });
+      writeFileSync(join(cwd, dir, 'SKILL.md'), '---\nname: x\ndescription: ' + description + '\n---\n');
+    }
+    return fn(cwd);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+test('a personal skill wins over a project skill of the same name, as in Claude Code', () => {
+  const demo = withProject({ '.claude/skills/demo-skill': 'The project copy.' }, (cwd) =>
+    run(['--history', 'none'], { sessionId: 'fixture-request', cwd }).details['skill:demo-skill']);
+  assert.equal(demo.source, 'User');
+  assert.match(demo.description, /^A demo skill that shows/);
+});
+
+test('a skill of a subdirectory is found from the "(from …)" note of its listing line', () => {
+  const details = withProject({ 'apps/web/.claude/skills/pdf-tools': 'Web PDF tools.' }, (cwd) => runEdited('fixture-request', (src) =>
+    src.replace(/(\\n- pdf-tools: [^\\]*)/, '$1 (from apps/web/.claude/skills — applies when working on files under apps/web/)'), { cwd }).details);
+  const pdf = details['skill:pdf-tools'];
+  assert.equal(pdf.source, 'Project apps/web');
+  assert.equal(pdf.description, 'Web PDF tools.');
+  assert.doesNotMatch(pdf.listing, /\(from /);
+});
+
+test('a reworded skills listing falls back to the /context skills, per skill', () => {
+  const data = runEdited('fixture-request', (src) => src.replaceAll(/\\n- (demo-skill|pdf-tools): /g, '\\n* $1 — '));
+  const skills = data.nodes.find((n) => n.name === 'Skills');
+  assert.ok(!skills.children.some((c) => c.name === 'section text'), 'collapsed into one block');
+  assert.ok(skills.children.flatMap((g) => g.children ?? []).some((l) => l.name === 'demo-skill'));
+});
+
+test('Skill tool calls open the details of the listed skill they name', () => {
+  // The listing names the skill with a plugin prefix; the call uses the bare name.
+  const data = runEdited('fixture-request', (src) => src.replace('\\n- demo-skill: ', '\\n- kit:demo-skill: '));
+  const calls = data.nodes.find((n) => n.name === 'Messages').children.find((c) => c.name === 'Tool calls');
+  const leaf = calls.children.flatMap((g) => g.children).find((l) => l.full === 'Skill › demo-skill');
+  assert.equal(leaf.ref, 'skill:kit:demo-skill');
+});
+
+test('a saved /context dump finds skill folders by name, and skill groups are no servers', () => {
+  const tmpHome = homeWithPlugin();
+  try {
+    const data = run([join(fixtures, 'context-interactive.md'), '--history', 'all'], { home: tmpHome });
+    const lint = data.details['skill:plugin-x:lint'];
+    assert.equal(lint.dir, '<home>/.claude/plugins/cache/mkt/plugin-x/1.0.0/skills/lint');
+    assert.equal(lint.source, 'Plugin plugin-x');
+    assert.equal(lint.description, 'Lints the project.');
+    assert.equal(data.details['skill:demo-skill'].source, 'User');
+    assert.equal(data.details['skill:idle-skill'], undefined, 'nothing to show for a skill without listing or folder');
+    const groups = data.nodes.find((n) => n.name === 'Skills').children;
+    assert.ok(groups.every((g) => g.ref === undefined), 'skill sources are not MCP servers');
+    const leaves = groups.flatMap((g) => g.children);
+    assert.equal(leaves.find((l) => l.name === 'plugin-x:lint').ref, 'skill:plugin-x:lint');
+    assert.equal(leaves.find((l) => l.name === 'idle-skill').ref, undefined);
+    const rows = data.sidebar.flatMap((s) => s.rows);
+    assert.ok(rows.some((r) => r.ref === 'skill:demo-skill'), 'skill rows open their details');
+  } finally {
+    rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('the editor for skill links comes from --editor, else $VISUAL or $EDITOR', () => {
+  const editor = (args, env) => run([join(fixtures, 'context-interactive.md'), '--history', 'none', ...args], { env }).editor;
+  assert.equal(editor([], {}), null);
+  assert.equal(editor([], { EDITOR: 'vim' }), null);
+  assert.equal(editor([], { EDITOR: '/usr/local/bin/code --wait' }), 'vscode');
+  assert.equal(editor([], { VISUAL: 'cursor -w', EDITOR: 'code' }), 'cursor');
+  assert.equal(editor(['--editor', 'zed'], { EDITOR: 'code' }), 'zed');
+  assert.equal(editor(['--editor', 'vscode-insiders'], {}), 'vscode-insiders');
+  assert.equal(editor(['--editor', 'none'], { EDITOR: 'code' }), null);
+  assert.throws(() => editor(['--editor', 'notepad'], {}), /--editor must be one of vscode, vscode-insiders, vscodium, cursor, windsurf, zed, or none/);
+  assert.throws(() => editor(['--editor'], { EDITOR: 'code' }), /--editor needs a value/);
+});
+
+test('--stop works whatever --editor says', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-stop-'));
+  try {
+    const out = execFileSync(process.execPath, [script, '--stop', '--editor', 'notepad'], {
+      cwd: tmp, env: { PATH: dirname(process.execPath), HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.match(out, /No live treemap is running/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });
 

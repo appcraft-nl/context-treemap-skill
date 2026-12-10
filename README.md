@@ -69,6 +69,7 @@ It writes a single self-contained HTML file and opens it. Run it again whenever 
 | `--no-open` | Write the file without opening a browser. |
 | `--serve` | Keep the page live: a small background server on `127.0.0.1` watches the session's transcript and pushes each change to the page over server-sent events, keeping your zoom position. It updates as replies, tool results and attachments are written, not token by token. Running it again reuses the server; it stops 10 minutes after the last page closes. |
 | `--stop` | Stop this session's live server. |
+| `--editor NAME` | Editor that skill folders open in from the details panel: `vscode`, `vscode-insiders`, `vscodium`, `cursor`, `windsurf`, `zed`, or `none`. Defaults to the one `$VISUAL` or `$EDITOR` names, if it's one of these. |
 
 You can also run the script directly, outside Claude Code:
 
@@ -80,6 +81,9 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
 
 - **Click** a tile to zoom one level into the group it belongs to. The box you're about to enter is highlighted on hover.
 - **Right-click**, **Esc**, or a breadcrumb in the header zooms back out.
+- **Details**: clicking a tool or MCP server tile that can't zoom further, or zooming into a server's group, opens what it is made of in the sidebar: a tool's description and input schema (with a size per property), a server's instructions and tools. Sidebar rows for tools and servers open it too, and **Esc** closes it first. Details come from the first request recorded in the transcript (newer Claude Code), plus the definitions of tools surfaced during the session. Tools that ToolSearch loads show only their line in the deferred list: the transcript records just their names. Sizes are ≈ chars/4 estimates, not scaled to the exact total like the tiles.
+  Skills show their listing line, and, where the skill has a folder (in `.claude/skills` of your home, the project or one of its subdirectories, or in an installed plugin; a personal skill wins over a project skill of the same name, as in Claude Code), its full description, frontmatter, the size of `SKILL.md` and its files, with links that open them in your editor (`--editor`). Skills built into Claude Code, claude.ai skills and skills provided by MCP servers have no folder.
+  The page file holds this text: tool descriptions, server instructions, skill descriptions and folder paths. Keep that in mind before sharing it.
 - **Browser back/forward** steps through your zoom levels. Each level has its own URL (`#path=Messages>Tool calls`), so you can reload or bookmark it.
 - **Hover** a tile for its exact tokens, its share of the view, its path and, for tool calls, call counts.
 
