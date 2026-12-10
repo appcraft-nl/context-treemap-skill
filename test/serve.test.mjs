@@ -12,23 +12,25 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '..', 'scripts', 'context-treemap.mjs');
-const fixtureSession = join(here, 'fixtures', 'home', '.claude', 'projects', '-fixture-project', 'fixture-exact.jsonl');
+const fixtureDir = join(here, 'fixtures', 'home', '.claude', 'projects', '-fixture-project');
+const fixtureSession = join(fixtureDir, 'fixture-exact.jsonl');
 
-function sandbox() {
+// A scratch HOME holding a copy of one fixture session, which the script runs as the current session.
+function sandbox(session = 'fixture-exact') {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-serve-'));
   const bin = join(tmp, 'bin'), home = join(tmp, 'home'), dir = join(home, '.claude', 'projects', '-fixture-project');
   mkdirSync(bin); mkdirSync(dir, { recursive: true });
   if (process.platform === 'win32') writeFileSync(join(bin, 'claude.cmd'), '@exit /b 97\r\n');
   else { writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexit 97\n'); chmodSync(join(bin, 'claude'), 0o755); }
-  const transcript = join(dir, 'fixture-exact.jsonl');
-  copyFileSync(fixtureSession, transcript);
+  const transcript = join(dir, session + '.jsonl');
+  copyFileSync(join(fixtureDir, session + '.jsonl'), transcript);
   const env = {
     PATH: [bin, dirname(process.execPath)].join(delimiter),
     HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, TZ: 'UTC', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8',
-    CLAUDE_CODE_SESSION_ID: 'fixture-exact',
+    CLAUDE_CODE_SESSION_ID: session,
     ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
   };
-  const statePath = join(tmp, 'context-treemap-fixture-exact.json');
+  const statePath = join(tmp, 'context-treemap-' + session + '.json');
   const cli = (...args) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const cleanup = () => {
     try { process.kill(JSON.parse(readFileSync(statePath, 'utf8')).pid, 'SIGTERM'); } catch {}
@@ -68,6 +70,20 @@ function subscribe(url) {
   return sub;
 }
 
+// The list behind a content key, or one item of it in full: { status, body }.
+const content = async (url, key, item) => {
+  const r = await get(url + 'content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : ''));
+  return { status: r.status, body: JSON.parse(r.body) };
+};
+// The page model's nodes that have a content key.
+const nodesWithContent = (model) => {
+  const out = [];
+  (function walk(n) { if (n.content) out.push(n); n.children?.forEach(walk); })({ children: model.nodes });
+  return out;
+};
+const tokens = (xs) => xs.reduce((s, x) => s + x.tokens, 0);
+const SUMMARY = /^Summary of the earlier conversation/;
+
 const line = (o) => JSON.stringify({ sessionId: 'fixture-exact', cwd: '/work/fixture-project', timestamp: '2026-01-15T09:03:00.000Z', ...o }) + '\n';
 
 test('--serve pushes transcript changes to the page and stops on --stop', async () => {
@@ -101,18 +117,14 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     assert.notDeepEqual(second.nodes, first.nodes);
 
     // A tile's content: the transcript text behind a Messages bucket or a tool's calls, read on demand.
-    const keys = [];
-    (function walk(n) { if (n.content) keys.push(n.content); n.children?.forEach(walk); })({ children: second.nodes });
+    const keys = nodesWithContent(second).map((n) => n.content);
     assert.ok(keys.includes('bucket:Your messages & commands') && keys.includes('calls:mcp__acme__search'), 'content keys: ' + keys);
-    const json = async (key, item) => {
-      const r = await get(url + 'content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : ''));
-      return { status: r.status, body: JSON.parse(r.body) };
-    };
+    const json = (key, item) => content(url, key, item);
     // The list: one light row per item, without its text.
     const mine = (await json('bucket:Your messages & commands')).body;
     assert.ok(mine.every((x) => typeof x.summary === 'string' && x.tokens >= 0 && !('sections' in x)));
     assert.equal(mine.at(-1).summary, 'And now?', 'the appended message is there');
-    assert.ok(!mine.some((x) => x.summary.startsWith('Summary of the earlier conversation')), 'the compaction summary is not a message');
+    assert.ok(!mine.some((x) => SUMMARY.test(x.summary)), 'the compaction summary is not a message');
     // One item in full: a call is its input and its result, together.
     const [call] = (await json('calls:mcp__acme__search')).body;
     assert.equal(call.summary, 'docs');
@@ -120,7 +132,7 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     assert.deepEqual(full.sections.map((x) => x.label), ['Input', 'Result']);
     assert.deepEqual(full.sections[0].input, { q: 'docs' });
     assert.match(full.sections[1].text, /^Result line about the fixture docs/);
-    assert.equal(full.sections.reduce((s, x) => s + x.tokens, 0), call.tokens);
+    assert.equal(tokens(full.sections), call.tokens);
     assert.equal((await json('calls:no-such-tool')).status, 404);
     assert.equal((await json('calls:mcp__acme__search', 99)).status, 404);
 
@@ -157,3 +169,46 @@ test('--serve refuses a saved /context dump', () => {
     cleanup();
   }
 });
+
+// Each fixture session on one live server: what the dialog lists for a tile agrees with how the split counted it.
+// `summaryAt`: the only content key that lists the compaction summary. Without usage figures it is one of your
+// messages; with a recorded first request it is its own category; with usage figures but no recorded request it is
+// part of the baseline ("Other at start"), which lists nothing.
+const SESSIONS = {
+  'fixture-exact': { summaryAt: [], skill: 'demo-skill' },
+  'fixture-estimate': { summaryAt: ['bucket:Your messages & commands'] },
+  'fixture-request': { summaryAt: ['start:Compaction summary'] },
+};
+for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
+  test('the content view lists what each tile counts (' + session + ')', async () => {
+    const { cli, cleanup } = sandbox(session);
+    try {
+      const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+      const events = subscribe(url + 'events'), model = await events.next();
+      events.close();
+      const nodes = nodesWithContent(model), lists = new Map();
+      assert.ok(nodes.length, 'no content keys');
+      for (const n of nodes) lists.set(n.content, (await content(url, n.content)).body ?? []);
+
+      // The items behind each tile add up to its value, within rounding.
+      for (const n of nodes) {
+        const total = tokens(lists.get(n.content));
+        assert.ok(Math.abs(total - n.value) <= Math.max(1, lists.get(n.content).length), n.content + ': items add up to ' + total + ', tile is ' + n.value);
+      }
+      // The compaction summary is listed under the tile that counts it.
+      assert.deepEqual([...lists].filter(([, list]) => list.some((x) => SUMMARY.test(x.summary))).map(([key]) => key), summaryAt);
+      // A skill call is listed under its skill.
+      if (skill) {
+        const node = nodes.find((n) => n.content === 'calls:Skill › ' + skill);
+        assert.ok(node, 'no content key for the skill call');
+        const [call] = lists.get(node.content);
+        assert.equal(call.summary, skill);
+        const full = (await content(url, node.content, call.i)).body;
+        assert.equal(full.sections[0].input.skill, skill);
+        assert.equal(tokens(full.sections), node.value);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+}

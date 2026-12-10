@@ -138,13 +138,10 @@ const loadedBy = (b) => (b.type === 'tool_result' && Array.isArray(b.content)
 const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
 // Index just after the last compaction: everything earlier is no longer in context.
 const contextStart = (entries) => entries.findLastIndex((o) => o.type === 'system' && o.subtype === 'compact_boundary') + 1;
-// Index of the first main-thread reply with usage figures at or after `start`, or -1.
-const firstReplyAt = (entries, start) => entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
-// The key a tool call is grouped and looked up by: a Skill call by the skill it names, else the tool's name.
-const callKey = (name, skill) => (skill ? 'Skill › ' + skill : name);
 
 // ---------- the session's messages ----------
-// A tool call by id, created on first sight: { name, skill, input, result }.
+// A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its
+// tool_use and tool_result blocks) and `time`.
 const call = (calls, id) => calls.get(id) ?? calls.set(id, { input: 0, result: 0 }).get(id);
 // Both splits return { exact, buckets, tools, loaded } where `tools` is server -> tool groups of calls and
 // `loaded` maps each tool ToolSearch loaded to { at: entry index, value: tokens, or null if unknown }.
@@ -152,31 +149,38 @@ const BUCKETS = ['Your messages & commands', "Claude's replies", 'Thinking', 'Im
 const [YOU, REPLIES, THINKING, IMAGES, REMINDERS] = BUCKETS;
 
 // What one transcript entry put into context, as items weighted ≈ chars/4; both splits share these rules.
-// An item is { bucket, w } for text, thinking, images and attachments; { id, name, skill, w } for a tool call's
-// input; { result, w, loads, at } for a tool result (`loads`: the tools a ToolSearch result loaded); or, for an
-// attachment that carries a listing, { bucket, late, attachment, w } and { surfaced, w, at } (see lateItems).
+// An item is { bucket, w } for text, thinking, images and attachments; { id, w } for a tool call's
+// input; { result, w, loads } for a tool result (`loads`: the tools a ToolSearch result loaded); or, for an
+// attachment that carries a listing, { bucket, late, w } and { surfaced, w } (see lateItems). Every item also says
+// where it came from: `at` (the entry index), `time`, and `block` (the content block) or `attachment`.
 function itemsOf(o, i) {
   if (o.isSidechain) return [];
+  const src = { at: i, time: o.timestamp };
   if (o.type === 'attachment') {
     const a = o.attachment ?? {};
     if (INTERNAL_ATTACHMENTS.has(a.type)) return [];
-    return lateItems(a, i) ?? [{ bucket: REMINDERS, w: estTok(JSON.stringify(a)) }];
+    return (lateItems(a) ?? [{ bucket: REMINDERS, w: estTok(JSON.stringify(a)) }]).map((x) => ({ ...x, ...src, attachment: a }));
   }
   if (o.type !== 'user' && o.type !== 'assistant') return [];
   const text = o.type === 'user' ? YOU : REPLIES, c = o.message?.content;
-  if (typeof c === 'string') return [{ bucket: text, w: estTok(c) }];
+  if (typeof c === 'string') return [{ bucket: text, w: estTok(c), ...src, block: { type: 'text', text: c } }];
   return contentOf(o).flatMap((b) => {
+    const item = (x) => [{ ...x, ...src, block: b }];
     switch (b.type) {
-      case 'text': return [{ bucket: text, w: estTok(b.text) }];
-      case 'image': return [{ bucket: IMAGES, w: estTok(b) }];
-      case 'thinking': return [{ bucket: THINKING, w: estTok(b.thinking) }];
-      case 'redacted_thinking': return [{ bucket: THINKING, w: estTok(b.data) }];
-      case 'tool_use': return [{ id: b.id, name: b.name, skill: skillOf(b), w: estTok(JSON.stringify(b.input ?? {})) }];
-      case 'tool_result': return [{ result: b.tool_use_id, w: estTok(b.content), loads: loadedBy(b), at: i }];
+      case 'text': return item({ bucket: text, w: estTok(b.text) });
+      case 'image': return item({ bucket: IMAGES, w: estTok(b) });
+      case 'thinking': return item({ bucket: THINKING, w: estTok(b.thinking) });
+      case 'redacted_thinking': return item({ bucket: THINKING, w: estTok(b.data) });
+      case 'tool_use': return item({ id: b.id, w: estTok(JSON.stringify(b.input ?? {})) });
+      case 'tool_result': return item({ result: b.tool_use_id, w: estTok(b.content), loads: loadedBy(b) });
       default: return [];
     }
   });
 }
+// Items by content key ("bucket:<bucket>", "calls:<tool>", "start:<category>"), for the live page's content view.
+const fileItem = (items, key, x) => (items.get(key) ?? items.set(key, []).get(key)).push(x);
+// Count `v` tokens of a bucket item, and file it with them as its size: the items under a bucket add up to it.
+const count = (buckets, filed, x, v) => { buckets[x.bucket] += v; x.v = v; fileItem(filed, 'bucket:' + x.bucket, x); };
 
 // Exact split from the usage the API reports with every reply:
 //   context(first reply) + every reply's output + every step's new input = context(last reply)
@@ -203,8 +207,8 @@ function exactSplit(entries, start) {
   }
   if (!calls.length) return null;
   const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
-  const toolCalls = new Map(), loaded = new Map();
-  const late = { values: new Map(), attachments: new Set() }; // listings sent after the first reply: see fitStart
+  const toolCalls = new Map(), loaded = new Map(), filed = new Map();
+  const give = (x, v) => count(buckets, filed, x, v);
   // Share `total` over items in proportion to their weights; with no weights it goes to `fallback`.
   const share = (items, total, give, fallback) => {
     const w = sum(items, (x) => x.w);
@@ -223,20 +227,21 @@ function exactSplit(entries, start) {
         rest = d - extra;
       }
       share(c.before, rest, (x, v) => {
-        if (x.result) call(toolCalls, x.result).result += v;
+        if (x.result) Object.assign(call(toolCalls, x.result), { res: x.block }).result += v;
         else if (x.surfaced) loaded.set(x.surfaced, { at: x.at, value: (loaded.get(x.surfaced)?.value ?? 0) + v });
-        else {
-          buckets[x.bucket] += v;
-          if (x.late) { late.values.set(x.late, (late.values.get(x.late) ?? 0) + v); late.attachments.add(x.attachment); }
-        }
+        else give(x, v); // a listing (`late`) moves to its start category in fitStart
       }, (v) => { buckets[REMINDERS] += v; });
     }
     // What this reply added: its thinking exactly when the API says, the rest split over its other items.
     const out = c.usage.output_tokens ?? 0, think = Math.min(out, c.usage.output_tokens_details?.thinking_tokens ?? 0);
-    buckets[THINKING] += think;
-    for (const x of c.items) if (x.id) Object.assign(call(toolCalls, x.id), { name: x.name, skill: x.skill });
-    const items = think ? c.items.filter((x) => x.bucket !== THINKING) : c.items;
-    share(items, out - think, (x, v) => { if (x.id) call(toolCalls, x.id).input += v; else buckets[x.bucket] += v; }, (v) => { buckets[REPLIES] += v; });
+    for (const x of c.items) if (x.id) Object.assign(call(toolCalls, x.id), { use: x.block, time: x.time });
+    const isThinking = (x) => x.bucket === THINKING, items = think ? c.items.filter((x) => !isThinking(x)) : c.items;
+    if (think) { // over its thinking blocks, equally when they carry no text
+      const thinking = c.items.filter(isThinking);
+      if (!thinking.length) buckets[THINKING] += think; // none in the transcript: no item to list it under
+      else share(thinking, think, give, (v) => thinking.forEach((x) => give(x, v / thinking.length)));
+    }
+    share(items, out - think, (x, v) => { if (x.id) call(toolCalls, x.id).input += v; else give(x, v); }, (v) => { buckets[REPLIES] += v; });
   });
   const last = calls.at(-1);
   return {
@@ -244,40 +249,42 @@ function exactSplit(entries, start) {
     baseline: ctx(calls[0].usage),
     total: ctx(last.usage) + (last.usage.output_tokens ?? 0),
     time: last.time,
-    buckets, tools: groupCalls(toolCalls), loaded, late,
+    buckets, tools: groupCalls(toolCalls, filed), loaded, items: filed,
   };
 }
 
 // Estimated split from the text alone, for transcripts without usage figures.
 function estimateSplit(entries, start) {
   const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
-  const calls = new Map(), loaded = new Map();
+  const calls = new Map(), loaded = new Map(), filed = new Map();
   for (let i = start; i < entries.length; i++) {
     for (const x of itemsOf(entries[i], i)) {
-      if (x.id) Object.assign(call(calls, x.id), { name: x.name, skill: x.skill }).input += x.w;
+      if (x.id) Object.assign(call(calls, x.id), { use: x.block, time: x.time }).input += x.w;
       else if (x.result) {
-        call(calls, x.result).result += x.w;
+        Object.assign(call(calls, x.result), { res: x.block }).result += x.w;
         for (const name of x.loads) loaded.set(name, { at: x.at, value: null }); // sized from /context later
       } else if (x.surfaced) loaded.set(x.surfaced, { at: x.at, value: (loaded.get(x.surfaced)?.value ?? 0) + x.w });
-      else buckets[x.bucket] += x.w;
+      else count(buckets, filed, x, x.w);
     }
   }
   const last = entries.findLast((o) => o.timestamp);
-  return { exact: false, time: last?.timestamp, buckets, tools: groupCalls(calls), loaded };
+  return { exact: false, time: last?.timestamp, buckets, tools: groupCalls(calls, filed), loaded, items: filed };
 }
 
-// Aggregate calls ({ name, skill, input, result }) into server -> tool groups.
-function groupCalls(calls) {
+// Aggregate calls (see `call`) into server -> tool groups, filing each call under its tool's content key. A Skill call
+// is grouped by the skill it names, else a call by its tool's name.
+function groupCalls(calls, filed) {
   const tools = new Map();
   for (const c of calls.values()) {
-    if (!c.name) continue;
-    const full = callKey(c.name, c.skill);
+    if (!c.use) continue; // its tool_use is from before the last compaction
+    const tool = c.use.name, skill = skillOf(c.use), full = skill ? 'Skill › ' + skill : tool;
     if (!tools.has(full)) {
-      const [group, name] = toolGroup(c.name, c.skill);
-      tools.set(full, { group, name, full, ref: c.skill ? 'skill:' + c.skill : 'tool:' + c.name, calls: 0, input: 0, result: 0, max: 0 });
+      const [group, name] = toolGroup(tool, skill);
+      tools.set(full, { group, name, full, ref: skill ? 'skill:' + skill : 'tool:' + tool, calls: 0, input: 0, result: 0, max: 0 });
     }
     const t = tools.get(full), input = Math.round(c.input ?? 0), result = Math.round(c.result ?? 0);
     t.calls++; t.input += input; t.result += result; t.max = Math.max(t.max, input + result);
+    fileItem(filed, 'calls:' + full, c);
   }
   return byGroup([...tools.values()].map((t) => ({ ...t, value: t.input + t.result })), serverRef);
 }
@@ -288,7 +295,7 @@ function groupCalls(calls) {
 // its shape and the hashes of its new messages (`tail`). The first main-thread request after the last compaction thus
 // says exactly what made up the baseline, which /context (a separate snapshot, often from `claude -p`) only approximates.
 function firstRequest(entries, start) {
-  const firstReply = firstReplyAt(entries, start);
+  const firstReply = entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
   const req = entries.slice(start, firstReply < 0 ? undefined : firstReply)
     .find((o) => o.type === 'api-request' && (o.querySource ?? 'repl_main_thread') === 'repl_main_thread');
   if (!req || req.keep) return null; // `keep` > 0: earlier messages carried over, not in `tail`
@@ -300,7 +307,7 @@ function firstRequest(entries, start) {
   const summaries = new Set(before.filter((o) => o.isCompactSummary).map((o) => textOf(o.message?.content).trim()));
   // The servers whose instructions Claude Code sent, by display name, including servers without tools.
   const instructionServers = new Set(before.flatMap((o) => (o.attachment?.type === 'mcp_instructions_delta' ? o.attachment.addedNames ?? [] : [])));
-  return { shape, messages: messages.filter(Boolean), complete: messages.every(Boolean), summaries, instructionServers, version: req.version };
+  return { shape, messages: messages.filter(Boolean), complete: messages.every(Boolean), summaries, instructionServers, version: req.version, time: req.timestamp };
 }
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('') : '');
 
@@ -334,23 +341,22 @@ const START_NOTES = {
 };
 const LATE_NOTE = 'Part of it was sent after the first reply, and is sized like Messages: an exact share of its step.';
 
-// The first request as start categories ({ name, est, leaves, pieces }), what belongs to Messages (the first prompt),
-// and the details of its tools and MCP servers (id -> detail, see startDetails). `pieces` is what the category sent, for
-// the live page's content view: each a string, or a function that formats a raw piece only when it is asked for.
+// The first request as start categories ({ name, est, leaves, items }), what belongs to Messages (the first prompt,
+// as items), and the details of its tools and MCP servers (id -> detail, see startDetails). `items` are what the
+// category sent, { text, w, time }, where `text` is a string, the system prompt's blocks, or a tool's schema.
+// add(name, text, child) counts a text (null for none) under a category, and adds a leaf to it.
 function startParts(req) {
   const parts = new Map(), first = [], details = new Map();
-  const add = (name, est, child, text) => {
-    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [], pieces: [] }).get(name);
-    p.est += est;
+  const add = (name, text, child) => {
+    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [], items: [] }).get(name);
+    if (text) { const w = estTok(text); p.est += w; p.items.push({ text, w, time: req.time }); }
     if (child) p.leaves.push(child);
-    if (text) p.pieces.push(text);
   };
-  const system = req.shape.system;
-  add('System prompt', estTok(system), undefined, Array.isArray(system) ? () => system.map((b) => b.text ?? JSON.stringify(b)).join('\n\n') : system);
+  add('System prompt', req.shape.system);
   for (const t of req.shape.tools ?? []) {
     if (t.defer_loading) continue; // a stub; its name is counted with the deferred tool names
-    const [group, name] = toolGroup(t.name), tokens = estTok(JSON.stringify(t));
-    add('Tool schemas at start', tokens, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens }, () => JSON.stringify(t, null, 2));
+    const [group, name] = toolGroup(t.name), tokens = estTok(t);
+    add('Tool schemas at start', t, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens });
     details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: group, description: t.description, schema: t.input_schema, tokens });
   }
   for (const m of req.messages) {
@@ -358,10 +364,10 @@ function startParts(req) {
     for (const b of blocks) {
       const text = b.type === 'text' ? b.text : null;
       if (m.role === 'system' && text != null) splitSections(text, add, details, req.instructionServers);
-      else if (text != null && MEMORY_REMINDER.test(text)) add('Memory files', estTok(text), undefined, text);
-      else if (text != null && text.startsWith('<system-reminder>')) add('Environment & session', estTok(text), undefined, text);
-      else if (text != null && req.summaries.has(text.trim())) add('Compaction summary', estTok(text), undefined, text);
-      else first.push({ bucket: b.type === 'image' ? IMAGES : m.role === 'assistant' ? REPLIES : YOU, w: estTok(b) });
+      else if (text != null && MEMORY_REMINDER.test(text)) add('Memory files', text);
+      else if (text != null && text.startsWith('<system-reminder>')) add('Environment & session', text);
+      else if (text != null && req.summaries.has(text.trim())) add('Compaction summary', text);
+      else first.push({ bucket: b.type === 'image' ? IMAGES : m.role === 'assistant' ? REPLIES : YOU, w: estTok(b), block: b, time: req.time });
     }
   }
   return { parts: [...parts.values()], first, details };
@@ -405,9 +411,9 @@ function splitInstructions(chunk, add, details, servers = new Set()) {
   }
   for (const p of parts) {
     const text = p.lines.join('\n'), tokens = estTok(text);
-    if (!p.display) { if (text.trim()) add(name, 0, { name: 'section heading', value: tokens }); continue; }
+    if (!p.display) { if (text.trim()) add(name, null, { name: 'section heading', value: tokens }); continue; }
     const id = serverId(p.display);
-    add(name, 0, { name: id, ref: 'server:' + id, value: tokens });
+    add(name, null, { name: id, ref: 'server:' + id, value: tokens });
     details.set('server:' + id, { kind: 'server', name: p.display, id, instructions: p.lines.slice(1).join('\n').trim(), tokens });
   }
 }
@@ -418,7 +424,7 @@ function deferredLines(lines, add, details) {
     const [head, ...rest] = line.split(':'), full = head.trim(), description = rest.join(':').trim();
     if (!full) continue;
     const [group, n] = toolGroup(full);
-    add(name, 0, { group, name: n, full, ref: 'tool:' + full, value: estTok(line) });
+    add(name, null, { group, name: n, full, ref: 'tool:' + full, value: estTok(line) });
     if (!details.has('tool:' + full)) details.set('tool:' + full, { kind: 'tool', name: full, server: group, deferred: true, ...(description && { description }) });
   }
 }
@@ -441,10 +447,10 @@ function skillListing(lines, add, details) {
     let listing = [e.description, ...e.lines.slice(1)].join('\n').trim(), from;
     const scope = listing.match(/\s*\(from (\S[^()]*?) — [^()]*\)$/);
     if (scope) { listing = listing.slice(0, scope.index); from = scope[1]; }
-    add(name, 0, { name: e.name, ref: 'skill:' + e.name, value: tokens });
+    add(name, null, { name: e.name, ref: 'skill:' + e.name, value: tokens });
     details.set('skill:' + e.name, { kind: 'skill', name: e.name, ...(e.alias && { alias: e.alias }), listing, ...(from && { from }), tokens });
   }
-  if (rest.join('').trim()) add(name, 0, { name: 'section text', value: estTok(rest.join('\n')) });
+  if (rest.join('').trim()) add(name, null, { name: 'section text', value: estTok(rest.join('\n')) });
 }
 function splitSections(text, add, details, instructionServers) {
   let name = 'Environment & session', buf = [];
@@ -452,7 +458,7 @@ function splitSections(text, add, details, instructionServers) {
   const flush = () => {
     const chunk = buf.join('\n');
     if (!chunk.trim()) { buf = []; return; }
-    add(name, estTok(chunk), name === 'Tool schemas at start' ? { group: 'system message', name: 'tools it announces', value: estTok(chunk) } : undefined, chunk);
+    add(name, chunk, name === 'Tool schemas at start' && { group: 'system message', name: 'tools it announces', value: estTok(chunk) });
     if (name === 'Deferred tool names') deferredLines(buf.slice(1), add, details);
     if (name === 'MCP server instructions') instructions.push(chunk);
     if (name === 'Skills') skillListing(buf, add, details);
@@ -485,43 +491,46 @@ const LATE_ATTACHMENTS = {
   model: { name: 'Environment & session', text: (a) => a.text ?? '' },
   auto_mode: { name: 'Environment & session', text: (a) => JSON.stringify(a) },
 };
-// The items of such an attachment: { bucket, late: category, attachment, w }, and for each tool that became
-// available { surfaced: tool name, w, at }, which joins "Tools loaded this session". Null for any other attachment.
-function lateItems(a, at) {
+// The items of such an attachment: { bucket, late: category, w }, and for each tool that became available
+// { surfaced: tool name, w }, which joins "Tools loaded this session". Null for any other attachment.
+function lateItems(a) {
   const kind = LATE_ATTACHMENTS[a.type];
   if (!kind) return null;
-  return [{ bucket: REMINDERS, late: kind.name, attachment: a, w: estTok(kind.text(a)) },
-    ...surfacedDefinitions(a).map((t) => ({ surfaced: t.name, w: estTok(JSON.stringify(t)), at }))];
+  return [{ bucket: REMINDERS, late: kind.name, w: estTok(kind.text(a)) },
+    ...surfacedDefinitions(a).map((t) => ({ surfaced: t.name, w: estTok(JSON.stringify(t)) }))];
 }
 // The leaves of the given late attachments by category, adding the details of the skills, servers and tools they list.
 function lateLeaves(attachments, details) {
   const leaves = new Map();
-  const add = (name, _est, child) => { if (child) (leaves.get(name) ?? leaves.set(name, []).get(name)).push(child); };
+  const add = (name, _text, child) => { if (child) fileItem(leaves, name, child); };
   for (const a of attachments) { const kind = LATE_ATTACHMENTS[a.type]; kind.leaves?.(kind.text(a), a, add, details); }
   return leaves;
 }
 
 // Fit the first request's parts to the exact baseline: scale them to it when the request is complete; with messages
 // missing only scale down, and leave what they don't explain as "Other at start". Listings sent after the first reply
-// (`late`, from the exact split) then move out of Messages into the categories of the same name.
-function fitStart(live, req, late) {
+// (the exact split filed them under System reminders & attachments, flagged `late`) then move out of Messages into the
+// categories of the same name. Items are filed and moved with the tokens they count for.
+function fitStart(live, req) {
   const { parts, first, details } = startParts(req);
   const est = sum(parts, (p) => p.est) + sum(first, (x) => x.w);
   if (!est) return;
-  const k = req.complete ? live.baseline / est : Math.min(1, live.baseline / est);
-  for (const x of first) live.buckets[x.bucket] += x.w * k;
+  const k = req.complete ? live.baseline / est : Math.min(1, live.baseline / est), filed = live.items;
+  // The first prompt joins Messages, ahead of what the transcript added after it.
+  const prompt = new Map();
+  for (const x of first) count(live.buckets, prompt, x, x.w * k);
+  for (const [key, xs] of prompt) filed.set(key, [...xs, ...(filed.get(key) ?? [])]);
   live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
   live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
-  live.pieces = new Map(parts.map((p) => [p.name, p.pieces]));
-  for (const a of late.attachments) {
-    const { name, text } = LATE_ATTACHMENTS[a.type];
-    (live.pieces.get(name) ?? live.pieces.set(name, []).get(name)).push(() => text(a));
-  }
+  for (const p of parts) for (const x of p.items) { x.v = x.w * k; fileItem(filed, 'start:' + p.name, x); }
+  const reminders = filed.get('bucket:' + REMINDERS) ?? [], late = reminders.filter((x) => x.late), values = new Map();
+  filed.set('bucket:' + REMINDERS, reminders.filter((x) => !x.late));
+  for (const x of late) { values.set(x.late, (values.get(x.late) ?? 0) + x.v); fileItem(filed, 'start:' + x.late, x); }
   const rest = Math.round(live.baseline - est * k);
-  const leavesOf = lateLeaves(late.attachments, details);
-  for (const [name, value] of late.values) {
+  const leavesOf = lateLeaves(late.map((x) => x.attachment), details);
+  for (const [name, value] of values) {
     if (!value) continue;
     live.buckets[REMINDERS] -= value;
     const c = cats.get(name) ?? cats.set(name, { value: 0, leaves: [] }).get(name);
@@ -534,81 +543,65 @@ function fitStart(live, req, late) {
     c.late = true;
   }
   live.start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }),
-    ...(isServer && live.pieces.get(name)?.length && { content: 'start:' + name }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
+    ...(filed.get('start:' + name)?.length && { content: 'start:' + name }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
   if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
 }
 
 function liveSession(entries) {
   const start = contextStart(entries);
-  const { late, ...split } = exactSplit(entries, start) ?? estimateSplit(entries, start);
+  const split = exactSplit(entries, start) ?? estimateSplit(entries, start);
   const req = split.exact ? firstRequest(entries, start) : null;
-  if (req) fitStart(split, req, late);
+  if (req) fitStart(split, req);
   split.details = serverDetails(addSurfaced(entries, start, split.details ?? new Map()));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   return split;
 }
 
 // ---------- what a tile holds (--serve) ----------
-// The items behind a tile whose node has a `content` key: "start:<category>" (each text the first request and later
-// listings sent), "bucket:<Messages bucket>" (each message, thinking block or attachment) or "calls:<tool>" (each call,
-// with its input and result), from the transcript since the last compaction. An item is { time, summary, error?,
-// sections: [{ label, text } or { label, input }] }; [] for a key with nothing behind it.
-function tileItems(session, entries, key) {
-  const at = key.indexOf(':'), kind = key.slice(0, at), name = key.slice(at + 1);
-  const items = [];
-  const add = (o, sections, summary) => items.push({ time: o?.timestamp, summary: summary ?? firstLine(sections[0].text), sections });
-  if (kind === 'start') {
-    for (const piece of session.pieces?.get(name) ?? []) add(null, [{ label: 'Text', text: typeof piece === 'function' ? piece() : piece }]);
-    return items;
-  }
-  const start = contextStart(entries);
-  // Attachments before the first reply belong to the start categories when the first request was split.
-  const firstReply = firstReplyAt(entries, start);
-  const calls = new Map(); // tool_use id -> item
-  for (let i = start; i < entries.length; i++) {
-    const o = entries[i];
-    if (o.isSidechain || o.isCompactSummary) continue; // the summary is its own category, or part of the start
-    if (kind === 'bucket' && o.type === 'attachment' && name === REMINDERS) {
-      const a = o.attachment ?? {}, late = LATE_ATTACHMENTS[a.type];
-      if (INTERNAL_ATTACHMENTS.has(a.type) || (session.start && (late || i < firstReply))) continue;
-      const text = late ? late.text(a) : JSON.stringify(a, null, 2);
-      add(o, [{ label: a.type ?? 'attachment', text }], (a.type ?? 'attachment') + ' · ' + firstLine(a.content ?? a.text ?? ''));
-      continue;
-    }
-    if (o.type !== 'user' && o.type !== 'assistant') continue;
-    const who = o.type === 'user' ? YOU : REPLIES, c = o.message?.content;
-    if (typeof c === 'string') { if (kind === 'bucket' && name === who) add(o, [{ label: 'Text', text: c }]); continue; }
-    for (const b of contentOf(o)) {
-      if (kind === 'calls') {
-        if (b.type === 'tool_use' && callKey(b.name, skillOf(b)) === name) {
-          add(o, [{ label: 'Input', input: b.input ?? {} }], callSummary(b.input ?? {}));
-          calls.set(b.id, items.at(-1));
-        } else if (b.type === 'tool_result' && calls.has(b.tool_use_id)) {
-          const item = calls.get(b.tool_use_id);
-          item.sections.push({ label: 'Result', text: resultText(b.content) });
-          if (b.is_error) item.error = true;
-        }
-        continue;
-      }
-      const [bucket, text] = {
-        text: [who, b.text],
-        image: [IMAGES, '[image' + (b.source?.media_type ? ', ' + b.source.media_type : '') + (b.source?.data ? ', ' + fmt(b.source.data.length * 3 / 4 / 1024) + ' KB' : '') + ']'],
-        thinking: [THINKING, b.thinking],
-        redacted_thinking: [THINKING, '[redacted thinking]'],
-      }[b.type] ?? [];
-      if (bucket === name) add(o, [{ label: b.type === 'text' ? 'Text' : b.type, text: text ?? '' }]);
-    }
-  }
-  return items;
+// The items behind a tile whose node has a `content` key, as the split filed them: "start:<category>" (each text the
+// first request and later listings sent), "bucket:<Messages bucket>" (each message, thinking block or attachment) or
+// "calls:<tool>" (each call, with its input and result); [] for a key with nothing behind it. Each is sized by the
+// tokens the split counted for it.
+const tileItems = (live, key) => live.items?.get(key) ?? [];
+// The list the content view shows: one light row per item, without rendering its text.
+const contentList = (items) => items.map((x, i) => ({ i, time: x.time, summary: summaryOf(x), tokens: tokensOf(x), ...(x.res?.is_error && { error: true }) }));
+const tokensOf = (x) => (x.use ? Math.round(x.input) + (x.res ? Math.round(x.result) : 0) : Math.round(x.v ?? 0));
+function summaryOf(x) {
+  if (x.use) return callSummary(x.use.input ?? {});
+  if (x.attachment) return (x.attachment.type ?? 'attachment') + ' · ' + firstLine(x.attachment.content ?? x.attachment.text ?? '');
+  if (x.block) return firstLine(blockView(x.block)[1]);
+  return x.text?.name ?? firstLine(startText(x.text)); // a tool schema by its name
 }
-const sectionTokens = (x) => estTok(x.text ?? JSON.stringify(x.input));
-const itemTokens = (item) => sum(item.sections, sectionTokens);
-// The list the content view shows: one light row per item, without its text.
-const contentList = (items) => items.map((it, i) => ({ i, time: it.time, summary: it.summary, tokens: itemTokens(it), ...(it.error && { error: true }) }));
-// One item in full; a text past MAX_CHARS is cut, as a page can't show megabytes in one block anyway.
+// One item in full: { time, summary, error?, sections: [{ label, tokens, text, cut? } or { label, tokens, input }] }.
+// A text past MAX_CHARS is cut, as a page can't show megabytes in one block anyway.
 const MAX_CHARS = 400000;
-const contentItem = (item) => ({ ...item, sections: item.sections.map((x) => ({ ...x, tokens: sectionTokens(x),
-  ...(x.text?.length > MAX_CHARS && { text: x.text.slice(0, MAX_CHARS), cut: x.text.length - MAX_CHARS }) })) });
+function contentItem(x) {
+  const section = (label, v, text) => ({ label, tokens: Math.round(v ?? 0),
+    ...(text.length > MAX_CHARS ? { text: text.slice(0, MAX_CHARS), cut: text.length - MAX_CHARS } : { text }) });
+  let sections;
+  if (x.use) {
+    sections = [{ label: 'Input', tokens: Math.round(x.input), input: x.use.input ?? {} }];
+    if (x.res) sections.push(section('Result', x.result, resultText(x.res.content)));
+  } else {
+    const [label, text] = x.attachment ? attachmentView(x.attachment) : x.block ? blockView(x.block) : ['Text', startText(x.text)];
+    sections = [section(label, x.v, text)];
+  }
+  return { time: x.time, summary: summaryOf(x), sections, ...(x.res?.is_error && { error: true }) };
+}
+const attachmentView = (a) => [a.type ?? 'attachment', LATE_ATTACHMENTS[a.type]?.text(a) ?? JSON.stringify(a, null, 2)];
+function blockView(b) {
+  switch (b.type) {
+    case 'text': return ['Text', b.text ?? ''];
+    case 'image': return ['image', '[image' + (b.source?.media_type ? ', ' + b.source.media_type : '')
+      + (b.source?.data ? ', ' + fmt(b.source.data.length * 3 / 4 / 1024) + ' KB' : '') + ']'];
+    case 'thinking': return ['thinking', b.thinking ?? ''];
+    case 'redacted_thinking': return ['redacted_thinking', '[redacted thinking]'];
+    default: return [b.type, JSON.stringify(b, null, 2)];
+  }
+}
+// A start text: the system prompt's blocks joined, a tool schema laid out as JSON.
+const startText = (t) => (Array.isArray(t) ? t.map((b) => b.text ?? JSON.stringify(b)).join('\n\n')
+  : typeof t === 'string' ? t : JSON.stringify(t, null, 2));
 // A tool result's content as text: its text blocks, with a placeholder for anything else.
 const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? b.text
   : b.type === 'tool_reference' ? '[loaded tool ' + b.tool_name + ']' : '[' + b.type + ']')).join('\n') : JSON.stringify(c ?? ''));
@@ -719,7 +712,8 @@ else {
   }
 }
 let live = entries ? liveSession(entries) : null; // --serve replaces it on every transcript change
-if (!isServer) entries = null; // the transcript can be large; only the server needs it again
+// The transcript can be large, and the items the split filed point into it: only the server needs them again.
+if (!isServer) { entries = null; if (live) live.items = null; }
 const history = scanHistory(historyScope);
 md = await md;
 
@@ -1051,11 +1045,10 @@ function startWarnings(live) {
     + cc + ' may have changed a section heading the split looks for' + verified);
   return warnings;
 }
-// With --serve, a bucket or tool leaf names the content the server shows for it (see tileItems).
+// A bucket or tool leaf names the content the live page can show for it (see tileItems); the static page ignores it.
 function messageParts(live) {
-  const content = (key) => (isServer ? { content: key } : {});
-  const tools = live.tools.map((g) => (g.children ? { ...g, children: g.children.map((t) => ({ ...t, ...content('calls:' + t.full) })) } : { ...g, ...content('calls:' + g.full) }));
-  return [...Object.entries(live.buckets).map(([name, value]) => ({ name, value, ...content('bucket:' + name) })),
+  const tools = live.tools.map((g) => (g.children ? { ...g, children: g.children.map((t) => ({ ...t, content: 'calls:' + t.full })) } : { ...g, content: 'calls:' + g.full }));
+  return [...Object.entries(live.buckets).map(([name, value]) => ({ name, value, content: 'bucket:' + name })),
     { name: 'Tool calls', children: tools, note: 'Inputs and results of tool calls in this conversation.' }];
 }
 
@@ -1190,9 +1183,6 @@ async function serve() {
   // when they change.
   const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
   let { data, warnings } = buildData(live), [json, detailsJson] = encode(data), port = 0, idle;
-  // The items of the last tile asked for, until the session changes: one walk serves its list and each item fetch.
-  let lastItems = null;
-  const cachedItems = (key) => (lastItems?.live === live && lastItems.key === key ? lastItems : (lastItems = { live, key, items: tileItems(live, entries, key) })).items;
   // A /context run after the server started isn't used: its categories were read at startup. Say so on the page, and
   // make /summary answer 409 so the next --serve starts a server that reads it.
   let stale = false;
@@ -1205,7 +1195,7 @@ async function serve() {
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, true));
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full
-      const q = url.searchParams, items = cachedItems(q.get('key') ?? '');
+      const q = url.searchParams, items = tileItems(live, q.get('key') ?? '');
       const item = q.has('item') ? items[Number(q.get('item'))] : null;
       const body = q.has('item') ? item && contentItem(item) : items.length && contentList(items);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
@@ -1662,7 +1652,7 @@ function renderContent() { // the sidebar summary
     + (DATA.details[v.ref] ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
   if (v.status) { el.innerHTML = head + '<p class="note">' + STATUS[v.status] + '</p>'; return; }
   const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
-  el.innerHTML = head + '<p class="note">' + countLine(list) + ' by ≈ chars/4</p>'
+  el.innerHTML = head + '<p class="note">' + countLine(list) + ', as the tile counts them</p>'
     + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
     + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row(x.summary || '#' + (x.i + 1), x.summary, x.tokens, mx, ITEM_HUE, ' data-item="' + x.i + '"')).join('') : '');
 }

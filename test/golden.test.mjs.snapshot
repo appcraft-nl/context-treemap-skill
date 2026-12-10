@@ -1084,23 +1084,28 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "children": [
         {
           "name": "Your messages & commands",
-          "value": 763
+          "value": 763,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Claude's replies",
-          "value": 315
+          "value": 315,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Thinking",
-          "value": 100
+          "value": 100,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Images",
-          "value": 1691
+          "value": 1691,
+          "content": "bucket:Images"
         },
         {
           "name": "System reminders & attachments",
-          "value": 49
+          "value": 49,
+          "content": "bucket:System reminders & attachments"
         },
         {
           "name": "Tool calls",
@@ -1116,7 +1121,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
                   "input": 200,
                   "result": 0,
                   "max": 200,
-                  "value": 200
+                  "value": 200,
+                  "content": "calls:ToolSearch"
                 }
               ]
             },
@@ -1132,7 +1138,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
                   "input": 45,
                   "result": 610,
                   "max": 655,
-                  "value": 655
+                  "value": 655,
+                  "content": "calls:mcp__acme__search"
                 }
               ]
             },
@@ -1147,7 +1154,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
                   "input": 60,
                   "result": 8,
                   "max": 68,
-                  "value": 68
+                  "value": 68,
+                  "content": "calls:Skill › demo-skill"
                 }
               ]
             },
@@ -1163,7 +1171,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
                   "input": 80,
                   "result": 300,
                   "max": 380,
-                  "value": 380
+                  "value": 380,
+                  "content": "calls:mcp__claude_ai_Notes__list_notes"
                 }
               ]
             }
@@ -1266,11 +1275,13 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "rows": [
         {
           "name": "Images",
-          "value": 1691
+          "value": 1691,
+          "content": "bucket:Images"
         },
         {
           "name": "Your messages & commands",
-          "value": 763
+          "value": 763,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Tool calls › acme",
@@ -1286,7 +1297,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "Claude's replies",
-          "value": 315
+          "value": 315,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Tool calls › built-in",
@@ -1295,7 +1307,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "Thinking",
-          "value": 100
+          "value": 100,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Tool calls › skills",
@@ -1304,7 +1317,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "System reminders & attachments",
-          "value": 49
+          "value": 49,
+          "content": "bucket:System reminders & attachments"
         }
       ]
     },
@@ -1648,23 +1662,28 @@ exports[`live session with API usage (exact split) 1`] = `
       "children": [
         {
           "name": "Your messages & commands",
-          "value": 763
+          "value": 763,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Claude's replies",
-          "value": 315
+          "value": 315,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Thinking",
-          "value": 100
+          "value": 100,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Images",
-          "value": 1691
+          "value": 1691,
+          "content": "bucket:Images"
         },
         {
           "name": "System reminders & attachments",
-          "value": 49
+          "value": 49,
+          "content": "bucket:System reminders & attachments"
         },
         {
           "name": "Tool calls",
@@ -1680,7 +1699,8 @@ exports[`live session with API usage (exact split) 1`] = `
                   "input": 200,
                   "result": 0,
                   "max": 200,
-                  "value": 200
+                  "value": 200,
+                  "content": "calls:ToolSearch"
                 }
               ]
             },
@@ -1696,7 +1716,8 @@ exports[`live session with API usage (exact split) 1`] = `
                   "input": 45,
                   "result": 610,
                   "max": 655,
-                  "value": 655
+                  "value": 655,
+                  "content": "calls:mcp__acme__search"
                 }
               ]
             },
@@ -1711,7 +1732,8 @@ exports[`live session with API usage (exact split) 1`] = `
                   "input": 60,
                   "result": 8,
                   "max": 68,
-                  "value": 68
+                  "value": 68,
+                  "content": "calls:Skill › demo-skill"
                 }
               ]
             },
@@ -1727,7 +1749,8 @@ exports[`live session with API usage (exact split) 1`] = `
                   "input": 80,
                   "result": 300,
                   "max": 380,
-                  "value": 380
+                  "value": 380,
+                  "content": "calls:mcp__claude_ai_Notes__list_notes"
                 }
               ]
             }
@@ -1830,11 +1853,13 @@ exports[`live session with API usage (exact split) 1`] = `
       "rows": [
         {
           "name": "Images",
-          "value": 1691
+          "value": 1691,
+          "content": "bucket:Images"
         },
         {
           "name": "Your messages & commands",
-          "value": 763
+          "value": 763,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Tool calls › acme",
@@ -1850,7 +1875,8 @@ exports[`live session with API usage (exact split) 1`] = `
         },
         {
           "name": "Claude's replies",
-          "value": 315
+          "value": 315,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Tool calls › built-in",
@@ -1859,7 +1885,8 @@ exports[`live session with API usage (exact split) 1`] = `
         },
         {
           "name": "Thinking",
-          "value": 100
+          "value": 100,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Tool calls › skills",
@@ -1868,7 +1895,8 @@ exports[`live session with API usage (exact split) 1`] = `
         },
         {
           "name": "System reminders & attachments",
-          "value": 49
+          "value": 49,
+          "content": "bucket:System reminders & attachments"
         }
       ]
     },
@@ -2015,11 +2043,13 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "name": "System prompt",
       "value": 5798,
+      "content": "start:System prompt",
       "note": "The system prompt of the first request."
     },
     {
       "name": "Tool schemas at start",
       "value": 11004,
+      "content": "start:Tool schemas at start",
       "note": "Full schemas of the tools sent with every request, built-in and MCP.",
       "children": [
         {
@@ -2068,6 +2098,7 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "name": "Memory files",
       "value": 2075,
+      "content": "start:Memory files",
       "children": [
         {
           "name": "User",
@@ -2094,16 +2125,19 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "name": "Environment & session",
       "value": 1688,
+      "content": "start:Environment & session",
       "note": "Working directory, platform, git status, account and session context, mode instructions and other reminders."
     },
     {
       "name": "Compaction summary",
       "value": 41,
+      "content": "start:Compaction summary",
       "note": "The summary of the earlier conversation that replaced it at the last compaction."
     },
     {
       "name": "Deferred tool names",
       "value": 83,
+      "content": "start:Deferred tool names",
       "note": "The list of deferred tools ToolSearch can load: only their names are in context.",
       "children": [
         {
@@ -2158,11 +2192,13 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "name": "Agent listing",
       "value": 593,
+      "content": "start:Agent listing",
       "note": "Descriptions of the agent types the Agent tool can start, built-in and custom."
     },
     {
       "name": "MCP server instructions",
       "value": 1945,
+      "content": "start:MCP server instructions",
       "note": "Instructions the connected MCP servers give the model.",
       "children": [
         {
@@ -2179,6 +2215,7 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "name": "Skills",
       "value": 1761,
+      "content": "start:Skills",
       "children": [
         {
           "name": "demo-skill",
@@ -2230,23 +2267,28 @@ exports[`live session with a recorded first request (start split from api-reques
       "children": [
         {
           "name": "Your messages & commands",
-          "value": 784
+          "value": 784,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Claude's replies",
-          "value": 315
+          "value": 315,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Thinking",
-          "value": 100
+          "value": 100,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Images",
-          "value": 1691
+          "value": 1691,
+          "content": "bucket:Images"
         },
         {
           "name": "System reminders & attachments",
-          "value": 49
+          "value": 49,
+          "content": "bucket:System reminders & attachments"
         },
         {
           "name": "Tool calls",
@@ -2262,7 +2304,8 @@ exports[`live session with a recorded first request (start split from api-reques
                   "input": 200,
                   "result": 0,
                   "max": 200,
-                  "value": 200
+                  "value": 200,
+                  "content": "calls:ToolSearch"
                 }
               ]
             },
@@ -2278,7 +2321,8 @@ exports[`live session with a recorded first request (start split from api-reques
                   "input": 45,
                   "result": 610,
                   "max": 655,
-                  "value": 655
+                  "value": 655,
+                  "content": "calls:mcp__acme__search"
                 }
               ]
             },
@@ -2293,7 +2337,8 @@ exports[`live session with a recorded first request (start split from api-reques
                   "input": 60,
                   "result": 8,
                   "max": 68,
-                  "value": 68
+                  "value": 68,
+                  "content": "calls:Skill › demo-skill"
                 }
               ]
             },
@@ -2309,7 +2354,8 @@ exports[`live session with a recorded first request (start split from api-reques
                   "input": 80,
                   "result": 300,
                   "max": 380,
-                  "value": 380
+                  "value": 380,
+                  "content": "calls:mcp__claude_ai_Notes__list_notes"
                 }
               ]
             }
@@ -2420,11 +2466,13 @@ exports[`live session with a recorded first request (start split from api-reques
       "rows": [
         {
           "name": "Images",
-          "value": 1691
+          "value": 1691,
+          "content": "bucket:Images"
         },
         {
           "name": "Your messages & commands",
-          "value": 784
+          "value": 784,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Tool calls › acme",
@@ -2440,7 +2488,8 @@ exports[`live session with a recorded first request (start split from api-reques
         },
         {
           "name": "Claude's replies",
-          "value": 315
+          "value": 315,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Tool calls › built-in",
@@ -2449,7 +2498,8 @@ exports[`live session with a recorded first request (start split from api-reques
         },
         {
           "name": "Thinking",
-          "value": 100
+          "value": 100,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Tool calls › skills",
@@ -2458,7 +2508,8 @@ exports[`live session with a recorded first request (start split from api-reques
         },
         {
           "name": "System reminders & attachments",
-          "value": 49
+          "value": 49,
+          "content": "bucket:System reminders & attachments"
         }
       ]
     },
@@ -2917,23 +2968,28 @@ exports[`live session without usage (estimated split) 1`] = `
       "children": [
         {
           "name": "Your messages & commands",
-          "value": 409
+          "value": 409,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "Claude's replies",
-          "value": 35
+          "value": 35,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Thinking",
-          "value": 18
+          "value": 18,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Images",
-          "value": 1500
+          "value": 1500,
+          "content": "bucket:Images"
         },
         {
           "name": "System reminders & attachments",
-          "value": 41
+          "value": 41,
+          "content": "bucket:System reminders & attachments"
         },
         {
           "name": "Tool calls",
@@ -2949,7 +3005,8 @@ exports[`live session without usage (estimated split) 1`] = `
                   "input": 9,
                   "result": 0,
                   "max": 9,
-                  "value": 9
+                  "value": 9,
+                  "content": "calls:ToolSearch"
                 }
               ]
             },
@@ -2965,7 +3022,8 @@ exports[`live session without usage (estimated split) 1`] = `
                   "input": 3,
                   "result": 495,
                   "max": 498,
-                  "value": 498
+                  "value": 498,
+                  "content": "calls:mcp__acme__search"
                 }
               ]
             },
@@ -2980,7 +3038,8 @@ exports[`live session without usage (estimated split) 1`] = `
                   "input": 6,
                   "result": 7,
                   "max": 13,
-                  "value": 13
+                  "value": 13,
+                  "content": "calls:Skill › demo-skill"
                 }
               ]
             },
@@ -2996,7 +3055,8 @@ exports[`live session without usage (estimated split) 1`] = `
                   "input": 1,
                   "result": 6,
                   "max": 7,
-                  "value": 7
+                  "value": 7,
+                  "content": "calls:mcp__claude_ai_Notes__list_notes"
                 }
               ]
             }
@@ -3095,7 +3155,8 @@ exports[`live session without usage (estimated split) 1`] = `
       "rows": [
         {
           "name": "Images",
-          "value": 1500
+          "value": 1500,
+          "content": "bucket:Images"
         },
         {
           "name": "Tool calls › acme",
@@ -3105,19 +3166,23 @@ exports[`live session without usage (estimated split) 1`] = `
         },
         {
           "name": "Your messages & commands",
-          "value": 409
+          "value": 409,
+          "content": "bucket:Your messages & commands"
         },
         {
           "name": "System reminders & attachments",
-          "value": 41
+          "value": 41,
+          "content": "bucket:System reminders & attachments"
         },
         {
           "name": "Claude's replies",
-          "value": 35
+          "value": 35,
+          "content": "bucket:Claude's replies"
         },
         {
           "name": "Thinking",
-          "value": 18
+          "value": 18,
+          "content": "bucket:Thinking"
         },
         {
           "name": "Tool calls › skills",
