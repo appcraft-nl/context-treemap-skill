@@ -138,6 +138,10 @@ const loadedBy = (b) => (b.type === 'tool_result' && Array.isArray(b.content)
 const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
 // Index just after the last compaction: everything earlier is no longer in context.
 const contextStart = (entries) => entries.findLastIndex((o) => o.type === 'system' && o.subtype === 'compact_boundary') + 1;
+// Index of the first main-thread reply with usage figures at or after `start`, or -1.
+const firstReplyAt = (entries, start) => entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
+// The key a tool call is grouped and looked up by: a Skill call by the skill it names, else the tool's name.
+const callKey = (name, skill) => (skill ? 'Skill › ' + skill : name);
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { name, skill, input, result }.
@@ -267,7 +271,7 @@ function groupCalls(calls) {
   const tools = new Map();
   for (const c of calls.values()) {
     if (!c.name) continue;
-    const full = c.skill ? 'Skill › ' + c.skill : c.name;
+    const full = callKey(c.name, c.skill);
     if (!tools.has(full)) {
       const [group, name] = toolGroup(c.name, c.skill);
       tools.set(full, { group, name, full, ref: c.skill ? 'skill:' + c.skill : 'tool:' + c.name, calls: 0, input: 0, result: 0, max: 0 });
@@ -284,7 +288,7 @@ function groupCalls(calls) {
 // its shape and the hashes of its new messages (`tail`). The first main-thread request after the last compaction thus
 // says exactly what made up the baseline, which /context (a separate snapshot, often from `claude -p`) only approximates.
 function firstRequest(entries, start) {
-  const firstReply = entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
+  const firstReply = firstReplyAt(entries, start);
   const req = entries.slice(start, firstReply < 0 ? undefined : firstReply)
     .find((o) => o.type === 'api-request' && (o.querySource ?? 'repl_main_thread') === 'repl_main_thread');
   if (!req || req.keep) return null; // `keep` > 0: earlier messages carried over, not in `tail`
@@ -330,23 +334,23 @@ const START_NOTES = {
 };
 const LATE_NOTE = 'Part of it was sent after the first reply, and is sized like Messages: an exact share of its step.';
 
-// The first request as start categories ({ name, est, leaves, texts }), what belongs to Messages (the first prompt),
-// and the details of its tools and MCP servers (id -> detail, see startDetails). `texts` is what the category sent, for
-// the live page's content view.
+// The first request as start categories ({ name, est, leaves, pieces }), what belongs to Messages (the first prompt),
+// and the details of its tools and MCP servers (id -> detail, see startDetails). `pieces` is what the category sent, for
+// the live page's content view: each a string, or a function that formats a raw piece only when it is asked for.
 function startParts(req) {
   const parts = new Map(), first = [], details = new Map();
   const add = (name, est, child, text) => {
-    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [], texts: [] }).get(name);
+    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [], pieces: [] }).get(name);
     p.est += est;
     if (child) p.leaves.push(child);
-    if (text) p.texts.push(text);
+    if (text) p.pieces.push(text);
   };
   const system = req.shape.system;
-  add('System prompt', estTok(system), undefined, Array.isArray(system) ? system.map((b) => b.text ?? JSON.stringify(b)).join('\n\n') : system);
+  add('System prompt', estTok(system), undefined, Array.isArray(system) ? () => system.map((b) => b.text ?? JSON.stringify(b)).join('\n\n') : system);
   for (const t of req.shape.tools ?? []) {
     if (t.defer_loading) continue; // a stub; its name is counted with the deferred tool names
     const [group, name] = toolGroup(t.name), tokens = estTok(JSON.stringify(t));
-    add('Tool schemas at start', tokens, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens }, JSON.stringify(t, null, 2));
+    add('Tool schemas at start', tokens, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens }, () => JSON.stringify(t, null, 2));
     details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: group, description: t.description, schema: t.input_schema, tokens });
   }
   for (const m of req.messages) {
@@ -510,10 +514,10 @@ function fitStart(live, req, late) {
   live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
-  live.texts = new Map(parts.map((p) => [p.name, p.texts]));
+  live.pieces = new Map(parts.map((p) => [p.name, p.pieces]));
   for (const a of late.attachments) {
     const { name, text } = LATE_ATTACHMENTS[a.type];
-    (live.texts.get(name) ?? live.texts.set(name, []).get(name)).push(text(a));
+    (live.pieces.get(name) ?? live.pieces.set(name, []).get(name)).push(() => text(a));
   }
   const rest = Math.round(live.baseline - est * k);
   const leavesOf = lateLeaves(late.attachments, details);
@@ -530,7 +534,7 @@ function fitStart(live, req, late) {
     c.late = true;
   }
   live.start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }),
-    ...(isServer && live.texts.get(name)?.length && { content: 'start:' + name }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
+    ...(isServer && live.pieces.get(name)?.length && { content: 'start:' + name }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
   if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
 }
 
@@ -554,12 +558,12 @@ function tileItems(session, entries, key) {
   const items = [];
   const add = (o, sections, summary) => items.push({ time: o?.timestamp, summary: summary ?? firstLine(sections[0].text), sections });
   if (kind === 'start') {
-    for (const text of session.texts?.get(name) ?? []) add(null, [{ label: 'Text', text }]);
+    for (const piece of session.pieces?.get(name) ?? []) add(null, [{ label: 'Text', text: typeof piece === 'function' ? piece() : piece }]);
     return items;
   }
   const start = contextStart(entries);
   // Attachments before the first reply belong to the start categories when the first request was split.
-  const firstReply = entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
+  const firstReply = firstReplyAt(entries, start);
   const calls = new Map(); // tool_use id -> item
   for (let i = start; i < entries.length; i++) {
     const o = entries[i];
@@ -576,7 +580,7 @@ function tileItems(session, entries, key) {
     if (typeof c === 'string') { if (kind === 'bucket' && name === who) add(o, [{ label: 'Text', text: c }]); continue; }
     for (const b of contentOf(o)) {
       if (kind === 'calls') {
-        if (b.type === 'tool_use' && (skillOf(b) ? 'Skill › ' + skillOf(b) : b.name) === name) {
+        if (b.type === 'tool_use' && callKey(b.name, skillOf(b)) === name) {
           add(o, [{ label: 'Input', input: b.input ?? {} }], callSummary(b.input ?? {}));
           calls.set(b.id, items.at(-1));
         } else if (b.type === 'tool_result' && calls.has(b.tool_use_id)) {
@@ -714,7 +718,7 @@ else {
     fresh = true;
   }
 }
-const live = entries ? liveSession(entries) : null;
+let live = entries ? liveSession(entries) : null; // --serve replaces it on every transcript change
 if (!isServer) entries = null; // the transcript can be large; only the server needs it again
 const history = scanHistory(historyScope);
 md = await md;
@@ -1185,7 +1189,10 @@ async function serve() {
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
   const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
-  let session = live, { data, warnings } = buildData(session), [json, detailsJson] = encode(data), port = 0, idle;
+  let { data, warnings } = buildData(live), [json, detailsJson] = encode(data), port = 0, idle;
+  // The items of the last tile asked for, until the session changes: one walk serves its list and each item fetch.
+  let lastItems = null;
+  const cachedItems = (key) => (lastItems?.live === live && lastItems.key === key ? lastItems : (lastItems = { live, key, items: tileItems(live, entries, key) })).items;
   // A /context run after the server started isn't used: its categories were read at startup. Say so on the page, and
   // make /summary answer 409 so the next --serve starts a server that reads it.
   let stale = false;
@@ -1194,11 +1201,11 @@ async function serve() {
   const server = createServer((req, res) => {
     // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
-    const path = new URL(req.url, 'http://localhost').pathname;
+    const url = new URL(req.url, 'http://localhost'), path = url.pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, true));
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full
-      const q = new URL(req.url, 'http://localhost').searchParams, items = tileItems(session, entries, q.get('key') ?? '');
+      const q = url.searchParams, items = cachedItems(q.get('key') ?? '');
       const item = q.has('item') ? items[Number(q.get('item'))] : null;
       const body = q.has('item') ? item && contentItem(item) : items.length && contentList(items);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
@@ -1219,8 +1226,8 @@ async function serve() {
     if (r.reset) entries = r.entries; else entries.push(...r.entries);
     offset = r.next;
     if (!flag('--fresh') && entries.findLastIndex(isContextOutput) > snapshotAt) stale = true;
-    session = liveSession(entries);
-    data = buildData(session).data;
+    live = liveSession(entries);
+    data = buildData(live).data;
     if (stale) data.header.push('newer /context output: run with --serve again to use it');
     const [next, nextDetails] = encode(data);
     if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
@@ -1283,11 +1290,11 @@ function page(data, live) {
   #detail:empty { display:none; }
   #detail { border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:14px; background:#1d212a; }
   #detail h3 { font-size:13px; margin:0 26px 4px 0; word-break:break-all; }
-  #detail .close { float:right; background:none; border:0; color:var(--dim); font-size:18px; line-height:1; cursor:pointer; padding:0; }
-  #detail .close:hover { color:var(--fg); }
+  .close { background:none; border:0; color:var(--dim); line-height:1; cursor:pointer; padding:0; }
+  .close:hover { color:var(--fg); }
+  #detail .close { float:right; font-size:18px; }
   #detail h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:12px 0 5px; }
   #detail .text { white-space:pre-wrap; word-break:break-word; max-height:320px; overflow:auto; font-size:12px; margin:0; }
-  #detail .actions .btn { margin-bottom:6px; }
   #dlg { position:fixed; inset:0; background:#000b; display:flex; align-items:center; justify-content:center; z-index:5; }
   #dlg[hidden] { display:none; }
   #dlg .box { width:min(1600px, 95vw); height:90vh; background:var(--panel); border:1px solid var(--line); border-radius:8px;
@@ -1296,8 +1303,7 @@ function page(data, live) {
   #dlg .dhead h3 { margin:0; font-size:14px; word-break:break-all; }
   #dlg .dhead label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
   #dlg .dhead select { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
-  #dlg .close { background:none; border:0; color:var(--dim); font-size:20px; line-height:1; cursor:pointer; padding:0 2px; margin-left:auto; }
-  #dlg .close:hover { color:var(--fg); }
+  #dlg .close { font-size:20px; padding:0 2px; margin-left:auto; }
   #dlg .cols { display:grid; grid-template-columns:minmax(280px, 30%) 1fr; min-height:0; }
   #dlist { overflow:auto; border-right:1px solid var(--line); }
   #dlist .item { display:grid; grid-template-columns:1fr auto; gap:1px 10px; padding:6px 12px 7px; border-bottom:1px solid #20242d; cursor:pointer; }
@@ -1545,10 +1551,10 @@ canvas.addEventListener('click', (e) => {
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
-  if (dlg.open) return dialogKey(e);
+  if (!dlgEl.hidden) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
-  if (openContentKey || DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
+  if (view || DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
 function crumbs() {
   const el = document.getElementById('crumbs'); el.innerHTML = '';
@@ -1565,13 +1571,16 @@ function panels() {
   const side = document.getElementById('side'), scroll = side.scrollTop;
   document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
-    return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '') + s.rows.map((r) =>
-      '<div class="row"' + refAttr(r.ref) + '><span class="n" title="' + esc(r.title || r.name) + '">' + esc(r.name) + '</span><span class="v">' + fmt(r.value) + '</span>'
-      + '<div class="bar"><i style="width:' + (100 * r.value / mx) + '%;background:hsl(' + s.hue + ' 60% 55%)"></i></div></div>').join('');
+    return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '')
+      + s.rows.map((r) => row(r.name, r.title || r.name, r.value, mx, s.hue, refAttr(r.ref))).join('');
   }).join('');
   side.scrollTop = scroll;
 }
 const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
+// A sidebar row: name, size and a bar scaled to the section's largest value \`mx\`.
+const bar = (value, mx, hue) => '<div class="bar"><i style="width:' + (100 * value / mx) + '%;background:hsl(' + hue + ' 60% 55%)"></i></div>';
+const row = (name, title, value, mx, hue, attrs = '') => '<div class="row"' + attrs + '><span class="n" title="' + esc(title) + '">' + esc(name)
+  + '</span><span class="v">' + fmt(value) + '</span>' + bar(value, mx, hue) + '</div>';
 
 // ---------- details: what a tool, MCP server or skill is made of ----------
 let openRef = null;
@@ -1579,11 +1588,11 @@ const estTok = ${estTok}; // the script's own ≈ chars/4 estimate
 const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
 const serverLabel = ${serverLabel};
 function openDetail(ref) {
-  openRef = ref; openContentKey = null; renderDetail();
+  openRef = ref; view = null; renderDetail();
   if (ref) document.getElementById('side').scrollTop = 0;
 }
 function renderDetail() {
-  if (openContentKey) return renderContent();
+  if (view) return renderContent();
   const el = document.getElementById('detail'), d = DATA.details[openRef];
   if (!d) { el.innerHTML = ''; return; }
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
@@ -1614,46 +1623,48 @@ function toolDetail(d) {
 // ---------- content: what a tile actually holds (live page only; the server reads it from the transcript) ----------
 // The sidebar shows a short summary (count, total, heaviest items); the dialog lists every item on the left and shows
 // the selected one in full on the right. The list comes from /content?key=…, each item's text from &item=N.
-let openContentKey = null, contentTitle = '', contentRef = null, content = null, contentSeq = 0;
-const dlg = { open: false, sel: null, cache: new Map(), loading: null };
-const store = (k, v) => { try { if (v === undefined) return localStorage.getItem('context-treemap:' + k); localStorage.setItem('context-treemap:' + k, v); } catch {} };
+// The open tile, replaced whole when another one opens: { key, title, ref, list (rows, or null), status (a STATUS key
+// or null), raw (the list as last received), sel (index of the selected item), cache (item fetches by index:size),
+// shown (the index:size on screen, also what a pending fetch checks it is still wanted), seq (list fetches) }.
+let view = null;
+const STATUS = { loading: 'Loading…', error: 'Could not reach the live server.', empty: 'Nothing in the transcript for this tile.' };
+const ITEM_HUE = 330;
+const store = (k, v) => { // the page's settings in localStorage: read with one argument, remove with null
+  try { k = 'context-treemap:' + k; if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {}
+};
 const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '');
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
-const total = (list) => list.reduce((s, x) => s + x.tokens, 0);
+const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's') + ' · ≈' + fmt(list.reduce((s, x) => s + x.tokens, 0)) + ' tokens';
 function openContent(key, title, ref) {
-  if (key !== openContentKey) { content = 'loading'; dlg.cache.clear(); dlg.sel = null; }
-  openRef = null; openContentKey = key; contentTitle = title; contentRef = ref;
+  if (view?.key !== key) view = { key, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), shown: null, seq: 0 };
+  Object.assign(view, { title, ref }); openRef = null;
   renderContent(); document.getElementById('side').scrollTop = 0;
   openDialog();
   refreshContent();
 }
 // Fetch the list again; re-render only when it changed, so reading isn't disturbed by live updates.
 async function refreshContent() {
-  if (!openContentKey) return;
-  const key = openContentKey, seq = ++contentSeq;
-  let next;
-  try { const r = await fetch(contentUrl(key)); next = r.ok ? await r.json() : r.status === 404 ? null : 'error'; }
-  catch { next = 'error'; }
-  if (seq !== contentSeq || key !== openContentKey || JSON.stringify(next) === JSON.stringify(content)) return;
-  content = next;
+  const v = view;
+  if (!v) return;
+  const seq = ++v.seq;
+  let raw = null;
+  try { const r = await fetch(contentUrl(v.key)); if (r.ok || r.status === 404) raw = await r.text(); } catch {}
+  if (v !== view || seq !== v.seq || (raw === v.raw && raw != null)) return;
+  v.raw = raw; v.list = raw != null ? JSON.parse(raw) : null;
+  v.status = raw == null ? 'error' : v.list ? null : 'empty';
   const side = document.getElementById('side'), scroll = side.scrollTop;
   renderContent(); side.scrollTop = scroll;
-  if (dlg.open) renderDialog();
+  if (!dlgEl.hidden) renderDialog();
 }
-function contentStatus(c) {
-  return c === 'loading' ? 'Loading…' : c === 'error' ? 'Could not reach the live server.' : !c ? 'Nothing in the transcript for this tile.' : null;
-}
-const itemRow = (x, mx) => '<div class="row" data-item="' + x.i + '"><span class="n" title="' + esc(x.summary) + '">' + esc(x.summary || '#' + (x.i + 1)) + '</span>'
-  + '<span class="v">' + fmt(x.tokens) + '</span><div class="bar"><i style="width:' + (100 * x.tokens / mx) + '%;background:hsl(330 60% 55%)"></i></div></div>';
 function renderContent() { // the sidebar summary
-  const el = document.getElementById('detail'), c = content, status = contentStatus(c);
-  const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(contentTitle) + '</h3>'
-    + (DATA.details[contentRef] ? '<p class="note"><span class="link" data-ref="' + esc(contentRef) + '">What it is (description, schema)</span></p>' : '');
-  if (status) { el.innerHTML = head + '<p class="note">' + status + '</p>'; return; }
-  const top = c.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
-  el.innerHTML = head + '<p class="note">' + c.length + ' item' + (c.length === 1 ? '' : 's') + ' · ≈' + fmt(total(c)) + ' tokens by ≈ chars/4</p>'
-    + '<p class="actions"><button class="btn" data-dialog>Show ' + (c.length === 1 ? 'it' : 'all ' + c.length) + '</button></p>'
-    + (c.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => itemRow(x, mx)).join('') : '');
+  const v = view, el = document.getElementById('detail');
+  const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(v.title) + '</h3>'
+    + (DATA.details[v.ref] ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
+  if (v.status) { el.innerHTML = head + '<p class="note">' + STATUS[v.status] + '</p>'; return; }
+  const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
+  el.innerHTML = head + '<p class="note">' + countLine(list) + ' by ≈ chars/4</p>'
+    + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
+    + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row(x.summary || '#' + (x.i + 1), x.summary, x.tokens, mx, ITEM_HUE, ' data-item="' + x.i + '"')).join('') : '');
 }
 
 // ---------- the dialog ----------
@@ -1664,65 +1675,64 @@ dsort.onchange = () => { store('sort', dsort.value); renderDialog(true); };
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
 document.getElementById('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
-document.getElementById('dlist').addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (r) select(Number(r.dataset.i)); });
-const ordered = () => (Array.isArray(content) ? (dsort.value === 'size' ? content.slice().sort((a, b) => b.tokens - a.tokens) : content) : []);
+document.getElementById('dlist').addEventListener('click', (e) => { const r = e.target.closest('[data-item]'); if (r) select(Number(r.dataset.item)); });
+const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : view.list) : []);
 function openDialog(item) {
-  if (item != null) dlg.sel = item;
-  dlg.open = true; dlgEl.hidden = false; tip.style.display = 'none';
+  if (item != null) view.sel = item;
+  dlgEl.hidden = false; tip.style.display = 'none';
   renderDialog(true);
 }
-function closeDialog() { dlg.open = false; dlgEl.hidden = true; }
+function closeDialog() { dlgEl.hidden = true; }
 // Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
 function renderDialog(reveal) {
-  const list = document.getElementById('dlist'), c = content, status = contentStatus(c);
-  document.getElementById('dtitle').textContent = contentTitle;
-  document.getElementById('dnote').textContent = status ?? c.length + ' item' + (c.length === 1 ? '' : 's') + ' · ≈' + fmt(total(c)) + ' tokens';
-  if (status) { list.innerHTML = ''; document.getElementById('dview').innerHTML = '<p class="note">' + status + '</p>'; return; }
+  const v = view, list = document.getElementById('dlist');
+  document.getElementById('dtitle').textContent = v.title;
+  document.getElementById('dnote').textContent = v.status ? STATUS[v.status] : countLine(v.list);
+  if (v.status) { list.innerHTML = ''; document.getElementById('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
   const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
-  if (dlg.sel == null || !c[dlg.sel]) dlg.sel = items[0].i;
+  if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
   const scroll = list.scrollTop;
-  list.innerHTML = items.map((x) => '<div class="item' + (x.i === dlg.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-i="' + x.i + '">'
+  list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
     + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
     + '<span class="m">#' + (x.i + 1) + (x.time ? ' · ' + clock(x.time) : '') + (x.error ? ' · error' : '') + '</span>'
-    + '<div class="bar"><i style="width:' + (100 * x.tokens / mx) + '%;background:hsl(330 60% 55%)"></i></div></div>').join('');
+    + bar(x.tokens, mx, ITEM_HUE) + '</div>').join('');
   list.scrollTop = scroll;
   if (reveal) list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   loadItem();
 }
 function select(i) {
-  dlg.sel = i;
-  for (const r of document.querySelectorAll('#dlist .item')) r.classList.toggle('sel', Number(r.dataset.i) === i);
+  view.sel = i;
+  for (const r of document.querySelectorAll('#dlist .item')) r.classList.toggle('sel', Number(r.dataset.item) === i);
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
   loadItem();
 }
 // Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched again.
 async function loadItem() {
-  const row = content[dlg.sel], key = openContentKey, id = dlg.sel + ':' + row.tokens, view = document.getElementById('dview');
-  if (dlg.shown === key + id && dlg.cache.has(id)) return;
-  if (!dlg.cache.has(id)) {
-    view.innerHTML = '<p class="note">Loading…</p>';
-    dlg.loading = id;
-    let item;
-    try { const r = await fetch(contentUrl(key, dlg.sel)); item = r.ok ? await r.json() : null; } catch { item = null; }
-    if (key !== openContentKey || dlg.loading !== id) return;
-    if (!item) { view.innerHTML = '<p class="note">Could not load this item.</p>'; return; }
-    dlg.cache.set(id, item);
+  const v = view, size = v.list[v.sel].tokens, id = v.sel + ':' + size, el = document.getElementById('dview');
+  if (v.shown === id) return;
+  v.shown = id;
+  if (!v.cache.has(id)) {
+    el.innerHTML = '<p class="note">Loading…</p>';
+    let item = null;
+    try { const r = await fetch(contentUrl(v.key, v.sel)); if (r.ok) item = await r.json(); } catch {}
+    if (v !== view || v.shown !== id) return; // another tile or item was opened meanwhile
+    if (!item) { el.innerHTML = '<p class="note">Could not load this item.</p>'; v.shown = null; return; }
+    v.cache.set(id, item);
   }
-  const item = dlg.cache.get(id);
-  dlg.shown = key + id;
-  view.innerHTML = '<p class="sum">#' + (dlg.sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(row.tokens) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+  const item = v.cache.get(id);
+  el.innerHTML = '<p class="sum">#' + (v.sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
-      ? '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
+      ? '<div class="kv">' + (Object.entries(x.input).map(([k, val]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof val === 'string' ? val : JSON.stringify(val, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
       : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
-  view.scrollTop = 0;
+  el.scrollTop = 0;
 }
 function dialogKey(e) {
   if (e.key === 'Escape') { e.preventDefault(); return closeDialog(); }
   if (e.target.closest?.('select, input')) return;
   const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
-  if (!step || !Array.isArray(content)) return;
+  if (!step || !view?.list) return;
   e.preventDefault();
-  const items = ordered(), at = items.findIndex((x) => x.i === dlg.sel);
+  const items = ordered(), at = items.findIndex((x) => x.i === view.sel);
   const next = items[Math.max(0, Math.min(items.length - 1, at + step))];
   if (next) select(next.i);
 }
@@ -1765,13 +1775,13 @@ document.getElementById('side').addEventListener('click', (e) => {
   if (r) openDetail(r.dataset.ref);
 });
 // ---------- the sidebar's width: drag the grip, double-click it to reset; kept across reloads ----------
-const grip = document.getElementById('grip'), SIDE_KEY = 'context-treemap:side';
+const grip = document.getElementById('grip');
+let rt; const scheduleRender = (ms) => { clearTimeout(rt); rt = setTimeout(render, ms); };
 const setSide = (w) => {
   if (w == null) { document.body.style.removeProperty('--side'); return; }
   document.body.style.setProperty('--side', Math.round(Math.max(200, Math.min(w, innerWidth - 240))) + 'px');
 };
-try { const w = parseFloat(localStorage.getItem(SIDE_KEY)); if (w) setSide(w); } catch {}
-const saveSide = () => { try { localStorage.setItem(SIDE_KEY, document.getElementById('side').offsetWidth); } catch {} };
+{ const w = parseFloat(store('side')); if (w) setSide(w); }
 grip.addEventListener('pointerdown', (e) => {
   e.preventDefault(); grip.setPointerCapture(e.pointerId);
   grip.classList.add('drag'); document.body.classList.add('resizing');
@@ -1779,13 +1789,12 @@ grip.addEventListener('pointerdown', (e) => {
 grip.addEventListener('pointermove', (e) => {
   if (!grip.hasPointerCapture(e.pointerId)) return;
   setSide(e.clientX - document.getElementById('side').getBoundingClientRect().left);
-  clearTimeout(rt); rt = setTimeout(render, 30);
+  scheduleRender(30);
 });
-const endDrag = () => { grip.classList.remove('drag'); document.body.classList.remove('resizing'); saveSide(); };
+const endDrag = () => { grip.classList.remove('drag'); document.body.classList.remove('resizing'); store('side', document.getElementById('side').offsetWidth); };
 grip.addEventListener('lostpointercapture', endDrag);
 grip.addEventListener('dblclick', () => {
-  setSide(null); try { localStorage.removeItem(SIDE_KEY); } catch {}
-  clearTimeout(rt); rt = setTimeout(render, 30);
+  setSide(null); store('side', null); scheduleRender(30);
 });
 
 panels();
@@ -1816,7 +1825,7 @@ const retoggle = () => {
   if ((location.hash || '#') !== h) location.replace(h);
 };
 for (const id of ['deferred', 'free']) document.getElementById(id).onchange = retoggle;
-let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 80); });
+addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
 // ---------- live updates: the server pushes the whole model on every change; the zoom path stays ----------
