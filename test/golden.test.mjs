@@ -245,6 +245,32 @@ test('details carry the first request\'s tool schemas, deferred tool lines and s
   assert.deepEqual(acme.tools, ['mcp__acme__fetch', 'mcp__acme__export']);
 });
 
+// A tool ToolSearch loaded is in context: Claude Code records its definition in a deferred_tools_record attachment.
+test('a loaded tool shows the definition Claude Code recorded, or says it was loaded', () => {
+  const key = 'tool:mcp__acme__search';
+  const def = { name: 'mcp__acme__search', description: 'Searches the acme docs.', input_schema: { type: 'object', properties: { q: { type: 'string' } } } };
+  const record = JSON.stringify({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:01:04.000Z', attachment: { type: 'deferred_tools_record', entries: [def] } });
+  const withDeferredLine = (src) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__acme__search\\nmcp__widgets__render');
+  const recorded = runEdited('fixture-request', (src) => withDeferredLine(src) + record + '\n').details[key];
+  assert.equal(recorded.description, def.description);
+  assert.deepEqual(recorded.schema, def.input_schema);
+  assert.ok(recorded.loaded && !recorded.deferred && recorded.tokens > 0, JSON.stringify(recorded));
+  const unrecorded = runEdited('fixture-request', withDeferredLine).details[key];
+  assert.ok(unrecorded.loaded && unrecorded.deferred, JSON.stringify(unrecorded));
+});
+
+test('loaded tools leave the deferred schema tiles', () => {
+  const data = run(['--history', 'none', '--fresh'], { sessionId: 'fixture-request', claudeOutput: join(fixtures, 'context-print.md') });
+  const refs = (n) => (n.children ? n.children.flatMap(refs) : [n.full ?? n.name]);
+  const loaded = data.nodes.find((n) => n.name === 'Tools loaded this session');
+  const deferred = data.nodes.find((n) => n.name === 'MCP tools (deferred)');
+  assert.ok(refs(loaded).includes('mcp__acme__search'), refs(loaded).join(', '));
+  assert.ok(!refs(deferred).includes('mcp__acme__search'), refs(deferred).join(', '));
+  // The other tiles keep their size: the loaded tool takes only its own share of the category with it.
+  const fetch = deferred.children.find((g) => g.name === 'acme').children.find((c) => c.name === 'fetch');
+  assert.equal(fetch.value, 1648);
+});
+
 test('MCP server instructions get one tile per server, and server groups point at their details', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const instr = data.nodes.find((n) => n.name === 'MCP server instructions');

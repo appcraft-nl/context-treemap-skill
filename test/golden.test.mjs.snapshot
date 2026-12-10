@@ -902,7 +902,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
     },
     {
       "name": "MCP tools (deferred)",
-      "value": 20600,
+      "value": 17579,
       "deferred": true,
       "note": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
       "children": [
@@ -910,12 +910,6 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
           "name": "acme",
           "ref": "server:acme",
           "children": [
-            {
-              "name": "search",
-              "full": "mcp__acme__search",
-              "ref": "tool:mcp__acme__search",
-              "value": 3021
-            },
             {
               "name": "fetch",
               "full": "mcp__acme__fetch",
@@ -1227,7 +1221,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "MCP tools (deferred)",
-          "value": 20600
+          "value": 17579
         },
         {
           "name": "System tools",

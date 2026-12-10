@@ -372,17 +372,28 @@ function startParts(req) {
   }
   return { parts: [...parts.values()], first, details };
 }
-// Tools surfaced to the model after the first request ("just became available"): Claude Code records their full
-// definitions in a deferred_tools_delta attachment. A definition the first request already sent is kept.
+// Full tool definitions that joined the context after the first request. Claude Code records those of tools that
+// "just became available" in a deferred_tools_delta attachment, and those of tools ToolSearch loaded in a
+// deferred_tools_record. A definition the first request already sent is kept.
 const surfacedDefinitions = (a) => (a?.type === 'deferred_tools_delta' ? a.surfacedDefinitions ?? [] : []).map((s) => s.definition).filter((t) => t?.name);
-function addSurfaced(entries, start, details) {
+const loadedDefinitions = (a) => (a?.type === 'deferred_tools_record' ? a.entries ?? [] : []).filter((t) => t?.name);
+function addDefinitions(entries, start, details) {
   for (let i = start; i < entries.length; i++) {
     if (entries[i].isSidechain) continue;
-    for (const t of surfacedDefinitions(entries[i].attachment)) {
+    const a = entries[i].attachment;
+    for (const [how, t] of [...surfacedDefinitions(a).map((t) => ['surfaced', t]), ...loadedDefinitions(a).map((t) => ['loaded', t])]) {
       if (details.has('tool:' + t.name) && !details.get('tool:' + t.name).deferred) continue;
-      details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: toolGroup(t.name)[0], surfaced: true,
+      details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: toolGroup(t.name)[0], [how]: true,
         description: t.description, schema: t.input_schema, tokens: estTok(JSON.stringify(t)) });
     }
+  }
+  return details;
+}
+// A loaded tool without a recorded definition keeps its deferred line, but is no longer only a name in context.
+function markLoaded(loaded, details) {
+  for (const name of loaded.keys()) {
+    const d = details.get('tool:' + name);
+    if (d?.deferred) details.set('tool:' + name, { ...d, loaded: true });
   }
   return details;
 }
@@ -552,7 +563,7 @@ function liveSession(entries) {
   const split = exactSplit(entries, start) ?? estimateSplit(entries, start);
   const req = split.exact ? firstRequest(entries, start) : null;
   if (req) fitStart(split, req);
-  split.details = serverDetails(addSurfaced(entries, start, split.details ?? new Map()));
+  split.details = serverDetails(markLoaded(split.loaded, addDefinitions(entries, start, split.details ?? new Map())));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   return split;
 }
@@ -992,7 +1003,18 @@ function liveCategories(live) {
   // there: they were not in context at the first reply, so leaving them in would inflate the fixed categories past the
   // baseline (shrinking "Other at start") and count them twice.
   const counted = new Set(loaded.filter((t) => t.at < snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
-  const cats = categories.map((c) => (c.name === 'MCP tools' ? { ...c, value: Math.max(0, c.value - sum([...counted], (f) => toolSize.get(f))) } : c));
+  const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
+  const cats = categories.map((c) => {
+    if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => toolSize.get(f)));
+    // Loaded tools are in context now, so they leave the deferred ones, each with its share of the category (the tiles
+    // are scaled to the category's total, so the others keep their size).
+    if (c.name === 'MCP tools (deferred)') {
+      const listed = mcp.servers.flatMap((s) => s.deferred.tools), gone = sum(listed.filter((t) => live.loaded.has(t.full)));
+      const all = sum(mcp.servers, (s) => s.deferred.value);
+      return gone ? less(c, Math.round((c.value * gone) / all)) : c;
+    }
+    return c;
+  });
   const isFixed = (c) => !/\(deferred\)/i.test(c.name) && !['Messages', 'Free space', 'Autocompact buffer'].includes(c.name);
   const fixed = sum(cats.filter(isFixed)), loadedTotal = sum(loaded);
   const parts = messageParts(live), msgs = sumLeaves(parts);
@@ -1069,9 +1091,12 @@ function categoryNode(c, live, counted, skillRef) {
     }
     case 'MCP tools (deferred)': {
       // Per tool where /context lists the deferred tools, else one tile per server.
-      const servers = mcp.servers.filter((s) => s.deferred.count).map((s) => (s.deferred.tools.length
-        ? { name: s.name, ref: serverRef(s.name), children: s.deferred.tools }
-        : { name: s.name + ' · ' + s.deferred.count + ' tools', ref: serverRef(s.name), value: s.deferred.value }));
+      const servers = mcp.servers.filter((s) => s.deferred.count).flatMap((s) => {
+        const group = { name: s.name, ref: serverRef(s.name) };
+        if (!s.deferred.tools.length) return [{ ...group, name: s.name + ' · ' + s.deferred.count + ' tools', value: s.deferred.value }];
+        const children = s.deferred.tools.filter((t) => !live?.loaded.has(t.full));
+        return children.length ? [{ ...group, children }] : [];
+      });
       return withChildren(servers, { note: NOTES.deferred });
     }
     case 'Messages': { // a Skill call names the skill as the model wrote it: point it at the listed skill it means
@@ -1596,14 +1621,15 @@ function serverDetail(d) {
       : '<p class="note">No server instructions.</p>')
     + (tools.length ? '<h4>Tools · ' + tools.length + '</h4>' + tools.map((t) =>
       '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(t.name.slice(('mcp__' + d.id + '__').length)) + '</code><span>'
-      + (t.deferred ? 'deferred' : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
+      + (t.deferred ? (t.loaded ? 'loaded' : 'deferred') : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
 }
 function toolDetail(d) {
   const props = Object.entries(d.schema?.properties ?? {}), required = new Set(d.schema?.required ?? []);
   const server = d.server === 'built-in' ? 'Built-in tool' : 'Tool of <span class="link"' + refAttr('server:' + d.server) + '>' + esc(serverLabel(d.server)) + '</span>';
-  return '<p class="note">' + server + (d.surfaced ? ' · surfaced during the session' : '')
-    + (d.deferred ? ' · deferred: only its name' + (d.description ? ' and this line are' : ' is') + ' in context; the transcript does not record its schema'
-      : ' · ≈' + fmt(d.tokens) + ' tokens in all') + '</p>'
+  const state = !d.deferred ? ' · ≈' + fmt(d.tokens) + ' tokens in all'
+    : d.loaded ? '; the transcript does not record its schema'
+    : ' · deferred: only its name' + (d.description ? ' and this line are' : ' is') + ' in context; the transcript does not record its schema';
+  return '<p class="note">' + server + (d.surfaced ? ' · surfaced during the session' : '') + (d.loaded ? ' · loaded this session' : '') + state + '</p>'
     + (d.description ? '<h4>Description' + (d.deferred ? '' : ' · ≈' + fmt(est(d.description))) + '</h4><p class="text">' + esc(d.description) + '</p>' : '')
     + (d.schema ? '<h4>Input schema · ≈' + fmt(est(d.schema)) + '</h4>'
       + props.map(([k, v]) => '<div class="prop"><code>' + esc(k) + (required.has(k) ? '' : '?') + ': ' + esc(v.type ?? (v.anyOf ? 'anyOf' : v.enum ? 'enum' : '…'))
