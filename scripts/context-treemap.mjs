@@ -21,7 +21,7 @@ import { exec, execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -330,20 +330,23 @@ const START_NOTES = {
 };
 const LATE_NOTE = 'Part of it was sent after the first reply, and is sized like Messages: an exact share of its step.';
 
-// The first request as start categories ({ name, est, leaves }), what belongs to Messages (the first prompt), and
-// the details of its tools and MCP servers (id -> detail, see startDetails).
+// The first request as start categories ({ name, est, leaves, texts }), what belongs to Messages (the first prompt),
+// and the details of its tools and MCP servers (id -> detail, see startDetails). `texts` is what the category sent, for
+// the live page's content view.
 function startParts(req) {
   const parts = new Map(), first = [], details = new Map();
-  const add = (name, est, child) => {
-    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [] }).get(name);
+  const add = (name, est, child, text) => {
+    const p = parts.get(name) ?? parts.set(name, { name, est: 0, leaves: [], texts: [] }).get(name);
     p.est += est;
     if (child) p.leaves.push(child);
+    if (text) p.texts.push(text);
   };
-  add('System prompt', estTok(req.shape.system));
+  const system = req.shape.system;
+  add('System prompt', estTok(system), undefined, Array.isArray(system) ? system.map((b) => b.text ?? JSON.stringify(b)).join('\n\n') : system);
   for (const t of req.shape.tools ?? []) {
     if (t.defer_loading) continue; // a stub; its name is counted with the deferred tool names
     const [group, name] = toolGroup(t.name), tokens = estTok(JSON.stringify(t));
-    add('Tool schemas at start', tokens, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens });
+    add('Tool schemas at start', tokens, { group, name, full: t.name, ref: 'tool:' + t.name, value: tokens }, JSON.stringify(t, null, 2));
     details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: group, description: t.description, schema: t.input_schema, tokens });
   }
   for (const m of req.messages) {
@@ -351,9 +354,9 @@ function startParts(req) {
     for (const b of blocks) {
       const text = b.type === 'text' ? b.text : null;
       if (m.role === 'system' && text != null) splitSections(text, add, details, req.instructionServers);
-      else if (text != null && MEMORY_REMINDER.test(text)) add('Memory files', estTok(text));
-      else if (text != null && text.startsWith('<system-reminder>')) add('Environment & session', estTok(text));
-      else if (text != null && req.summaries.has(text.trim())) add('Compaction summary', estTok(text));
+      else if (text != null && MEMORY_REMINDER.test(text)) add('Memory files', estTok(text), undefined, text);
+      else if (text != null && text.startsWith('<system-reminder>')) add('Environment & session', estTok(text), undefined, text);
+      else if (text != null && req.summaries.has(text.trim())) add('Compaction summary', estTok(text), undefined, text);
       else first.push({ bucket: b.type === 'image' ? IMAGES : m.role === 'assistant' ? REPLIES : YOU, w: estTok(b) });
     }
   }
@@ -445,7 +448,7 @@ function splitSections(text, add, details, instructionServers) {
   const flush = () => {
     const chunk = buf.join('\n');
     if (!chunk.trim()) { buf = []; return; }
-    add(name, estTok(chunk), name === 'Tool schemas at start' ? { group: 'system message', name: 'tools it announces', value: estTok(chunk) } : undefined);
+    add(name, estTok(chunk), name === 'Tool schemas at start' ? { group: 'system message', name: 'tools it announces', value: estTok(chunk) } : undefined, chunk);
     if (name === 'Deferred tool names') deferredLines(buf.slice(1), add, details);
     if (name === 'MCP server instructions') instructions.push(chunk);
     if (name === 'Skills') skillListing(buf, add, details);
@@ -507,6 +510,11 @@ function fitStart(live, req, late) {
   live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
+  live.texts = new Map(parts.map((p) => [p.name, p.texts]));
+  for (const a of late.attachments) {
+    const { name, text } = LATE_ATTACHMENTS[a.type];
+    (live.texts.get(name) ?? live.texts.set(name, []).get(name)).push(text(a));
+  }
   const rest = Math.round(live.baseline - est * k);
   const leavesOf = lateLeaves(late.attachments, details);
   for (const [name, value] of late.values) {
@@ -521,7 +529,8 @@ function fitStart(live, req, late) {
     c.value += value;
     c.late = true;
   }
-  live.start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
+  live.start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }),
+    ...(isServer && live.texts.get(name)?.length && { content: 'start:' + name }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
   if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
 }
 
@@ -533,6 +542,91 @@ function liveSession(entries) {
   split.details = serverDetails(addSurfaced(entries, start, split.details ?? new Map()));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   return split;
+}
+
+// ---------- what a tile holds (--serve) ----------
+// The items behind a tile whose node has a `content` key: "start:<category>" (each text the first request and later
+// listings sent), "bucket:<Messages bucket>" (each message, thinking block or attachment) or "calls:<tool>" (each call,
+// with its input and result), from the transcript since the last compaction. An item is { time, summary, error?,
+// sections: [{ label, text } or { label, input }] }; [] for a key with nothing behind it.
+function tileItems(session, entries, key) {
+  const at = key.indexOf(':'), kind = key.slice(0, at), name = key.slice(at + 1);
+  const items = [];
+  const add = (o, sections, summary) => items.push({ time: o?.timestamp, summary: summary ?? firstLine(sections[0].text), sections });
+  if (kind === 'start') {
+    for (const text of session.texts?.get(name) ?? []) add(null, [{ label: 'Text', text }]);
+    return items;
+  }
+  const start = contextStart(entries);
+  // Attachments before the first reply belong to the start categories when the first request was split.
+  const firstReply = entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
+  const calls = new Map(); // tool_use id -> item
+  for (let i = start; i < entries.length; i++) {
+    const o = entries[i];
+    if (o.isSidechain || o.isCompactSummary) continue; // the summary is its own category, or part of the start
+    if (kind === 'bucket' && o.type === 'attachment' && name === REMINDERS) {
+      const a = o.attachment ?? {}, late = LATE_ATTACHMENTS[a.type];
+      if (INTERNAL_ATTACHMENTS.has(a.type) || (session.start && (late || i < firstReply))) continue;
+      const text = late ? late.text(a) : JSON.stringify(a, null, 2);
+      add(o, [{ label: a.type ?? 'attachment', text }], (a.type ?? 'attachment') + ' · ' + firstLine(a.content ?? a.text ?? ''));
+      continue;
+    }
+    if (o.type !== 'user' && o.type !== 'assistant') continue;
+    const who = o.type === 'user' ? YOU : REPLIES, c = o.message?.content;
+    if (typeof c === 'string') { if (kind === 'bucket' && name === who) add(o, [{ label: 'Text', text: c }]); continue; }
+    for (const b of contentOf(o)) {
+      if (kind === 'calls') {
+        if (b.type === 'tool_use' && (skillOf(b) ? 'Skill › ' + skillOf(b) : b.name) === name) {
+          add(o, [{ label: 'Input', input: b.input ?? {} }], callSummary(b.input ?? {}));
+          calls.set(b.id, items.at(-1));
+        } else if (b.type === 'tool_result' && calls.has(b.tool_use_id)) {
+          const item = calls.get(b.tool_use_id);
+          item.sections.push({ label: 'Result', text: resultText(b.content) });
+          if (b.is_error) item.error = true;
+        }
+        continue;
+      }
+      const [bucket, text] = {
+        text: [who, b.text],
+        image: [IMAGES, '[image' + (b.source?.media_type ? ', ' + b.source.media_type : '') + (b.source?.data ? ', ' + fmt(b.source.data.length * 3 / 4 / 1024) + ' KB' : '') + ']'],
+        thinking: [THINKING, b.thinking],
+        redacted_thinking: [THINKING, '[redacted thinking]'],
+      }[b.type] ?? [];
+      if (bucket === name) add(o, [{ label: b.type === 'text' ? 'Text' : b.type, text: text ?? '' }]);
+    }
+  }
+  return items;
+}
+const sectionTokens = (x) => estTok(x.text ?? JSON.stringify(x.input));
+const itemTokens = (item) => sum(item.sections, sectionTokens);
+// The list the content view shows: one light row per item, without its text.
+const contentList = (items) => items.map((it, i) => ({ i, time: it.time, summary: it.summary, tokens: itemTokens(it), ...(it.error && { error: true }) }));
+// One item in full; a text past MAX_CHARS is cut, as a page can't show megabytes in one block anyway.
+const MAX_CHARS = 400000;
+const contentItem = (item) => ({ ...item, sections: item.sections.map((x) => ({ ...x, tokens: sectionTokens(x),
+  ...(x.text?.length > MAX_CHARS && { text: x.text.slice(0, MAX_CHARS), cut: x.text.length - MAX_CHARS }) })) });
+// A tool result's content as text: its text blocks, with a placeholder for anything else.
+const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? b.text
+  : b.type === 'tool_reference' ? '[loaded tool ' + b.tool_name + ']' : '[' + b.type + ']')).join('\n') : JSON.stringify(c ?? ''));
+const clipLine = (t, n = 160) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+// The first line of a text worth showing; a JSON object (a tool schema) by its name.
+function firstLine(text) {
+  if (typeof text !== 'string') text = JSON.stringify(text ?? '');
+  if (/^\s*\{/.test(text)) try { const o = JSON.parse(text); if (typeof o.name === 'string') return o.name; } catch {}
+  return clipLine(text.split('\n').map((l) => l.trim()).find((l) => l && !/^[{[]$/.test(l)) ?? '');
+}
+// One line that tells a call from the others of its tool: its file (with the lines read), command, pattern or query,
+// else its first short string argument.
+function callSummary(input) {
+  const file = input.file_path ?? input.notebook_path;
+  if (typeof file === 'string') {
+    const from = input.offset ?? 1, lines = input.limit ? ' ' + from + '–' + (from + input.limit - 1) : input.offset ? ' from ' + from : '';
+    return clipLine(basename(file) + lines + ' · ' + dirname(file));
+  }
+  for (const k of ['command', 'pattern', 'query', 'url', 'skill', 'description', 'prompt', 'action'])
+    if (typeof input[k] === 'string') return clipLine(firstLine(input[k]) + (k === 'pattern' && input.path ? ' · ' + input.path : ''));
+  const str = Object.values(input).find((v) => typeof v === 'string');
+  return clipLine(str != null ? firstLine(str) : JSON.stringify(input));
 }
 
 // ---------- --serve and --stop: the launcher ----------
@@ -953,14 +1047,17 @@ function startWarnings(live) {
     + cc + ' may have changed a section heading the split looks for' + verified);
   return warnings;
 }
+// With --serve, a bucket or tool leaf names the content the server shows for it (see tileItems).
 function messageParts(live) {
-  return [...Object.entries(live.buckets).map(([name, value]) => ({ name, value })),
-    { name: 'Tool calls', children: live.tools, note: 'Inputs and results of tool calls in this conversation.' }];
+  const content = (key) => (isServer ? { content: key } : {});
+  const tools = live.tools.map((g) => (g.children ? { ...g, children: g.children.map((t) => ({ ...t, ...content('calls:' + t.full) })) } : { ...g, ...content('calls:' + g.full) }));
+  return [...Object.entries(live.buckets).map(([name, value]) => ({ name, value, ...content('bucket:' + name) })),
+    { name: 'Tool calls', children: tools, note: 'Inputs and results of tool calls in this conversation.' }];
 }
 
 // One treemap node per category; `deferred` and `empty` nodes are hidden until their toggle is on.
 function categoryNode(c, live, counted, skillRef) {
-  const n = c.name, node = { name: n, value: c.value };
+  const n = c.name, node = { name: n, value: c.value, ...(c.content && { content: c.content }) };
   const startNote = live?.start && [START_NOTES[n], c.late && LATE_NOTE].filter(Boolean).join(' ');
   if (startNote) node.note = startNote;
   const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
@@ -1088,7 +1185,7 @@ async function serve() {
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
   const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
-  let { data, warnings } = buildData(live), [json, detailsJson] = encode(data), port = 0, idle;
+  let session = live, { data, warnings } = buildData(session), [json, detailsJson] = encode(data), port = 0, idle;
   // A /context run after the server started isn't used: its categories were read at startup. Say so on the page, and
   // make /summary answer 409 so the next --serve starts a server that reads it.
   let stale = false;
@@ -1100,6 +1197,12 @@ async function serve() {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, true));
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
+    else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full
+      const q = new URL(req.url, 'http://localhost').searchParams, items = tileItems(session, entries, q.get('key') ?? '');
+      const item = q.has('item') ? items[Number(q.get('item'))] : null;
+      const body = q.has('item') ? item && contentItem(item) : items.length && contentList(items);
+      res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
+    }
     else if (path === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       sendDetails(res); send(res); // the page may be older than the model
@@ -1116,7 +1219,8 @@ async function serve() {
     if (r.reset) entries = r.entries; else entries.push(...r.entries);
     offset = r.next;
     if (!flag('--fresh') && entries.findLastIndex(isContextOutput) > snapshotAt) stale = true;
-    data = buildData(liveSession(entries)).data;
+    session = liveSession(entries);
+    data = buildData(session).data;
     if (stale) data.header.push('newer /context output: run with --serve again to use it');
     const [next, nextDetails] = encode(data);
     if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
@@ -1151,7 +1255,7 @@ function page(data, live) {
   :root { color-scheme: dark; --bg:#111318; --panel:#181b22; --line:#2a2f3a; --fg:#e6e8ee; --dim:#8b93a5; }
   * { box-sizing: border-box; }
   body { margin:0; font:13px/1.4 ui-sans-serif, system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--fg);
-         display:grid; grid-template-columns: 1fr 340px; grid-template-rows: auto 1fr; height:100vh; }
+         display:grid; grid-template-columns: var(--side, 340px) 6px 1fr; grid-template-rows: auto 1fr; height:100vh; }
   header { grid-column: 1 / -1; display:flex; gap:20px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
   header h1 { font-size:14px; margin:0; font-weight:600; }
   header .stat { color:var(--dim); }
@@ -1163,7 +1267,10 @@ function page(data, live) {
   #tip { position:fixed; pointer-events:none; background:#000d; border:1px solid var(--line); padding:6px 9px; border-radius:6px;
          font-size:12px; display:none; max-width:420px; z-index:2; }
   #tip b { display:block; } #tip span { color:var(--dim); }
-  aside { border-left:1px solid var(--line); background:var(--panel); overflow:auto; padding:12px 14px; }
+  aside { background:var(--panel); overflow:auto; padding:12px 14px; min-width:0; }
+  #grip { cursor:col-resize; background:var(--panel); border-left:1px solid var(--line); touch-action:none; }
+  #grip:hover, #grip.drag { background:#2f3542; }
+  body.resizing { cursor:col-resize; user-select:none; }
   aside h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 8px; }
   aside h2:first-child { margin-top:0; }
   .row { display:grid; grid-template-columns: 1fr auto; gap:2px 10px; margin-bottom:7px; }
@@ -1180,6 +1287,34 @@ function page(data, live) {
   #detail .close:hover { color:var(--fg); }
   #detail h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:12px 0 5px; }
   #detail .text { white-space:pre-wrap; word-break:break-word; max-height:320px; overflow:auto; font-size:12px; margin:0; }
+  #detail .actions .btn { margin-bottom:6px; }
+  #dlg { position:fixed; inset:0; background:#000b; display:flex; align-items:center; justify-content:center; z-index:5; }
+  #dlg[hidden] { display:none; }
+  #dlg .box { width:min(1600px, 95vw); height:90vh; background:var(--panel); border:1px solid var(--line); border-radius:8px;
+              display:grid; grid-template-rows:auto 1fr; overflow:hidden; box-shadow:0 20px 60px #000c; }
+  #dlg .dhead { display:flex; gap:16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
+  #dlg .dhead h3 { margin:0; font-size:14px; word-break:break-all; }
+  #dlg .dhead label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
+  #dlg .dhead select { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
+  #dlg .close { background:none; border:0; color:var(--dim); font-size:20px; line-height:1; cursor:pointer; padding:0 2px; margin-left:auto; }
+  #dlg .close:hover { color:var(--fg); }
+  #dlg .cols { display:grid; grid-template-columns:minmax(280px, 30%) 1fr; min-height:0; }
+  #dlist { overflow:auto; border-right:1px solid var(--line); }
+  #dlist .item { display:grid; grid-template-columns:1fr auto; gap:1px 10px; padding:6px 12px 7px; border-bottom:1px solid #20242d; cursor:pointer; }
+  #dlist .item:hover { background:#20252f; } #dlist .item.sel { background:#2a3242; }
+  #dlist .item .s { font:12px ui-monospace, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #dlist .item.err .s { color:#f29b9b; }
+  #dlist .item .m { color:var(--dim); font-size:11px; } #dlist .item .v { color:var(--dim); font-variant-numeric:tabular-nums; font-size:12px; }
+  #dview { overflow:auto; padding:12px 16px 20px; min-width:0; }
+  #dview h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 6px; }
+  #dview h4:first-of-type { margin-top:4px; }
+  #dview .sum { font:12px ui-monospace, monospace; color:var(--dim); word-break:break-all; margin:0 0 4px; }
+  #dview pre { font:12px/1.5 ui-monospace, monospace; margin:0; padding:8px 10px; background:#14171d; border:1px solid var(--line);
+               border-radius:4px; white-space:pre; overflow:auto; tab-size:4; }
+  #dlg.wrap #dview pre { white-space:pre-wrap; word-break:break-word; }
+  #dview .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; }
+  #dview .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:5px; }
+  #dview .kv pre { padding:4px 8px; }
   #detail pre.json { font:11px/1.4 ui-monospace, monospace; white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto; margin:6px 0 0; }
   #detail summary { cursor:pointer; color:var(--dim); font-size:12px; margin-top:6px; }
   #detail .prop { display:grid; grid-template-columns: 1fr auto; gap:0 10px; font-size:12px; margin-bottom:3px; }
@@ -1211,9 +1346,17 @@ function page(data, live) {
   <span id="crumbs"></span>
   <span id="live" hidden><i></i><span></span></span>
 </header>
-<div id="wrap"><canvas id="c"></canvas></div>
 <aside id="side"><div id="detail"></div><div id="sections"></div></aside>
+<div id="grip" title="Drag to resize; double-click to reset"></div>
+<div id="wrap"><canvas id="c"></canvas></div>
 <div id="tip"></div>
+<div id="dlg" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="dtitle">
+  <div class="dhead"><h3 id="dtitle"></h3><span class="note" id="dnote"></span>
+    <label>Sort <select id="dsort"><option value="time">by time</option><option value="size">by size</option></select></label>
+    <label><input type="checkbox" id="dwrap"> wrap lines</label>
+    <button class="close" id="dclose" title="Close (Esc)">×</button></div>
+  <div class="cols"><div id="dlist"></div><div id="dview"></div></div>
+</div></div>
 <script>
 let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
 const LIVE = ${live};
@@ -1373,9 +1516,11 @@ function zoomTarget(lf) {
   const p = path(lf.node), next = p[p.indexOf(viewRoot) + 1];
   return next?.children ? next : null;
 }
-const hasDetail = (n) => !!DATA.details[n?.ref]; // a node opens the details its ref names
+// A node opens the details its ref names, or on the live page the content the server holds for it (which comes first).
+const hasDetail = (n) => !!((LIVE && n?.content) || DATA.details[n?.ref]);
 // A click zooms one level towards the leaf; a leaf that can't zoom further opens its details, if it has any.
 const clickTarget = (lf) => zoomTarget(lf) ?? (lf && hasDetail(lf.node) ? lf.node : null);
+const openNode = (n) => (LIVE && n.content ? openContent(n.content, n.full || n.name, n.ref) : openDetail(n.ref));
 canvas.addEventListener('mousemove', (e) => {
   const lf = leafAt(e);
   drawHover(clickTarget(lf));
@@ -1386,7 +1531,7 @@ canvas.addEventListener('mousemove', (e) => {
   const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(n.result) + ' · inputs ≈' + fmt(n.input) + ' · largest call ≈' + fmt(n.max) : '';
   tip.innerHTML = '<b>' + esc(n.full || n.name) + '</b>' + (n.calls ? '≈' : '') + fmt(n.value) + ' tokens · ' + (100 * n.value / total).toFixed(1) + '% of view' + callInfo
     + '<br><span>' + esc(trail) + '</span>' + (note ? '<br><span>' + esc(note) + '</span>' : '')
-    + (!zoomTarget(lf) && hasDetail(n) ? '<br><span>Click for details</span>' : '');
+    + (!zoomTarget(lf) && hasDetail(n) ? '<br><span>' + (LIVE && n.content ? 'Click to see what it holds' : 'Click for details') + '</span>' : '');
   tip.style.display = 'block';
   tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
   tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
@@ -1396,13 +1541,14 @@ canvas.addEventListener('click', (e) => {
   const lf = leafAt(e), target = zoomTarget(lf);
   if (target) go(target);
   const n = target ?? lf?.node;
-  if (hasDetail(n)) openDetail(n.ref); // zooming into a server shows it too
+  if (hasDetail(n)) openNode(n); // zooming into a server or a start category shows it too
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
+  if (dlg.open) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
-  if (DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
+  if (openContentKey || DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
 function crumbs() {
   const el = document.getElementById('crumbs'); el.innerHTML = '';
@@ -1433,10 +1579,11 @@ const estTok = ${estTok}; // the script's own ≈ chars/4 estimate
 const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
 const serverLabel = ${serverLabel};
 function openDetail(ref) {
-  openRef = ref; renderDetail();
+  openRef = ref; openContentKey = null; renderDetail();
   if (ref) document.getElementById('side').scrollTop = 0;
 }
 function renderDetail() {
+  if (openContentKey) return renderContent();
   const el = document.getElementById('detail'), d = DATA.details[openRef];
   if (!d) { el.innerHTML = ''; return; }
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
@@ -1464,6 +1611,122 @@ function toolDetail(d) {
         + '</code><span>≈' + fmt(est(v)) + '</span></div>').join('')
       + '<details><summary>JSON</summary><pre class="json">' + esc(JSON.stringify(d.schema, null, 2)) + '</pre></details>' : '');
 }
+// ---------- content: what a tile actually holds (live page only; the server reads it from the transcript) ----------
+// The sidebar shows a short summary (count, total, heaviest items); the dialog lists every item on the left and shows
+// the selected one in full on the right. The list comes from /content?key=…, each item's text from &item=N.
+let openContentKey = null, contentTitle = '', contentRef = null, content = null, contentSeq = 0;
+const dlg = { open: false, sel: null, cache: new Map(), loading: null };
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem('context-treemap:' + k); localStorage.setItem('context-treemap:' + k, v); } catch {} };
+const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '');
+const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+const total = (list) => list.reduce((s, x) => s + x.tokens, 0);
+function openContent(key, title, ref) {
+  if (key !== openContentKey) { content = 'loading'; dlg.cache.clear(); dlg.sel = null; }
+  openRef = null; openContentKey = key; contentTitle = title; contentRef = ref;
+  renderContent(); document.getElementById('side').scrollTop = 0;
+  openDialog();
+  refreshContent();
+}
+// Fetch the list again; re-render only when it changed, so reading isn't disturbed by live updates.
+async function refreshContent() {
+  if (!openContentKey) return;
+  const key = openContentKey, seq = ++contentSeq;
+  let next;
+  try { const r = await fetch(contentUrl(key)); next = r.ok ? await r.json() : r.status === 404 ? null : 'error'; }
+  catch { next = 'error'; }
+  if (seq !== contentSeq || key !== openContentKey || JSON.stringify(next) === JSON.stringify(content)) return;
+  content = next;
+  const side = document.getElementById('side'), scroll = side.scrollTop;
+  renderContent(); side.scrollTop = scroll;
+  if (dlg.open) renderDialog();
+}
+function contentStatus(c) {
+  return c === 'loading' ? 'Loading…' : c === 'error' ? 'Could not reach the live server.' : !c ? 'Nothing in the transcript for this tile.' : null;
+}
+const itemRow = (x, mx) => '<div class="row" data-item="' + x.i + '"><span class="n" title="' + esc(x.summary) + '">' + esc(x.summary || '#' + (x.i + 1)) + '</span>'
+  + '<span class="v">' + fmt(x.tokens) + '</span><div class="bar"><i style="width:' + (100 * x.tokens / mx) + '%;background:hsl(330 60% 55%)"></i></div></div>';
+function renderContent() { // the sidebar summary
+  const el = document.getElementById('detail'), c = content, status = contentStatus(c);
+  const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(contentTitle) + '</h3>'
+    + (DATA.details[contentRef] ? '<p class="note"><span class="link" data-ref="' + esc(contentRef) + '">What it is (description, schema)</span></p>' : '');
+  if (status) { el.innerHTML = head + '<p class="note">' + status + '</p>'; return; }
+  const top = c.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
+  el.innerHTML = head + '<p class="note">' + c.length + ' item' + (c.length === 1 ? '' : 's') + ' · ≈' + fmt(total(c)) + ' tokens by ≈ chars/4</p>'
+    + '<p class="actions"><button class="btn" data-dialog>Show ' + (c.length === 1 ? 'it' : 'all ' + c.length) + '</button></p>'
+    + (c.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => itemRow(x, mx)).join('') : '');
+}
+
+// ---------- the dialog ----------
+const dlgEl = document.getElementById('dlg'), dsort = document.getElementById('dsort'), dwrap = document.getElementById('dwrap');
+dsort.value = store('sort') === 'size' ? 'size' : 'time';
+dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // wrapped unless turned off
+dsort.onchange = () => { store('sort', dsort.value); renderDialog(true); };
+dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
+document.getElementById('dclose').onclick = () => closeDialog();
+dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
+document.getElementById('dlist').addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (r) select(Number(r.dataset.i)); });
+const ordered = () => (Array.isArray(content) ? (dsort.value === 'size' ? content.slice().sort((a, b) => b.tokens - a.tokens) : content) : []);
+function openDialog(item) {
+  if (item != null) dlg.sel = item;
+  dlg.open = true; dlgEl.hidden = false; tip.style.display = 'none';
+  renderDialog(true);
+}
+function closeDialog() { dlg.open = false; dlgEl.hidden = true; }
+// Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
+function renderDialog(reveal) {
+  const list = document.getElementById('dlist'), c = content, status = contentStatus(c);
+  document.getElementById('dtitle').textContent = contentTitle;
+  document.getElementById('dnote').textContent = status ?? c.length + ' item' + (c.length === 1 ? '' : 's') + ' · ≈' + fmt(total(c)) + ' tokens';
+  if (status) { list.innerHTML = ''; document.getElementById('dview').innerHTML = '<p class="note">' + status + '</p>'; return; }
+  const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
+  if (dlg.sel == null || !c[dlg.sel]) dlg.sel = items[0].i;
+  const scroll = list.scrollTop;
+  list.innerHTML = items.map((x) => '<div class="item' + (x.i === dlg.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-i="' + x.i + '">'
+    + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
+    + '<span class="m">#' + (x.i + 1) + (x.time ? ' · ' + clock(x.time) : '') + (x.error ? ' · error' : '') + '</span>'
+    + '<div class="bar"><i style="width:' + (100 * x.tokens / mx) + '%;background:hsl(330 60% 55%)"></i></div></div>').join('');
+  list.scrollTop = scroll;
+  if (reveal) list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+  loadItem();
+}
+function select(i) {
+  dlg.sel = i;
+  for (const r of document.querySelectorAll('#dlist .item')) r.classList.toggle('sel', Number(r.dataset.i) === i);
+  document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
+  loadItem();
+}
+// Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched again.
+async function loadItem() {
+  const row = content[dlg.sel], key = openContentKey, id = dlg.sel + ':' + row.tokens, view = document.getElementById('dview');
+  if (dlg.shown === key + id && dlg.cache.has(id)) return;
+  if (!dlg.cache.has(id)) {
+    view.innerHTML = '<p class="note">Loading…</p>';
+    dlg.loading = id;
+    let item;
+    try { const r = await fetch(contentUrl(key, dlg.sel)); item = r.ok ? await r.json() : null; } catch { item = null; }
+    if (key !== openContentKey || dlg.loading !== id) return;
+    if (!item) { view.innerHTML = '<p class="note">Could not load this item.</p>'; return; }
+    dlg.cache.set(id, item);
+  }
+  const item = dlg.cache.get(id);
+  dlg.shown = key + id;
+  view.innerHTML = '<p class="sum">#' + (dlg.sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(row.tokens) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+    + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
+      ? '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
+      : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
+  view.scrollTop = 0;
+}
+function dialogKey(e) {
+  if (e.key === 'Escape') { e.preventDefault(); return closeDialog(); }
+  if (e.target.closest?.('select, input')) return;
+  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (!step || !Array.isArray(content)) return;
+  e.preventDefault();
+  const items = ordered(), at = items.findIndex((x) => x.i === dlg.sel);
+  const next = items[Math.max(0, Math.min(items.length - 1, at + step))];
+  if (next) select(next.i);
+}
+
 // A link that opens a local file or folder in the editor (DATA.editor is its URL scheme, e.g. vscode://file/<path>).
 const editorUrl = (p) => DATA.editor + '://file' + encodeURI(('/' + p.replace(/\\\\/g, '/')).replace(/^\\/+/, '/')).replace(/[?#]/g, encodeURIComponent);
 const inDir = (dir, file) => dir + (dir.includes('\\\\') && !dir.includes('/') ? '\\\\' : '/') + file;
@@ -1495,9 +1758,36 @@ document.getElementById('side').addEventListener('click', (e) => {
     if (navigator.clipboard) navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, select); else select();
     return;
   }
+  if (e.target.closest('[data-dialog]')) return openDialog();
+  const item = e.target.closest('[data-item]');
+  if (item) return openDialog(Number(item.dataset.item));
   const r = e.target.closest('[data-ref]');
   if (r) openDetail(r.dataset.ref);
 });
+// ---------- the sidebar's width: drag the grip, double-click it to reset; kept across reloads ----------
+const grip = document.getElementById('grip'), SIDE_KEY = 'context-treemap:side';
+const setSide = (w) => {
+  if (w == null) { document.body.style.removeProperty('--side'); return; }
+  document.body.style.setProperty('--side', Math.round(Math.max(200, Math.min(w, innerWidth - 240))) + 'px');
+};
+try { const w = parseFloat(localStorage.getItem(SIDE_KEY)); if (w) setSide(w); } catch {}
+const saveSide = () => { try { localStorage.setItem(SIDE_KEY, document.getElementById('side').offsetWidth); } catch {} };
+grip.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); grip.setPointerCapture(e.pointerId);
+  grip.classList.add('drag'); document.body.classList.add('resizing');
+});
+grip.addEventListener('pointermove', (e) => {
+  if (!grip.hasPointerCapture(e.pointerId)) return;
+  setSide(e.clientX - document.getElementById('side').getBoundingClientRect().left);
+  clearTimeout(rt); rt = setTimeout(render, 30);
+});
+const endDrag = () => { grip.classList.remove('drag'); document.body.classList.remove('resizing'); saveSide(); };
+grip.addEventListener('lostpointercapture', endDrag);
+grip.addEventListener('dblclick', () => {
+  setSide(null); try { localStorage.removeItem(SIDE_KEY); } catch {}
+  clearTimeout(rt); rt = setTimeout(render, 30);
+});
+
 panels();
 renderDetail();
 
@@ -1550,7 +1840,7 @@ if (LIVE) {
     if (e.data === last) return;
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
-    panels(); retoggle(); blink();
+    panels(); retoggle(); blink(); refreshContent();
   };
 }
 </script></body></html>`;

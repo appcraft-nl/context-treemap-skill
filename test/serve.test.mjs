@@ -100,6 +100,30 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     assert.ok(Math.abs(used - 30160) <= second.nodes.length, 'window adds up to ' + used);
     assert.notDeepEqual(second.nodes, first.nodes);
 
+    // A tile's content: the transcript text behind a Messages bucket or a tool's calls, read on demand.
+    const keys = [];
+    (function walk(n) { if (n.content) keys.push(n.content); n.children?.forEach(walk); })({ children: second.nodes });
+    assert.ok(keys.includes('bucket:Your messages & commands') && keys.includes('calls:mcp__acme__search'), 'content keys: ' + keys);
+    const json = async (key, item) => {
+      const r = await get(url + 'content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : ''));
+      return { status: r.status, body: JSON.parse(r.body) };
+    };
+    // The list: one light row per item, without its text.
+    const mine = (await json('bucket:Your messages & commands')).body;
+    assert.ok(mine.every((x) => typeof x.summary === 'string' && x.tokens >= 0 && !('sections' in x)));
+    assert.equal(mine.at(-1).summary, 'And now?', 'the appended message is there');
+    assert.ok(!mine.some((x) => x.summary.startsWith('Summary of the earlier conversation')), 'the compaction summary is not a message');
+    // One item in full: a call is its input and its result, together.
+    const [call] = (await json('calls:mcp__acme__search')).body;
+    assert.equal(call.summary, 'docs');
+    const full = (await json('calls:mcp__acme__search', call.i)).body;
+    assert.deepEqual(full.sections.map((x) => x.label), ['Input', 'Result']);
+    assert.deepEqual(full.sections[0].input, { q: 'docs' });
+    assert.match(full.sections[1].text, /^Result line about the fixture docs/);
+    assert.equal(full.sections.reduce((s, x) => s + x.tokens, 0), call.tokens);
+    assert.equal((await json('calls:no-such-tool')).status, 404);
+    assert.equal((await json('calls:mcp__acme__search', 99)).status, 404);
+
     // Running --serve again with the same arguments reuses the server.
     assert.equal(cli('--serve', '--no-open', '--history', 'none').split('\n')[0], url);
 
