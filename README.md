@@ -2,7 +2,11 @@
 
 A Claude Code skill that shows your session's context window as an interactive treemap in your browser, in the style of [SequoiaView](https://sequoiaview.win.tue.nl/) (shaded "cushion" tiles). Tile size is token usage, so you can see at a glance what fills your context window and which MCP servers, tools and skills cost the most.
 
-![context-treemap: Messages split into tool calls, thinking and replies on the left; the baseline split into tool schemas, skills, MCP server instructions, system prompt, agent listing and environment on the right, with the "Tool schemas at start" group highlighted on hover](docs/screenshot.jpg)
+![context-treemap: the sidebar with ranked categories on the left; the treemap with tool calls, thinking and messages next to the baseline's tool schemas, skills and system prompt, with the system prompt highlighted on hover](docs/screenshot.jpg)
+
+Started in server mode (`--serve`), the page also shows the text behind a tile, such as the system prompt:
+
+![context-treemap on the live page: a dialog over the treemap showing the full text of the system prompt, with its size in tokens](docs/screenshot-system-prompt.jpg)
 
 ## What it shows
 
@@ -83,6 +87,7 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
 - **Right-click**, **Esc**, or a breadcrumb in the header zooms back out.
 - **Details**: clicking a tool or MCP server tile that can't zoom further, or zooming into a server's group, opens what it is made of in the sidebar: a tool's description and input schema (with a size per property), a server's instructions and tools. Sidebar rows for tools and servers open it too, and **Esc** closes it first. Details come from the first request recorded in the transcript (newer Claude Code), plus the definitions of tools surfaced during the session. Tools that ToolSearch loads show only their line in the deferred list: the transcript records just their names. Sizes are ≈ chars/4 estimates, not scaled to the exact total like the tiles.
 - **Content** (`--serve` only): on the live page, clicking a Messages tile (your messages, replies, thinking, reminders) or a tool's calls opens a dialog with what it holds, read from the transcript. The left side lists every message or call with a one-line summary (for a call: its file and lines, command, pattern or query) and its size, by time or by size (the tokens the tile counts for it, so the items add up to the tile); the right side shows the selected one in full, a call's input and result together. **↑/↓** (or **j/k**) move through the list, **Esc** closes it; long lines wrap unless "wrap lines" is turned off. Zooming into a start category (system prompt, memory files, environment, skill listing, …) lists the texts the first request sent. The sidebar keeps a summary with the heaviest items, and the list updates as the session goes on.
+  Seeing the text works only when the tool is started in server mode (`--serve`); the plain HTML file doesn't hold it. The second screenshot at the top shows the system prompt open.
 - **Sidebar width**: drag the edge between the sidebar and the treemap; double-click it to reset. The width is remembered.
   Skills show their listing line, and, where the skill has a folder (in `.claude/skills` of your home, the project or one of its subdirectories, or in an installed plugin; a personal skill wins over a project skill of the same name, as in Claude Code), its full description, frontmatter, the size of `SKILL.md` and its files, with links that open them in your editor (`--editor`). Skills built into Claude Code, claude.ai skills and skills provided by MCP servers have no folder.
   The page file holds this text: tool descriptions, server instructions, skill descriptions and folder paths. Keep that in mind before sharing it.
@@ -114,7 +119,7 @@ Newer Claude Code versions (seen from 2.1.340) write each API request into the s
 .claude-plugin/marketplace.json  marketplace listing this repository as its only plugin
 SKILL.md                         skill definition (slash command)
 scripts/context-treemap.mjs      the script (no dependencies)
-docs/screenshot.jpg              screenshot used in this README
+docs/                            screenshots used in this README
 test/golden.test.mjs             golden tests on synthetic fixtures (test/fixtures)
 ```
 
