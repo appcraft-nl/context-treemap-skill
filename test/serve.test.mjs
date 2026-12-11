@@ -258,6 +258,29 @@ test('--serve reads a transcript again when it is rewritten after a /clear', asy
   }
 });
 
+test('after /clear, a session with a recorded first request needs no note about the start', async () => {
+  const { dir, statePathOf, cli, cleanup } = sandbox('fixture-request');
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    await events.next();
+    // The new session records its own first request; it has not run /context.
+    const lines = readFileSync(join(fixtureDir, 'fixture-request.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      .filter((o) => !(typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage')))
+      .map((o) => JSON.stringify({ ...o, sessionId: 'fixture-cleared' }) + '\n');
+    writeFileSync(join(dir, 'fixture-cleared.jsonl'), line({ sessionId: 'fixture-cleared', type: 'derived-from', v: 1,
+      sessions: [{ type: 'claude_code_session', id: 'fixture-request', via: 'clear' }] }) + lines.join(''));
+    const model = await events.next();
+    assert.ok(existsSync(statePathOf('fixture-cleared')), 'the server switched to the new session');
+    assert.ok(model.header.some((h) => h.startsWith('start split from the first request')), model.header.join(' | '));
+    assert.ok(!model.header.some((h) => h.includes('/clear')), model.header.join(' | '));
+    assert.equal((await get(url + 'summary')).status, 200);
+    events.close();
+  } finally {
+    cleanup();
+  }
+});
+
 test('inside a session the live page is the default; --static writes a file', async () => {
   const { statePath, cli, cleanup } = sandbox();
   try {
