@@ -35,11 +35,9 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv, copyScript 
     ...extraEnv,
   };
   // `cli.as(id)` runs as another session of the same project, as after /clear.
-  const run = (id, args, more) => execFileSync(process.execPath, [scriptPath, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id, ...more }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = (id, args) => execFileSync(process.execPath, [scriptPath, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const cli = (...args) => run(session, args);
   cli.as = (id) => (...args) => run(id, args);
-  // `cli.env(vars)` runs with more environment variables, e.g. another script version (CONTEXT_TREEMAP_BUILD).
-  cli.env = (more) => (...args) => run(session, args, more);
   const statePathOf = (id) => join(tmp, 'context-treemap-' + id + '.json');
   const statePath = statePathOf(session);
   const cleanup = () => {
@@ -47,7 +45,8 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv, copyScript 
       try { process.kill(JSON.parse(readFileSync(join(tmp, f), 'utf8')).pid, 'SIGTERM'); } catch {}
     rmSync(tmp, { recursive: true, force: true });
   };
-  return { dir, transcript, statePath, statePathOf, cli, cleanup, script: scriptPath };
+  const state = () => JSON.parse(readFileSync(statePath, 'utf8')); // the running server's pid, url and key
+  return { dir, transcript, statePath, statePathOf, state, cli, cleanup, script: scriptPath };
 }
 
 // GET with an optional Host header; resolves { status, body }. No keep-alive: a server replaced on the same port
@@ -102,7 +101,7 @@ const NEWER_CONTEXT = 'newer /context output: run with --serve again to use it';
 const line = (o) => JSON.stringify({ sessionId: 'fixture-exact', cwd: '/work/fixture-project', timestamp: '2026-01-15T09:03:00.000Z', ...o }) + '\n';
 
 test('--serve pushes transcript changes to the page and stops on --stop', async (t) => {
-  const { transcript, statePath, cli, cleanup } = sandbox();
+  const { transcript, statePath, state, cli, cleanup } = sandbox();
   try {
     const [url, ...rest] = cli('--serve', '--no-open', '--history', 'none').split('\n');
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
@@ -163,10 +162,10 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     t.assert.snapshot(third.header); // golden: the header with the newer-/context note
     assert.equal((await get(url + 'summary')).status, 409);
     events.close();
-    const pid = JSON.parse(readFileSync(statePath, 'utf8')).pid;
+    const pid = state().pid;
     const url2 = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     assert.equal(url2, url, 'the replacement takes the same port');
-    assert.notEqual(JSON.parse(readFileSync(statePath, 'utf8')).pid, pid, 'the stale server is replaced');
+    assert.notEqual(state().pid, pid, 'the stale server is replaced');
     assert.equal((await get(url + 'summary')).status, 200);
 
     assert.match(cli('--stop'), /^Stopped the live treemap at /);
@@ -362,19 +361,22 @@ test('inside a session the live page is the default; --static writes a file', as
   }
 });
 
-test('a new script version replaces the server on the same port, so an open page reconnects', async () => {
-  const { statePath, cli, cleanup } = sandbox();
-  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+test('a server of another script version is replaced on the same port, so an open page reconnects', async () => {
+  const { statePath, state, cli, cleanup } = sandbox();
+  const pid = () => state().pid;
   try {
-    const url = cli.env({ CONTEXT_TREEMAP_BUILD: 'v1' })('--no-open', '--history', 'none').split('\n')[0];
+    const url = cli('--no-open', '--history', 'none').split('\n')[0];
     const before = pid();
-    assert.equal(cli.env({ CONTEXT_TREEMAP_BUILD: 'v2' })('--no-open', '--history', 'none').split('\n')[0], url, 'same URL after an update');
+    // As if it ran an older version of the script: its key names another script hash.
+    const key = JSON.parse(state().key);
+    writeFileSync(statePath, JSON.stringify({ ...state(), key: JSON.stringify(['0'.repeat(40), ...key.slice(1)]) }));
+    assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'same URL after an update');
     const after = pid();
     assert.notEqual(after, before, 'a new server process');
     assert.throws(() => process.kill(before, 0), 'the old server is gone');
     const sub = subscribe(url + 'events');
     try { assert.ok((await sub.next()).nodes.length); } finally { sub.close(); }
-    assert.equal(cli.env({ CONTEXT_TREEMAP_BUILD: 'v2' })('--no-open', '--history', 'none').split('\n')[0], url, 'the same version reuses it');
+    assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'the same version reuses it');
     assert.equal(pid(), after);
   } finally {
     cleanup();
@@ -388,8 +390,8 @@ async function until(check, ms = 8000) {
 }
 
 test('the server restarts by itself when its script changes, and tells the page the new version', { skip: process.platform === 'win32' }, async () => {
-  const { statePath, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
-  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+  const { statePath, state, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
+  const pid = () => state().pid;
   try {
     const url = cli('--no-open', '--history', 'none').split('\n')[0], first = pid();
     const events = subscribe(url + 'events');
@@ -399,7 +401,7 @@ test('the server restarts by itself when its script changes, and tells the page 
 
     // A save that doesn't parse leaves the server running.
     appendFileSync(script, '\nthis is not ( javascript\n');
-    await new Promise((r) => setTimeout(r, 3000));
+    await until(() => readFileSync(statePath.replace(/\.json$/, '.log'), 'utf8').includes('did not start a server'));
     assert.equal(pid(), first, 'a broken script keeps the old server');
     assert.equal((await get(url + 'summary')).status, 200);
 
@@ -407,7 +409,7 @@ test('the server restarts by itself when its script changes, and tells the page 
     writeFileSync(script, readFileSync(join(here, '..', 'scripts', 'context-treemap.mjs'), 'utf8') + '\n// changed\n');
     await until(() => pid() !== first);
     events.close();
-    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).url, url, 'same URL');
+    assert.equal(state().url, url, 'same URL');
     const again = subscribe(url + 'events');
     try { await again.next(); assert.ok(again.build && again.build !== build, 'a new version'); } finally { again.close(); }
     assert.throws(() => process.kill(first, 0), 'the old server is gone');
@@ -416,11 +418,11 @@ test('the server restarts by itself when its script changes, and tells the page 
   }
 });
 
-test('a restart for a changed script reuses the /context output instead of running it again', { skip: process.platform === 'win32' }, async () => {
+test('a new server of the session reuses the `claude -p /context` output, until --stop', { skip: process.platform === 'win32' }, async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-handover-')), runs = join(scratch, 'runs');
   const context = join(here, 'fixtures', 'context-print.md');
-  const { statePath, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
-  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+  const { state, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
+  const pid = () => state().pid;
   try {
     const url = cli('--fresh', '--no-open', '--history', 'none').split('\n')[0], first = pid();
     const summary = (await get(url + 'summary')).body;
@@ -429,6 +431,13 @@ test('a restart for a changed script reuses the /context output instead of runni
     await until(() => pid() !== first);
     assert.equal(readFileSync(runs, 'utf8').length, 1, 'no second `claude -p /context`');
     assert.equal((await get(url + 'summary')).body, summary, 'the same page');
+    const second = pid();
+    cli('--fresh', '--no-open', '--history', 'project'); // other arguments: the launcher replaces the server
+    assert.notEqual(pid(), second, 'a new server process');
+    assert.equal(readFileSync(runs, 'utf8').length, 1, 'no second `claude -p /context` for other arguments');
+    cli('--stop');
+    cli('--fresh', '--no-open', '--history', 'none');
+    assert.equal(readFileSync(runs, 'utf8').length, 2, '--stop forgets it');
   } finally {
     cleanup();
     rmSync(scratch, { recursive: true, force: true });
@@ -436,8 +445,8 @@ test('a restart for a changed script reuses the /context output instead of runni
 });
 
 test('other arguments replace the server on the same port', async () => {
-  const { statePath, cli, cleanup } = sandbox();
-  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+  const { state, cli, cleanup } = sandbox();
+  const pid = () => state().pid;
   try {
     const url = cli('--no-open', '--history', 'none').split('\n')[0];
     const before = pid();
