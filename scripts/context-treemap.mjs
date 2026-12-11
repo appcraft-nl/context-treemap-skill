@@ -20,7 +20,7 @@
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { exec, execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -689,17 +689,22 @@ function callSummary(input) {
 // running --serve again reuses it. A run with another key, or one that finds the page stale, replaces it and passes
 // its port on (PORT_ENV) so that an open page's event stream reconnects. A server also replaces itself when its script
 // changes (handOver); the version in the key still catches one that missed that, such as a server from before it.
+// While it hands over, its state says so (handingOver), and a run waits for the new server rather than start another.
 // The server keeps its `claude -p /context` output next to the state file (contextPath), so the servers that replace
-// it in the session skip that 10–60s run; --stop forgets it.
+// it in the session skip that 10–60s run; an explicit --fresh, --stop and the idle timeout forget it.
 // RECHECK_ENV: the wait in ms before each background `claude -p /context` (recheckContext), for the tests.
+// FOLLOW_ENV: the transcript the server that handed over was showing (after /clear, not this session's).
 const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT', RECHECK_ENV = 'CONTEXT_TREEMAP_RECHECK_MS';
+const FOLLOW_ENV = 'CONTEXT_TREEMAP_FOLLOW';
 const isServer = process.env[SERVER_ENV] === '1';
 const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
 const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
 let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
 const contextPath = () => statePath.replace(/\.json$/, '.context.json');
 const scriptPath = fileURLToPath(import.meta.url), hashOf = (text) => createHash('sha1').update(text).digest('hex');
-const build = hashOf(readFileSync(scriptPath)); // this script's version
+const stampOf = () => { try { const s = statSync(scriptPath); return s.size + ':' + s.mtimeMs; } catch { return null; } };
+const buildStamp = stampOf(), build = hashOf(readFileSync(scriptPath)); // this script's version; the stamp first, so a
+// change in between shows as a change of stamp
 const serverKey = () => JSON.stringify([build, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
@@ -744,22 +749,27 @@ function stopServer(say) {
   return s;
 }
 // Starts this script as a detached server on `port` (0: any) with its output to `out`; resolves its ready message, or
-// null if it did not start.
-function startServer(port, out) {
+// null if it did not start. The promise carries the process as `child`.
+function startServer(port, out, env = {}) {
   const child = spawn(process.execPath, [scriptPath, ...args], {
-    detached: true, windowsHide: true, stdio: ['ignore', out, out, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1', [PORT_ENV]: String(port) },
+    detached: true, windowsHide: true, stdio: ['ignore', out, out, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1', [PORT_ENV]: String(port), ...env },
   });
-  return new Promise((r) => { child.once('message', r); child.once('exit', () => r(null)); child.once('error', () => r(null)); })
+  const ready = new Promise((r) => { child.once('message', r); child.once('exit', () => r(null)); child.once('error', () => r(null)); })
     .then((ready) => { if (ready) { child.removeAllListeners(); child.disconnect(); child.unref(); } return ready; });
+  return Object.assign(ready, { child });
 }
 // Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
 async function launchServer() {
-  const running = readState();
+  let running = readState();
+  // A server handing over to a changed script: wait for the new one, which a run of the same script can reuse.
+  for (const end = Date.now() + 60e3; running?.handingOver && Date.now() < end; running = readState())
+    await new Promise((r) => setTimeout(r, 100));
   if (running?.key === serverKey()) { // 409: a new server would read a newer snapshot (snapshotDrift)
     const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
     if (text != null) { report(running.url, text, []); return true; }
   }
   if (running) stopServer(false); // the new server takes over its port once it has let go of it
+  if (flag('--fresh')) rmSync(contextPath(), { force: true }); // asked for a new measurement
   const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
   const starting = startServer(running ? new URL(running.url).port : 0, log);
   closeSync(log);
@@ -1401,6 +1411,9 @@ else {
 // the new complete lines and rebuilds the model from the whole session. It stops when no page has been open for a while.
 async function serve() {
   const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
+  // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
+  const follow = process.env[FOLLOW_ENV];
+  if (follow && follow !== tx.file && existsSync(follow)) { readTranscript(follow); statePath = stateOf(follow); live = liveSession(tx.entries); }
   const clients = new Set();
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
@@ -1433,8 +1446,7 @@ async function serve() {
   // When this script changes (an edit, a pull), hand over to a new server running it. Its size and mtime are checked
   // every poll; a change is acted on once they have stayed the same for a poll, so a save in parts restarts once. A
   // version that doesn't start is not tried again until the script changes once more.
-  const stampOf = () => { try { const s = statSync(scriptPath); return s.size + ':' + s.mtimeMs; } catch { return null; } };
-  let stampSeen = stampOf(), changed = false;
+  let stampSeen = buildStamp, changed = false;
   function checkScript() {
     const stamp = stampOf();
     if (stamp !== stampSeen) { stampSeen = stamp; changed = true; return; }
@@ -1444,17 +1456,27 @@ async function serve() {
   }
   // Start this script again as a new server on this port, so the open pages reconnect to it. This one exits once the
   // new one is listening; if that fails, it takes the port back.
-  let handingOver = false;
+  let handingOver = false, successor = null; // successor: the new server's process while it starts
   async function handOver() {
     handingOver = true;
+    claimState({ handingOver: true });
     server.close();
     for (const c of clients) c.end();
-    if (await startServer(port, 'inherit')) return shutdown(); // its output goes to this one's log
+    const starting = startServer(port, 'inherit', { [FOLLOW_ENV]: tx.file }); // its output goes to this one's log
+    successor = starting.child;
+    const ready = await starting;
+    successor = null;
+    if (ready) return shutdown();
     console.error('The changed script did not start a server; this one keeps running.');
     handingOver = false;
     await listen(port).catch(shutdown);
+    claimState();
   }
-  function keepAlive() { clearTimeout(idle); if (!clients.size) idle = setTimeout(shutdown, IDLE_MS); }
+  // No page for IDLE_MS: stop, and forget the `claude -p /context` output, which may be out of date by the next run.
+  function keepAlive() {
+    clearTimeout(idle);
+    if (!clients.size) idle = setTimeout(() => { rmSync(contextPath(), { force: true }); shutdown(); }, IDLE_MS);
+  }
   // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
   // server of its own, this one stops following and keeps its pages until they close.
   const currentTranscript = transcriptChain(Date.now());
@@ -1499,7 +1521,9 @@ async function serve() {
     } catch {} // none yet
     for (let i = 0; i < RECHECKS && missingServers(live).length; i++) {
       await new Promise((r) => setTimeout(r, waitMs).unref());
+      if (handingOver) return; // the new server rechecks
       const text = await runContext().catch(() => null), ctx = text && contextModel(text);
+      if (handingOver) return;
       if (!ctx) continue;
       const names = new Set(ctx.mcp.servers.map((s) => s.name));
       if (mcp.servers.every((s) => names.has(s.name)) && missingServers(live).some((n) => names.has(n))) { md = text; saveContext(); loadContext(ctx); publish(); }
@@ -1507,11 +1531,13 @@ async function serve() {
     if (missingServers(live).length) writeFileSync(path, JSON.stringify({ missing: missing(), time: Date.now() }));
   }
   // The state file that makes --serve in the session find this server; another server may have replaced it.
-  const claimState = () => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey() })); saveContext(); };
-  // The `claude -p /context` output, for the servers that replace this one (under the session it follows now).
-  function saveContext() { if (fresh) writeFileSync(contextPath(), md); }
+  const claimState = (extra) => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey(), ...extra })); saveContext(); };
+  // The `claude -p /context` output, for the servers that replace this one (under the session it follows now). Written
+  // whole, through a rename, as the next server may read it meanwhile.
+  function saveContext() { if (fresh) { writeFileSync(contextPath() + '.tmp', md); renameSync(contextPath() + '.tmp', contextPath()); } }
   const releaseState = () => { if (readState()?.pid === process.pid) rmSync(statePath, { force: true }); };
   function shutdown() {
+    successor?.kill(); // stopped while handing over: the run that stopped it starts the next server
     for (const c of clients) c.end();
     server.close();
     releaseState();

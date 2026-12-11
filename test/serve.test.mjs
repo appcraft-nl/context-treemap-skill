@@ -418,29 +418,82 @@ test('the server restarts by itself when its script changes, and tells the page 
   }
 });
 
-test('a new server of the session reuses the `claude -p /context` output, until --stop', { skip: process.platform === 'win32' }, async () => {
+test('a new server of the session reuses the `claude -p /context` output, until --fresh or --stop', { skip: process.platform === 'win32' }, async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-handover-')), runs = join(scratch, 'runs');
   const context = join(here, 'fixtures', 'context-print.md');
-  const { state, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
-  const pid = () => state().pid;
+  const { transcript, state, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
+  // No /context output in the session, so the categories come from `claude -p /context`.
+  writeFileSync(transcript, readFileSync(transcript, 'utf8').split('\n').filter((l) => !l.includes('## Context Usage')).join('\n'));
+  const pid = () => state().pid, count = () => readFileSync(runs, 'utf8').length;
   try {
-    const url = cli('--fresh', '--no-open', '--history', 'none').split('\n')[0], first = pid();
+    const url = cli('--no-open', '--history', 'none').split('\n')[0], first = pid();
     const summary = (await get(url + 'summary')).body;
-    assert.equal(readFileSync(runs, 'utf8').length, 1);
+    assert.equal(count(), 1);
     appendFileSync(script, '\n// changed\n');
     await until(() => pid() !== first);
-    assert.equal(readFileSync(runs, 'utf8').length, 1, 'no second `claude -p /context`');
+    assert.equal(count(), 1, 'no second `claude -p /context` after the script changed');
     assert.equal((await get(url + 'summary')).body, summary, 'the same page');
     const second = pid();
-    cli('--fresh', '--no-open', '--history', 'project'); // other arguments: the launcher replaces the server
+    cli('--no-open', '--history', 'project'); // other arguments: the launcher replaces the server
     assert.notEqual(pid(), second, 'a new server process');
-    assert.equal(readFileSync(runs, 'utf8').length, 1, 'no second `claude -p /context` for other arguments');
-    cli('--stop');
+    assert.equal(count(), 1, 'no second `claude -p /context` for other arguments');
     cli('--fresh', '--no-open', '--history', 'none');
-    assert.equal(readFileSync(runs, 'utf8').length, 2, '--stop forgets it');
+    assert.equal(count(), 2, 'an explicit --fresh measures again');
+    cli('--stop');
+    cli('--no-open', '--history', 'none');
+    assert.equal(count(), 3, '--stop forgets it');
   } finally {
     cleanup();
     rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('a script change while the server starts is picked up', { skip: process.platform === 'win32' }, async () => {
+  const context = join(here, 'fixtures', 'context-print.md');
+  // `claude -p /context` runs while the server starts; this one changes the script meanwhile (the server's cwd).
+  const { state, cli, cleanup } = sandbox('fixture-request', { copyScript: true, claude: 'echo "// changed" >> context-treemap.mjs; /bin/cat \'' + context + '\'' });
+  try {
+    cli('--fresh', '--no-open', '--history', 'none');
+    const first = state().pid;
+    await until(() => state().pid !== first);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a run while the server hands over to a changed script waits for it', { skip: process.platform === 'win32' }, async () => {
+  const { state, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0], first = state().pid;
+    // The new version's server takes 2s to start, so the run below comes while the handover is under way.
+    writeFileSync(script, readFileSync(script, 'utf8').replace('\n', "\nif (process.env.CONTEXT_TREEMAP_SERVER === '1') await new Promise((r) => setTimeout(r, 2000));\n"));
+    await until(() => state().handingOver);
+    assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'the same URL');
+    const second = state().pid;
+    assert.notEqual(second, first);
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(state().pid, second, 'one new server: the run reused the one the handover started');
+    assert.equal(state().url, url);
+    assert.equal((await get(url + 'summary')).status, 200);
+  } finally {
+    cleanup();
+  }
+});
+
+test('after /clear, a server that hands over to a changed script keeps following the new session', { skip: process.platform === 'win32' }, async () => {
+  const { dir, statePath, statePathOf, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0];
+    writeFileSync(join(dir, 'fixture-cleared.jsonl'), clearedFrom('fixture-exact', 'fixture-cleared', 20000));
+    await until(() => existsSync(statePathOf('fixture-cleared')));
+    const first = JSON.parse(readFileSync(statePathOf('fixture-cleared'), 'utf8')).pid;
+    appendFileSync(script, '\n// changed\n');
+    await until(() => { try { return JSON.parse(readFileSync(statePathOf('fixture-cleared'), 'utf8')).pid !== first; } catch { return false; } });
+    assert.ok(!existsSync(statePath), 'not back on the old session');
+    const events = subscribe(url + 'events');
+    try { assert.match((await events.next()).usage, /^20k \//, 'the page shows the new session'); } finally { events.close(); }
+  } finally {
+    cleanup();
   }
 });
 

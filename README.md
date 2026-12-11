@@ -94,7 +94,7 @@ It opens a live page that follows the conversation as it happens. Use `--static`
 | `--no-open` | Write the file without opening a browser. |
 | `--static` | Write a static HTML file instead of the live page. It doesn't update and can't show the text behind tiles. |
 | `--serve` | The default inside a session: a small background server on `127.0.0.1` watches the session's transcript and pushes each change to the page over server-sent events, keeping your zoom position. It updates as replies, tool results and attachments are written, not token by token. If it can't start, a static page is written instead (with an explicit `--serve`, the run fails). Running it again reuses the server. After `/clear` it switches to the new session, so the open page keeps following you; it stops 10 minutes after the last page closes. |
-| `--stop` | Stop this session's live server. It also forgets the `claude -p /context` output the server kept, which later servers of the session reuse, so the next run measures again. |
+| `--stop` | Stop this session's live server. It also forgets the `claude -p /context` output the server kept, which later servers of the session reuse, so the next run measures again. So do `--fresh` and the idle timeout. |
 | `--editor NAME` | Editor that skill folders open in from the details panel: `vscode`, `vscode-insiders`, `vscodium`, `cursor`, `windsurf`, `zed`, or `none`. Defaults to the one `$VISUAL` or `$EDITOR` names, if it's one of these. |
 
 You can also run the script directly, outside Claude Code:
