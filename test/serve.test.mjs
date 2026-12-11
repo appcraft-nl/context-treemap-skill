@@ -195,6 +195,16 @@ test('--serve follows the session that /clear starts', async () => {
     await events.next();
     // Only the new session's messages: the first prompt is in its baseline, and nothing comes from the old one.
     assert.deepEqual((await content(url, 'bucket:Your messages & commands')).body.map((x) => x.summary), ['Again']);
+
+    // The categories still come from the old session's /context: the header says so, but a new server would read the
+    // same snapshot, so /summary doesn't ask for one. A /context run in the new session does.
+    assert.ok(after.header.includes('following the session /clear started; start categories from the earlier /context'), after.header.join(' | '));
+    assert.equal((await get(url + 'summary')).status, 200);
+    const ctx = readFileSync(fixtureSession, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      .find((o) => typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage'));
+    appendFileSync(join(dir, 'fixture-cleared.jsonl'), cleared({ type: 'user', message: { role: 'user', content: ctx.message.content } }));
+    assert.match((await events.next()).header.at(-1), /newer \/context output/);
+    assert.equal((await get(url + 'summary')).status, 409);
     events.close();
   } finally {
     cleanup();
@@ -277,6 +287,23 @@ test('--restart replaces the server on the same port, so an open page reconnects
     assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'a later run reuses the restarted server');
     assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).pid, after);
     assert.throws(() => cli('--restart', '--static', '--no-open'), /--restart and --static/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a model switch shows on the live page but does not make /summary ask for a new server', async () => {
+  const { transcript, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    await events.next();
+    appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: 'Switched' } })
+      + line({ type: 'assistant', message: { id: 'm8', model: 'other-model', role: 'assistant', content: [{ type: 'text', text: 'Yes.' }],
+        usage: { input_tokens: 10, cache_read_input_tokens: 30090, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
+    assert.match((await events.next()).header.at(-1), /^model changed since \/context/);
+    assert.equal((await get(url + 'summary')).status, 200, 'a new server would read the same /context');
+    events.close();
   } finally {
     cleanup();
   }

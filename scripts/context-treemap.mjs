@@ -745,7 +745,7 @@ async function exited(pid, ms = 3000) {
 // Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
 async function launchServer() {
   const running = readState();
-  if (running?.key === serverKey() && !flag('--restart')) { // 409: the server saw a newer /context output, so a new one should start
+  if (running?.key === serverKey() && !flag('--restart')) { // 409: a new server would read a newer snapshot (snapshotDrift)
     const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
     if (text != null) { report(running.url, text, []); return true; }
   }
@@ -1285,21 +1285,37 @@ function usageSections(history, u, skillRef, guessed) {
   return sections;
 }
 
+// The ways the page has drifted from the /context snapshot read at startup: [{ code, text, restart }]. The texts go in
+// the header; `restart` marks the ones a new server would fix, because it would read something newer, and makes the
+// live server's /summary answer 409 so the next run starts one.
+function snapshotDrift(live) {
+  if (!live) return [];
+  const out = [];
+  // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
+  const contextModel = String(meta.Model ?? '').replace(/\[.*\]$/, '').trim();
+  if (live.model && contextModel && live.model !== contextModel)
+    out.push({ code: 'model', restart: false, text: 'model changed since /context (was ' + meta.Model + '): the window size may differ; run /context, then the treemap again' });
+  // After /clear the server shows the new session; with no recorded first request, its start still comes from /context.
+  if (tx.file && sessionFile && tx.file !== sessionFile && !live.start)
+    out.push({ code: 'clear', restart: false, text: 'following the session /clear started; start categories from the earlier /context' });
+  if (tx.entries && !flag('--fresh') && tx.entries.findLastIndex(isContextOutput) > tx.snapshotAt)
+    out.push({ code: 'context', restart: true, text: 'newer /context output: run with --serve again to use it' });
+  return out;
+}
+
 // The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
 // Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
 function buildData(live) {
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
   const details = new Map(live?.details), skillRef = addSkillDetails(details);
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
-  const contextModel = String(meta.Model ?? '').replace(/\[.*\]$/, '').trim();
-  const switched = live?.model && contextModel && live.model !== contextModel;
+  const drift = snapshotDrift(live);
   const data = {
     header: live
       ? [live.model ?? meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
         live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
         ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : []),
-        ...(switched ? ['model changed since /context (was ' + meta.Model + '): the window size may differ; run /context, then the treemap again'] : [])]
+        ...drift.map((d) => d.text)]
       : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef)),
     sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, skillRef)],
@@ -1307,7 +1323,7 @@ function buildData(live) {
     details: Object.fromEntries(details),
     editor, // URL scheme for opening skill folders, or null
   };
-  return { data, warnings };
+  return { data, warnings, restart: drift.some((d) => d.restart) };
 }
 
 if (isServer) await serve();
@@ -1327,10 +1343,9 @@ async function serve() {
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
   const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
-  let { data, warnings } = buildData(live), [json, detailsJson] = encode(data), port = 0, idle;
-  // A /context run after the server started isn't used: its categories were read at startup. Say so on the page, and
-  // make /summary answer 409 so the next --serve starts a server that reads it.
-  let stale = false;
+  // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
+  // 409 and the next run starts one.
+  let { data, warnings, restart: stale } = buildData(live), [json, detailsJson] = encode(data), port = 0, idle;
   const send = (res) => res.write('data: ' + json + '\n\n');
   const sendDetails = (res) => res.write('event: details\ndata: ' + detailsJson + '\n\n');
   const server = createServer((req, res) => {
@@ -1373,10 +1388,8 @@ async function serve() {
       else return;
     } catch { return; } // it may be mid-rename; the next poll retries
     if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
-    if (!flag('--fresh') && tx.entries.findLastIndex(isContextOutput) > tx.snapshotAt) stale = true;
     live = liveSession(tx.entries);
-    data = buildData(live).data;
-    if (stale) data.header.push('newer /context output: run with --serve again to use it');
+    ({ data, restart: stale } = buildData(live));
     const [next, nextDetails] = encode(data);
     if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
     if (next !== json) { json = next; clients.forEach(send); }
