@@ -1,6 +1,6 @@
 {
   "name": "ctx",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Interactive SequoiaView-style treemap of Claude Code /context usage: MCP tools, skills, messages and tool calls by token cost.",
   "author": { "name": "appcraft-nl" },
   "license": "Apache-2.0",

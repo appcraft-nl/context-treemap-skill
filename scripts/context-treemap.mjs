@@ -1612,7 +1612,7 @@ function page(data, live) {
   #ctxbar .segs i.free { background:none; box-shadow:inset 0 0 0 1px var(--line); }
   #ctxbar .segs i.off { box-shadow:inset 0 0 0 1px var(--c); opacity:.6;
     background:repeating-linear-gradient(-45deg, var(--c) 0 2px, transparent 2px 5px); }
-  [data-ref] { cursor:pointer; } .row[data-ref]:hover .n, .link:hover { text-decoration:underline; text-underline-offset:2px; }
+  [data-ref], [data-cat] { cursor:pointer; } .row[data-ref]:hover .n, .row[data-cat]:hover .n, .link:hover { text-decoration:underline; text-underline-offset:2px; }
   #detail:empty { display:none; }
   #detail { border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:14px; background:#1d212a; }
   #detail h3 { font-size:13px; margin:0 26px 4px 0; word-break:break-all; }
@@ -1709,7 +1709,7 @@ function buildTree() {
   const sumOf = (node) => node.children ? (node.value = node.children.reduce((s, c) => s + sumOf(c), 0)) : node.value;
   sumOf(root);
   (function prune(n) { if (n.children) { n.children = n.children.filter((c) => c.value > 0); n.children.forEach(prune); } })(root);
-  root.children.forEach((c, i) => { const h = hueFor(c.name, i); (function paint(n, d, hue) { n.hue = hue; n.depth = d; n.children?.forEach((k, j) => { k.parent = n; paint(k, d + 1, d === 1 && k.children ? hue + ((j % 6) - 2.5) * 16 : hue); }); })(c, 1, h); c.parent = root; });
+  root.children.forEach((c, i) => { c.faded = !!c.deferred; const h = hueFor(c.name, i); (function paint(n, d, hue) { n.hue = hue; n.depth = d; n.children?.forEach((k, j) => { k.parent = n; k.faded = n.faded || k.deferred; paint(k, d + 1, d === 1 && k.children ? hue + ((j % 6) - 2.5) * 16 : hue); }); })(c, 1, h); c.parent = root; });
   root.depth = 0;
   return root;
 }
@@ -1767,6 +1767,7 @@ let tree, viewRoot, leaves = [];
 const L = (() => { const v = [1, 2, 10], m = Math.hypot(...v); return v.map((x) => x / m); })();
 const Ia = 0.16, Is = 0.84;
 const BUFFER_COLOR = 'hsl(210 60% 55%)';
+const BG = [0x11, 0x13, 0x18]; // --bg
 
 function render() {
   const dpr = window.devicePixelRatio || 1, box = canvas.getBoundingClientRect();
@@ -1783,6 +1784,7 @@ function render() {
   leaves.forEach((lf) => {
     const n = lf.node, sib = n.parent?.children ?? [n], j = sib.indexOf(n);
     const base = n.empty ? [0.22, 0.24, 0.28] : hsl(n.hue, 62, 46 + ((j * 7) % 18) - 6);
+    const fade = n.faded ? 0.3 : 1; // deferred tools are not in the window: shown ghosted
     const x0 = Math.round(lf.x), y0 = Math.round(lf.y), x1 = Math.round(lf.x + lf.w), y1 = Math.round(lf.y + lf.h);
     for (let py = y0; py < y1; py++) {
       const ny = -(2 * lf.sy[1] * (py + 0.5) + lf.sy[0]);
@@ -1790,7 +1792,7 @@ function render() {
         const nx = -(2 * lf.sx[1] * (pxx + 0.5) + lf.sx[0]);
         const cos = (nx * L[0] + ny * L[1] + L[2]) / Math.sqrt(nx * nx + ny * ny + 1);
         const I = Ia + Is * Math.max(0, cos), o = (py * W + pxx) * 4;
-        px[o] = base[0] * I * 255; px[o + 1] = base[1] * I * 255; px[o + 2] = base[2] * I * 255; px[o + 3] = 255;
+        px[o] = BG[0] + (base[0] * I * 255 - BG[0]) * fade; px[o + 1] = BG[1] + (base[1] * I * 255 - BG[1]) * fade; px[o + 2] = BG[2] + (base[2] * I * 255 - BG[2]) * fade; px[o + 3] = 255;
       }
     }
   });
@@ -1802,12 +1804,13 @@ function render() {
   for (const lf of leaves) {
     const fs = Math.min(13, Math.max(9, Math.sqrt(lf.w * lf.h) / (12 * dpr))) * dpr;
     if (lf.w < 46 * dpr || lf.h < fs * 2.4) continue;
+    ctx.globalAlpha = lf.node.faded ? 0.55 : 1;
     ctx.font = '600 ' + fs + 'px system-ui'; ctx.fillStyle = '#fff';
     ctx.fillText(clip(lf.node.name, lf.w - 8 * dpr), lf.x + 4 * dpr, lf.y + 4 * dpr);
     ctx.font = fs * 0.9 + 'px system-ui'; ctx.fillStyle = '#ffffffcc';
     ctx.fillText(fmt(lf.node.value), lf.x + 4 * dpr, lf.y + 4 * dpr + fs * 1.2);
   }
-  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   baseImage = ctx.getImageData(0, 0, W, Hh); // the hover highlight is drawn over a copy of this
   hoverTarget = null;
   crumbs();
@@ -1918,7 +1921,7 @@ function panels() {
   document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
     return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '')
-      + s.rows.map((r) => row(r, mx, s.hue, { attrs: refAttr(r.ref), off: s.off })).join('');
+      + s.rows.map((r) => row(r, mx, s.hue, { attrs: s.copyOfNodes ? ' data-cat="' + esc(r.name) + '"' : refAttr(r.ref), off: s.off })).join('');
   }).join('');
   side.scrollTop = scroll;
 }
@@ -2126,6 +2129,18 @@ function skillDetail(d) {
           + (parseInt(d.fileCount) > files.length ? '<p class="note">and ' + (parseInt(d.fileCount) - files.length) + (String(d.fileCount).endsWith('+') ? '+' : '') + ' more</p>' : '') : '')
       : '<p class="note">No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.</p>');
 }
+// A sidebar category acts like a click on its tile: zoom into it (showing the hidden kind first), else open its details.
+function openCategory(name) {
+  const src = DATA.nodes.find((n) => n.name === name);
+  if (!src) return;
+  for (const [id, hidden] of [['deferred', src.deferred], ['free', src.empty]]) {
+    const box = document.getElementById(id);
+    if (hidden && !box.checked) { box.checked = true; retoggle(); }
+  }
+  const node = tree.children.find((c) => c.name === name);
+  if (node?.children) go(node);
+  if (src && hasDetail(src)) openNode(src);
+}
 document.getElementById('side').addEventListener('click', (e) => {
   if (e.target.closest('.close')) return openDetail(null);
   const copy = e.target.closest('[data-copy]');
@@ -2137,6 +2152,8 @@ document.getElementById('side').addEventListener('click', (e) => {
   if (e.target.closest('[data-dialog]')) return openDialog();
   const item = e.target.closest('[data-item]');
   if (item) return openDialog(Number(item.dataset.item));
+  const cat = e.target.closest('[data-cat]');
+  if (cat) return openCategory(cat.dataset.cat);
   const r = e.target.closest('[data-ref]');
   if (r) openDetail(r.dataset.ref);
 });
