@@ -16,12 +16,13 @@ const fixtureDir = join(here, 'fixtures', 'home', '.claude', 'projects', '-fixtu
 const fixtureSession = join(fixtureDir, 'fixture-exact.jsonl');
 
 // A scratch HOME holding a copy of one fixture session, which the script runs as the current session.
-function sandbox(session = 'fixture-exact') {
+// `claude`: the stub's shell script after its #! line (default: it fails). `env`: extra environment variables.
+function sandbox(session = 'fixture-exact', { claude, env: extraEnv } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-serve-'));
   const bin = join(tmp, 'bin'), home = join(tmp, 'home'), dir = join(home, '.claude', 'projects', '-fixture-project');
   mkdirSync(bin); mkdirSync(dir, { recursive: true });
   if (process.platform === 'win32') writeFileSync(join(bin, 'claude.cmd'), '@exit /b 97\r\n');
-  else { writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexit 97\n'); chmodSync(join(bin, 'claude'), 0o755); }
+  else { writeFileSync(join(bin, 'claude'), '#!/bin/sh\n' + (claude ?? 'exit 97') + '\n'); chmodSync(join(bin, 'claude'), 0o755); }
   const transcript = join(dir, session + '.jsonl');
   copyFileSync(join(fixtureDir, session + '.jsonl'), transcript);
   const env = {
@@ -29,6 +30,7 @@ function sandbox(session = 'fixture-exact') {
     HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, TZ: 'UTC', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8',
     CLAUDE_CODE_SESSION_ID: session,
     ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
+    ...extraEnv,
   };
   // `cli.as(id)` runs as another session of the same project, as after /clear.
   const run = (id, args) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -282,6 +284,32 @@ test('after /clear, a session with a recorded first request needs no note about 
     events.close();
   } finally {
     cleanup();
+  }
+});
+
+// `claude -p /context` can run before a slow MCP server connects. The server then checks again in the background and
+// takes a later run that lists the server, so its estimated (≈) sizes become /context's own.
+test('a server `claude -p /context` missed is sized by a later run in the background', { skip: process.platform === 'win32' }, async () => {
+  const full = join(here, 'fixtures', 'context-print.md');
+  // The first run misses acme, whose fetch tool the first request sent in full; later runs list it.
+  const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-partial-')), partial = join(scratch, 'context.md');
+  writeFileSync(partial, readFileSync(full, 'utf8').split('\n').filter((l) => !l.includes('mcp__acme__')).join('\n'));
+  const claude = 'if [ -e "$TMPDIR/ran" ]; then /bin/cat \'' + full + '\'; else : > "$TMPDIR/ran"; /bin/cat \'' + partial + '\'; fi';
+  const { cli, cleanup } = sandbox('fixture-request', { claude, env: { CONTEXT_TREEMAP_RECHECK_MS: '50' } });
+  try {
+    const out = cli('--serve', '--fresh', '--no-open', '--history', 'none');
+    const url = out.split('\n')[0];
+    assert.match(out, /- acme · 1 tools: ≈/);
+    const events = subscribe(url + 'events');
+    const acme = (m) => m.sidebar.find((s) => s.title === 'Loaded MCP tools by server')?.rows.find((r) => r.name.startsWith('acme'));
+    let model = await events.next();
+    while (acme(model)?.label) model = await events.next();
+    assert.equal(acme(model).value, 1700, JSON.stringify(acme(model))); // fetch and search, as /context sizes them
+    assert.match((await get(url + 'summary')).body, /- acme · 2 tools: 1\.7k\n/);
+    events.close();
+  } finally {
+    cleanup();
+    rmSync(scratch, { recursive: true, force: true });
   }
 });
 

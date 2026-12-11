@@ -213,20 +213,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 126000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
           "name": "Messages",
           "value": 19500
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 18000
         },
         {
           "name": "System tools",
@@ -254,6 +242,29 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 126000
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 18000,
+          "label": "18k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "Loaded MCP tools by server",
@@ -646,18 +657,6 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 144000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 20600
-        },
-        {
           "name": "System tools",
           "value": 12400
         },
@@ -687,6 +686,29 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 144000
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 20600,
+          "label": "21k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "MCP tool schemas by server",
@@ -1212,18 +1234,6 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 136970
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 17579
-        },
-        {
           "name": "System tools",
           "value": 12400
         },
@@ -1261,6 +1271,29 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 136970
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 17579,
+          "label": "18k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "Messages",
@@ -1790,18 +1823,6 @@ exports[`live session with API usage (exact split) 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 136970
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 18000
-        },
-        {
           "name": "System tools",
           "value": 12400
         },
@@ -1839,6 +1860,29 @@ exports[`live session with API usage (exact split) 1`] = `
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 136970
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 18000,
+          "label": "18k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "Messages",
@@ -2395,18 +2439,6 @@ exports[`live session with a recorded first request (start split from api-reques
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 136970
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 18000
-        },
-        {
           "name": "Tool schemas at start",
           "value": 11004
         },
@@ -2452,6 +2484,29 @@ exports[`live session with a recorded first request (start split from api-reques
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 136970
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 18000,
+          "label": "18k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "Messages",
@@ -3096,18 +3151,6 @@ exports[`live session without usage (estimated split) 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 142920
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 18000
-        },
-        {
           "name": "System tools",
           "value": 12400
         },
@@ -3141,6 +3184,29 @@ exports[`live session without usage (estimated split) 1`] = `
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 142920
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 18000,
+          "label": "18k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "Messages",
@@ -3542,18 +3608,6 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 144000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 20600
-        },
-        {
           "name": "System tools",
           "value": 12400
         },
@@ -3583,6 +3637,29 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 144000
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 20600,
+          "label": "21k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "MCP tool schemas by server",
@@ -3940,20 +4017,8 @@ exports[`saved interactive /context output 1`] = `
       "hue": 210,
       "rows": [
         {
-          "name": "Free space",
-          "value": 126000
-        },
-        {
-          "name": "Autocompact buffer",
-          "value": 33000
-        },
-        {
           "name": "Messages",
           "value": 19500
-        },
-        {
-          "name": "MCP tools (deferred)",
-          "value": 18000
         },
         {
           "name": "System tools",
@@ -3981,6 +4046,29 @@ exports[`saved interactive /context output 1`] = `
         }
       ],
       "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "note": "Not part of the used total.",
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 126000
+        },
+        {
+          "name": "Autocompact buffer",
+          "value": 33000
+        },
+        {
+          "name": "MCP tools (deferred)",
+          "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
+          "value": 18000,
+          "label": "18k if loaded"
+        }
+      ],
+      "copyOfNodes": true,
+      "off": true
     },
     {
       "title": "Loaded MCP tools by server",
@@ -4128,9 +4216,12 @@ Sizes are tokens unless a section says otherwise.
 - Agent listing: 593 (Descriptions of the agent types the Agent tool can start, built-in and custom.)
 - MCP server instructions: 1.9k (Instructions the connected MCP servers give the model.)
 - Skills: 1.8k
-- MCP tools (deferred): 18k (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Messages: 4.2k (This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated.)
 - Tools loaded this session: 800 (Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session.)
+
+## Not in context
+Not part of the used total.
+- MCP tools (deferred): 18k if loaded (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Free space: 137k
 - Autocompact buffer: 33k
 
@@ -4179,11 +4270,14 @@ Sizes are tokens unless a section says otherwise.
 - System prompt: 3.1k
 - System tools: 12k
 - MCP tools (loaded): 2.6k (Tools whose full schema is in context.)
-- MCP tools (deferred): 18k (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Custom agents: 450
 - Memory files: 1.8k
 - Skills: 1.2k
 - Messages: 20k
+
+## Not in context
+Not part of the used total.
+- MCP tools (deferred): 18k if loaded (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Free space: 126k
 - Autocompact buffer: 33k
 

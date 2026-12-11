@@ -28,6 +28,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 // Returns the page model the HTML embeds; `runFull` also returns the summary printed after the path.
 // Runs are deterministic and callers only read the result, so each distinct run happens once.
 const run = (...a) => runFull(...a).data;
+const section = (data, title) => data.sidebar.find((s) => s.title === title); // a sidebar section of a page model
 const runs = new Map();
 function runFull(args, opts = {}) {
   const key = JSON.stringify([args, opts]);
@@ -286,13 +287,45 @@ test('the sidebar splits MCP servers into loaded and deferred tools from the tra
   assert.equal(section('MCP tool schemas by server'), undefined);
 });
 
+test('the sidebar lists categories outside the context apart, a deferred one sized as if loaded', () => {
+  const { data, summary } = runFull([join(fixtures, 'context-interactive.md'), '--history', 'none']);
+  const inside = section(data, 'Categories').rows.map((r) => r.name), outside = section(data, 'Not in context');
+  assert.ok(inside.includes('Messages') && !inside.some((n) => /\(deferred\)|Free space|Autocompact/.test(n)), inside.join(', '));
+  assert.ok(outside.off, 'not marked as outside the context');
+  assert.ok(outside.rows.some((r) => r.name === 'Free space'), JSON.stringify(outside.rows));
+  const deferred = outside.rows.find((r) => /\(deferred\)/.test(r.name));
+  assert.match(deferred.label, /^\S+ if loaded$/);
+  assert.match(summary, /## Not in context\n.*\n(- .*\n)*- MCP tools \(deferred\): \S+ if loaded/);
+});
+
+test('a never-called server with deferred tools /context does not list gives no full size it cannot know', () => {
+  // studio is in the deferred list only: /context didn't connect to it, so its schemas were never sized.
+  const data = runEdited('fixture-request', (src) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__studio__publish\\nmcp__widgets__render'),
+    { args: ['--history', 'all', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
+  const studio = section(data, 'Never called: MCP servers')?.rows.find((r) => r.name.startsWith('studio'));
+  assert.ok(studio, JSON.stringify(data.sidebar.map((s) => s.title)));
+  assert.ok(!/\b0 if all tools were loaded/.test(studio.title), studio.title);
+  assert.match(studio.title, /unknown/);
+});
+
 test('a server /context does not list still shows with the tools the first request sent', () => {
   // The request sends a tool of a server that `claude -p /context` didn't connect to: sized from its definition.
   const data = runEdited('fixture-request', (src) => src.replaceAll('"name":"mcp__acme__fetch"', '"name":"mcp__studio__publish"'),
     { args: ['--history', 'none', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
-  const loaded = data.sidebar.find((s) => s.title === 'Loaded MCP tools by server').rows;
-  const studio = loaded.find((r) => r.title === 'studio');
-  assert.ok(studio && studio.name === 'studio · 1 tools' && studio.value > 0, JSON.stringify(loaded));
+  const loaded = section(data, 'Loaded MCP tools by server').rows;
+  const studio = loaded.find((r) => r.name === 'studio · 1 tools');
+  assert.ok(studio && studio.value > 0, JSON.stringify(loaded));
+  // Its size is an estimate, marked as one, and corrected by how /context's sizes compare with the estimate for the
+  // tools it did size: here create_note, the one other tool the request sent in full.
+  assert.match(studio.label, /^≈/);
+  assert.match(studio.title, /estimated/);
+  const heaviest = section(data, 'Heaviest loaded MCP tools').rows;
+  const tool = heaviest.find((r) => r.ref === 'tool:mcp__studio__publish');
+  const note = heaviest.find((r) => r.title === 'mcp__claude_ai_Notes__create_note');
+  const ratio = note.value / data.details['tool:mcp__claude_ai_Notes__create_note'].tokens;
+  assert.notEqual(ratio, 1);
+  assert.equal(tool.value, Math.round(data.details['tool:mcp__studio__publish'].tokens * ratio));
+  assert.match(tool.label, /^≈/);
 });
 
 test('MCP server instructions get one tile per server, and server groups point at their details', () => {
