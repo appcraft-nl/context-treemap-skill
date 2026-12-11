@@ -1609,7 +1609,7 @@ function page(data, live) {
 </style></head>
 <body>
 <header>
-  <h1>Context usage</h1>
+  <h1>Context treemap</h1>
   <span class="stat" id="stat"></span>
   <label><input type="checkbox" id="deferred"> deferred tool schemas</label>
   <label><input type="checkbox" id="free"> free space &amp; buffer</label>
@@ -1703,6 +1703,7 @@ const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
 let tree, viewRoot, leaves = [];
 const L = (() => { const v = [1, 2, 10], m = Math.hypot(...v); return v.map((x) => x / m); })();
 const Ia = 0.16, Is = 0.84;
+const BUFFER_COLOR = 'hsl(210 60% 55%)';
 
 function render() {
   const dpr = window.devicePixelRatio || 1, box = canvas.getBoundingClientRect();
@@ -1731,6 +1732,7 @@ function render() {
     }
   });
   ctx.putImageData(img, 0, 0);
+  for (const lf of leaves) if (lf.node.name === 'Autocompact buffer') hatch(lf, dpr);
 
   // labels: group names on large groups, leaf names where they fit
   ctx.textBaseline = 'top'; ctx.shadowColor = '#000'; ctx.shadowBlur = 3 * dpr;
@@ -1746,6 +1748,20 @@ function render() {
   baseImage = ctx.getImageData(0, 0, W, Hh); // the hover highlight is drawn over a copy of this
   hoverTarget = null;
   crumbs();
+}
+
+// The autocompact buffer is reserved, not used: outlined and hatched like the rows not in context, not a cushion.
+function hatch({ x, y, w, h }, dpr) {
+  const x0 = Math.round(x), y0 = Math.round(y), wd = Math.round(x + w) - x0, ht = Math.round(y + h) - y0;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, wd, ht); ctx.clip();
+  ctx.clearRect(x0, y0, wd, ht);
+  ctx.globalAlpha = 0.6; ctx.strokeStyle = BUFFER_COLOR; ctx.lineWidth = 2 * dpr;
+  ctx.beginPath();
+  for (let d = 0; d < wd + ht; d += 5 * Math.SQRT2 * dpr) { ctx.moveTo(x0 + d, y0); ctx.lineTo(x0 + d - ht, y0 + ht); }
+  ctx.stroke();
+  ctx.strokeRect(x0 + dpr / 2, y0 + dpr / 2, wd - dpr, ht - dpr);
+  ctx.restore();
 }
 
 // Highlight the box a click would zoom into: outline, light wash and a name tag.
@@ -1858,7 +1874,7 @@ function contextBar() {
   const usage = DATA.usage ?? fmt(usedTotal) + ' / ' + fmt(total) + ' (' + Math.round(100 * usedTotal / total) + '%)';
   el.innerHTML = '<div class="cap"><span>Context window</span><span>' + esc(usage) + '</span></div>'
     + '<div class="segs">' + used.map((n) => seg(n, '', 'hsl(' + hueFor(n.name, inContext.indexOf(n)) + ' 62% 46%)')).join('')
-    + seg(free, 'free') + seg(buffer, 'off', 'hsl(210 60% 55%)') + '</div>';
+    + seg(free, 'free') + seg(buffer, 'off', BUFFER_COLOR) + '</div>';
 }
 const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
 // A sidebar row \`r\` (see rowSize): name, size and a bar scaled to the section's largest value \`mx\`. An \`off\` row is
@@ -2147,7 +2163,7 @@ if (LIVE) {
 function summary({ header, usage, nodes, sidebar }) {
   const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
   const [model, ...rest] = header; // the used total goes after the model, as the header had it before the context bar
-  const out = ['# Context usage', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
+  const out = ['# Context treemap', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
     '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];
   const off = nodes.filter((n) => n.deferred || n.empty);
   if (off.length) out.push('', '## Not in context', sidebar.find((s) => s.off)?.note ?? 'None of this counts toward the total.', ...off.map(nodeLine));

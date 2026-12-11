@@ -34,7 +34,20 @@ This repository is its own plugin marketplace. In a Claude Code session, run:
 /plugin install ctx --marketplace appcraft-nl/context-treemap-skill
 ```
 
-Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Update with `/plugin marketplace update appcraft-nl`, or get updates automatically by turning on auto-update for the marketplace under **Marketplaces** in `/plugin`. Remove with `/plugin uninstall ctx@appcraft-nl`.
+Plugin skills are namespaced, so the command is **`/ctx:context-treemap`**. Remove with `/plugin uninstall ctx@appcraft-nl`.
+
+#### Upgrade
+
+In your shell, refresh the marketplace so Claude Code sees the new release, then update the plugin:
+
+```bash
+claude plugin marketplace update appcraft-nl
+claude plugin update ctx@appcraft-nl
+```
+
+In a session that's already open, run `/reload-plugins` to load the new version; new sessions load it anyway. `claude plugin list` shows the installed version.
+
+You can also do this inside a session: open `/plugin`, select `ctx` on the **Installed** tab and choose **Update now**. To get updates automatically, turn on auto-update for the marketplace under **Marketplaces**.
 
 ### As a standalone skill
 
@@ -48,7 +61,17 @@ git clone https://github.com/appcraft-nl/context-treemap-skill.git .claude/skill
 git clone https://github.com/appcraft-nl/context-treemap-skill.git ~/.claude/skills/context-treemap
 ```
 
-Either way, `SKILL.md` finds its script through `${CLAUDE_SKILL_DIR}`, so the skill works wherever it's installed. It also sets `disable-model-invocation: true`, which keeps the skill out of Claude's skill list: it costs no context tokens and only runs when you type the command.
+However it's installed, `SKILL.md` finds its script through `${CLAUDE_SKILL_DIR}`, so the skill works wherever it's installed. It also sets `disable-model-invocation: true`, which keeps the skill out of Claude's skill list: it costs no context tokens and only runs when you type the command.
+
+#### Upgrade
+
+Pull in the directory you cloned it to:
+
+```bash
+git -C ~/.claude/skills/context-treemap pull   # or .claude/skills/context-treemap
+```
+
+A live page that's already running keeps the old script until you run the command again with `--restart`.
 
 ## Usage
 

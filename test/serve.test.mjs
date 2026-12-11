@@ -100,7 +100,7 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
   try {
     const [url, ...rest] = cli('--serve', '--no-open', '--history', 'none').split('\n');
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-    assert.match(rest.join('\n'), /^# Context usage$/m, 'summary printed after the URL');
+    assert.match(rest.join('\n'), /^# Context treemap$/m, 'summary printed after the URL');
     assert.ok(existsSync(statePath));
 
     const pageRes = await get(url);

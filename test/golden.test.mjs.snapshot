@@ -4256,7 +4256,7 @@ exports[`saved interactive /context output 1`] = `
 `;
 
 exports[`summary of a live session with a recorded first request 1`] = `
-# Context usage
+# Context treemap
 fixture-model · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.341)
 Sizes are tokens unless a section says otherwise.
 
@@ -4316,7 +4316,7 @@ Servers whose tools are loaded only when Claude needs them. Sizes are what all t
 `;
 
 exports[`summary with history: never-fired skills and never-called servers 1`] = `
-# Context usage
+# Context treemap
 fixture-model · 41.2k / 200k (21%) · saved /context output
 Sizes are tokens unless a section says otherwise.
 
