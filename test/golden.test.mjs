@@ -154,13 +154,15 @@ test('a reworded section heading raises a warning instead of failing silently', 
 
 // Run on a copy of the fixture transcript `sessionId` that `edit` (text -> text) changed, in a home of its own.
 // `opts` go to run, e.g. a `cwd`.
-function runEdited(sessionId, edit, { args = ['--history', 'none'], ...opts } = {}) {
+// `extra`: more transcripts to put in the project folder, by file name.
+function runEdited(sessionId, edit, { args = ['--history', 'none'], extra = {}, ...opts } = {}) {
   const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
   try {
     const dir = join(tmpHome, '.claude', 'projects', '-fixture-project');
     mkdirSync(dir, { recursive: true });
     const src = readFileSync(join(home, '.claude', 'projects', '-fixture-project', sessionId + '.jsonl'), 'utf8');
     writeFileSync(join(dir, sessionId + '.jsonl'), edit(src));
+    for (const [name, text] of Object.entries(extra)) writeFileSync(join(dir, name), text);
     return run(args, { sessionId, home: tmpHome, ...opts });
   } finally {
     rmSync(tmpHome, { recursive: true, force: true });
@@ -524,6 +526,17 @@ test('summary carries every category and the start-split warnings', () => {
   for (const n of data.nodes) assert.match(summary, new RegExp('^- ' + n.name.replace(/[()]/g, '\\$&') + ': ', 'm'));
   assert.match(summary, /^## Check the start split$/m);
   assert.match(summary, /no "Skills" section/);
+});
+
+// Only the live server follows /clear: a static run with the old session's ID shows that session, with no drift notes.
+test('a static run after /clear shows the session it names', () => {
+  const data = runEdited('fixture-exact', (src) => src, {
+    args: ['--history', 'none', '--static'],
+    extra: { 'fixture-cleared.jsonl': JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'fixture-cleared',
+      sessions: [{ type: 'claude_code_session', id: 'fixture-exact', via: 'clear' }] }) + '\n' },
+  });
+  assert.match(data.header[1], /^30k \//);
+  assert.ok(!data.header.some((h) => /\/clear|newer \/context|model changed/.test(h)), data.header.join(' | '));
 });
 
 // The header names the model of the latest reply: /model can change it after /context ran, and with it the window.

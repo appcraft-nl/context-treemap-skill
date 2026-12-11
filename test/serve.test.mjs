@@ -88,6 +88,8 @@ const nodesWithContent = (model) => {
 };
 const tokens = (xs) => xs.reduce((s, x) => s + x.tokens, 0);
 const SUMMARY = /^Summary of the earlier conversation/;
+// The header line of each way the page can drift from its /context snapshot that only a live server can show.
+const NEWER_CONTEXT = 'newer /context output: run with --serve again to use it';
 
 const line = (o) => JSON.stringify({ sessionId: 'fixture-exact', cwd: '/work/fixture-project', timestamp: '2026-01-15T09:03:00.000Z', ...o }) + '\n';
 
@@ -149,7 +151,7 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
       .find((o) => typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage'));
     appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: ctx.message.content } }));
     const third = await events.next();
-    assert.match(third.header.at(-1), /newer \/context output/);
+    assert.equal(third.header.at(-1), NEWER_CONTEXT);
     assert.equal((await get(url + 'summary')).status, 409);
     events.close();
     const url2 = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
@@ -203,7 +205,7 @@ test('--serve follows the session that /clear starts', async () => {
     const ctx = readFileSync(fixtureSession, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
       .find((o) => typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage'));
     appendFileSync(join(dir, 'fixture-cleared.jsonl'), cleared({ type: 'user', message: { role: 'user', content: ctx.message.content } }));
-    assert.match((await events.next()).header.at(-1), /newer \/context output/);
+    assert.equal((await events.next()).header.at(-1), NEWER_CONTEXT);
     assert.equal((await get(url + 'summary')).status, 409);
     events.close();
   } finally {
@@ -301,7 +303,7 @@ test('a model switch shows on the live page but does not make /summary ask for a
     appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: 'Switched' } })
       + line({ type: 'assistant', message: { id: 'm8', model: 'other-model', role: 'assistant', content: [{ type: 'text', text: 'Yes.' }],
         usage: { input_tokens: 10, cache_read_input_tokens: 30090, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
-    assert.match((await events.next()).header.at(-1), /^model changed since \/context/);
+    assert.equal((await events.next()).header.at(-1), 'model changed since /context (was fixture-model): the window size may differ; run /context, then the treemap again');
     assert.equal((await get(url + 'summary')).status, 200, 'a new server would read the same /context');
     events.close();
   } finally {
