@@ -93,7 +93,7 @@ const NEWER_CONTEXT = 'newer /context output: run with --serve again to use it';
 
 const line = (o) => JSON.stringify({ sessionId: 'fixture-exact', cwd: '/work/fixture-project', timestamp: '2026-01-15T09:03:00.000Z', ...o }) + '\n';
 
-test('--serve pushes transcript changes to the page and stops on --stop', async () => {
+test('--serve pushes transcript changes to the page and stops on --stop', async (t) => {
   const { transcript, statePath, cli, cleanup } = sandbox();
   try {
     const [url, ...rest] = cli('--serve', '--no-open', '--history', 'none').split('\n');
@@ -152,6 +152,7 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: ctx.message.content } }));
     const third = await events.next();
     assert.equal(third.header.at(-1), NEWER_CONTEXT);
+    t.assert.snapshot(third.header); // golden: the header with the newer-/context note
     assert.equal((await get(url + 'summary')).status, 409);
     events.close();
     const url2 = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
@@ -168,7 +169,7 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
   }
 });
 
-test('--serve follows the session that /clear starts', async () => {
+test('--serve follows the session that /clear starts', async (t) => {
   const { dir, statePath, statePathOf, cli, cleanup } = sandbox();
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
@@ -201,11 +202,14 @@ test('--serve follows the session that /clear starts', async () => {
     // The categories still come from the old session's /context: the header says so, but a new server would read the
     // same snapshot, so /summary doesn't ask for one. A /context run in the new session does.
     assert.ok(after.header.includes('following the session /clear started; start categories from the earlier /context'), after.header.join(' | '));
+    t.assert.snapshot(after.header); // golden: the header with the /clear note
     assert.equal((await get(url + 'summary')).status, 200);
     const ctx = readFileSync(fixtureSession, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
       .find((o) => typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage'));
     appendFileSync(join(dir, 'fixture-cleared.jsonl'), cleared({ type: 'user', message: { role: 'user', content: ctx.message.content } }));
-    assert.equal((await events.next()).header.at(-1), NEWER_CONTEXT);
+    const newer = (await events.next()).header;
+    assert.equal(newer.at(-1), NEWER_CONTEXT);
+    t.assert.snapshot(newer); // golden: both notes, after /clear
     assert.equal((await get(url + 'summary')).status, 409);
     events.close();
   } finally {
@@ -317,7 +321,7 @@ test('--restart replaces the server on the same port, so an open page reconnects
   }
 });
 
-test('a model switch shows on the live page but does not make /summary ask for a new server', async () => {
+test('a model switch shows on the live page but does not make /summary ask for a new server', async (t) => {
   const { transcript, cli, cleanup } = sandbox();
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
@@ -326,7 +330,9 @@ test('a model switch shows on the live page but does not make /summary ask for a
     appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: 'Switched' } })
       + line({ type: 'assistant', message: { id: 'm8', model: 'other-model', role: 'assistant', content: [{ type: 'text', text: 'Yes.' }],
         usage: { input_tokens: 10, cache_read_input_tokens: 30090, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
-    assert.equal((await events.next()).header.at(-1), 'model changed since /context (was fixture-model): the window size may differ; run /context, then the treemap again');
+    const switched = (await events.next()).header;
+    assert.equal(switched.at(-1), 'model changed since /context (was fixture-model): the window size may differ; run /context, then the treemap again');
+    t.assert.snapshot(switched); // golden: the header with the model note
     assert.equal((await get(url + 'summary')).status, 200, 'a new server would read the same /context');
     events.close();
   } finally {

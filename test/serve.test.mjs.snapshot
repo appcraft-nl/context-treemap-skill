@@ -1,0 +1,36 @@
+exports[`--serve follows the session that /clear starts 1`] = `
+[
+  "fixture-model",
+  "20k / 200k (10%)",
+  "exact, last reply at 09:03 AM",
+  "following the session /clear started; start categories from the earlier /context"
+]
+`;
+
+exports[`--serve follows the session that /clear starts 2`] = `
+[
+  "fixture-model",
+  "20k / 200k (10%)",
+  "exact, last reply at 09:03 AM",
+  "following the session /clear started; start categories from the earlier /context",
+  "newer /context output: run with --serve again to use it"
+]
+`;
+
+exports[`--serve pushes transcript changes to the page and stops on --stop 1`] = `
+[
+  "fixture-model",
+  "30k / 200k (15%)",
+  "exact, last reply at 09:03 AM",
+  "newer /context output: run with --serve again to use it"
+]
+`;
+
+exports[`a model switch shows on the live page but does not make /summary ask for a new server 1`] = `
+[
+  "other-model",
+  "30k / 200k (15%)",
+  "exact, last reply at 09:03 AM",
+  "model changed since /context (was fixture-model): the window size may differ; run /context, then the treemap again"
+]
+`;
