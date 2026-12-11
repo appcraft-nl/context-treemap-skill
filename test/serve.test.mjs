@@ -111,7 +111,7 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
 
     const events = subscribe(url + 'events');
     const first = await events.next();
-    assert.match(first.header[1], /^30k \//); // the fixture's last reply: 29,990 in + 40 out
+    assert.match(first.usage, /^30k \//); // the fixture's last reply: 29,990 in + 40 out
     // The details go out once, as their own event, before the model; the model itself leaves them out.
     assert.equal(first.details, undefined);
     assert.ok(events.details && typeof events.details === 'object', 'no details event on connect');
@@ -176,7 +176,7 @@ test('--serve follows the session that /clear starts', async (t) => {
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     const events = subscribe(url + 'events');
-    assert.match((await events.next()).header[1], /^30k \//);
+    assert.match((await events.next()).usage, /^30k \//);
 
     // /clear: a new transcript in the same project, whose derived-from record names this session.
     const cleared = (o) => line({ sessionId: 'fixture-cleared', ...o });
@@ -187,7 +187,7 @@ test('--serve follows the session that /clear starts', async (t) => {
       + cleared({ type: 'assistant', message: { id: 'c1', role: 'assistant', content: [{ type: 'text', text: 'Hello.' }],
         usage: { input_tokens: 10, cache_read_input_tokens: 19990, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
     const after = await events.next();
-    assert.match(after.header[1], /^20k \//, 'the page shows the new session');
+    assert.match(after.usage, /^20k \//, 'the page shows the new session');
 
     // The server now belongs to the new session: --serve there reuses it, and the old session has none.
     assert.ok(existsSync(statePathOf('fixture-cleared')) && !existsSync(statePath));
@@ -233,13 +233,13 @@ test('--serve follows two /clears in a row, even between two polls', async () =>
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     const events = subscribe(url + 'events');
-    assert.match((await events.next()).header[1], /^30k \//);
+    assert.match((await events.next()).usage, /^30k \//);
     // The second session's transcript is written first, so one listing of the folder finds the third before the second.
     writeFileSync(join(dir, 'fixture-third.jsonl'), clearedFrom('fixture-second', 'fixture-third', 15000));
     writeFileSync(join(dir, 'fixture-second.jsonl'), clearedFrom('fixture-exact', 'fixture-second', 20000));
     let model = await events.next();
-    if (/^20k \//.test(model.header[1])) model = await events.next(); // it may pass through the second on the way
-    assert.match(model.header[1], /^15k \//, 'the page shows the newest session');
+    if (/^20k \//.test(model.usage)) model = await events.next(); // it may pass through the second on the way
+    assert.match(model.usage, /^15k \//, 'the page shows the newest session');
     assert.ok(existsSync(statePathOf('fixture-third')) && !existsSync(statePathOf('fixture-second')) && !existsSync(statePath));
     events.close();
   } finally {
@@ -255,9 +255,9 @@ test('--serve reads a transcript again when it is rewritten after a /clear', asy
     await events.next();
     const file = join(dir, 'fixture-cleared.jsonl');
     writeFileSync(file, clearedFrom('fixture-exact', 'fixture-cleared', 20000, 'A long first prompt that the rewrite drops'));
-    assert.match((await events.next()).header[1], /^20k \//);
+    assert.match((await events.next()).usage, /^20k \//);
     writeFileSync(file, clearedFrom('fixture-exact', 'fixture-cleared', 12000, 'Short'));
-    assert.match((await events.next()).header[1], /^12k \//, 'the shorter rewrite is read from the start');
+    assert.match((await events.next()).usage, /^12k \//, 'the shorter rewrite is read from the start');
     events.close();
   } finally {
     cleanup();

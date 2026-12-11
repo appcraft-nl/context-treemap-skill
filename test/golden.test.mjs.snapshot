@@ -2,9 +2,10 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
 {
   "header": [
     "fixture-model",
-    "41.2k / 200k (21%)",
     "saved /context output"
   ],
+  "headerNotes": {},
+  "usage": "41.2k / 200k (21%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -246,7 +247,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -269,7 +270,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
     {
       "title": "Loaded MCP tools by server",
       "hue": 12,
-      "note": "Full schemas currently in context.",
+      "note": "Tools whose full definition is in context right now.",
       "rows": [
         {
           "name": "acme · 2 tools",
@@ -314,7 +315,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
     {
       "title": "Deferred MCP servers",
       "hue": 24,
-      "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
+      "note": "Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.",
       "rows": [
         {
           "name": "claude.ai › Notes · 6 tools",
@@ -374,9 +375,9 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       ]
     },
     {
-      "title": "Skills fired",
+      "title": "Skills used",
       "hue": 55,
-      "note": "Times each skill was invoked, by Claude or as a slash command.",
+      "note": "How often each skill was used, by Claude or as a slash command.",
       "rows": [
         {
           "name": "demo-skill",
@@ -394,9 +395,9 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       ]
     },
     {
-      "title": "Never fired: skills",
+      "title": "Unused skills",
       "hue": 55,
-      "note": "Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session. 3 more skills were not listed by /context and could not be checked; run with --fresh for the full list.",
+      "note": "Installed skills not used in 5 sessions across all projects. The size is what each one adds to every session just by being listed. 3 more skills could not be checked because /context did not list them; run with --fresh for the full list.",
       "rows": [
         {
           "name": "idle-skill · Project",
@@ -406,13 +407,13 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       ]
     },
     {
-      "title": "Never called: MCP servers",
+      "title": "Unused MCP servers",
       "hue": 12,
-      "note": "Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded. 1 more servers were not listed by /context and could not be checked.",
+      "note": "Connected servers whose tools were not called in 5 sessions across all projects. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest, not counting its instructions, which /context does not size per server. Hover over a row to see the size with all its tools loaded. 1 more servers could not be checked because /context did not list them.",
       "rows": [
         {
           "name": "ledger · 2 tools",
-          "title": "ledger: ≈20 per session (0 loaded, 2 deferred); 1.4k if all tools were loaded",
+          "title": "ledger: ≈20 every session (0 tools loaded, 2 deferred); 1.4k if all its tools were loaded",
           "value": 20,
           "ref": "server:ledger",
           "tools": 2
@@ -453,9 +454,10 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
 {
   "header": [
     "fixture-model",
-    "22.9k / 200k (11%)",
     "saved /context output"
   ],
+  "headerNotes": {},
+  "usage": "22.9k / 200k (11%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -697,7 +699,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -720,7 +722,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
     {
       "title": "MCP tool schemas by server",
       "hue": 12,
-      "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
+      "note": "What all of each server's tools would take up if loaded. Most tools are deferred: only their name is in context until Claude needs one, so removing a server saves much less than this.",
       "rows": [
         {
           "name": "acme · 3 tools",
@@ -833,9 +835,9 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       ]
     },
     {
-      "title": "Skills fired",
+      "title": "Skills used",
       "hue": 55,
-      "note": "Times each skill was invoked, by Claude or as a slash command.",
+      "note": "How often each skill was used, by Claude or as a slash command.",
       "rows": [
         {
           "name": "demo-skill",
@@ -853,9 +855,9 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       ]
     },
     {
-      "title": "Never fired: skills",
+      "title": "Unused skills",
       "hue": 55,
-      "note": "Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session.",
+      "note": "Installed skills not used in 5 sessions across all projects. The size is what each one adds to every session just by being listed.",
       "rows": [
         {
           "name": "idle-skill · Project",
@@ -870,13 +872,13 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       ]
     },
     {
-      "title": "Never called: MCP servers",
+      "title": "Unused MCP servers",
       "hue": 12,
-      "note": "Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools (this /context output does not say which tools are loaded, so all are counted as deferred). Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.",
+      "note": "Connected servers whose tools were not called in 5 sessions across all projects. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest (this /context output does not say which tools are loaded, so all count as deferred), not counting its instructions, which /context does not size per server. Hover over a row to see the size with all its tools loaded.",
       "rows": [
         {
           "name": "ledger · 1 tools",
-          "title": "ledger: ≈6 per session (0 loaded, 1 deferred); 700 if all tools were loaded",
+          "title": "ledger: ≈6 every session (0 tools loaded, 1 deferred); 700 if all its tools were loaded",
           "value": 6,
           "ref": "server:ledger",
           "tools": 1
@@ -917,9 +919,10 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
 {
   "header": [
     "fixture-model",
-    "30k / 200k (15%)",
     "exact, last reply at 09:02 AM"
   ],
+  "headerNotes": {},
+  "usage": "30k / 200k (15%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -1287,7 +1290,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -1310,7 +1313,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
     {
       "title": "Messages",
       "hue": 330,
-      "note": "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.",
+      "note": "This conversation so far. The total is exact; how it divides over these rows is a close estimate.",
       "rows": [
         {
           "name": "Images",
@@ -1364,7 +1367,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
     {
       "title": "MCP tool schemas by server",
       "hue": 12,
-      "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
+      "note": "What all of each server's tools would take up if loaded. Most tools are deferred: only their name is in context until Claude needs one, so removing a server saves much less than this.",
       "rows": [
         {
           "name": "acme · 3 tools",
@@ -1510,9 +1513,10 @@ exports[`live session with API usage (exact split) 1`] = `
 {
   "header": [
     "fixture-model",
-    "30k / 200k (15%)",
     "exact, last reply at 09:02 AM"
   ],
+  "headerNotes": {},
+  "usage": "30k / 200k (15%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -1880,7 +1884,7 @@ exports[`live session with API usage (exact split) 1`] = `
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -1903,7 +1907,7 @@ exports[`live session with API usage (exact split) 1`] = `
     {
       "title": "Messages",
       "hue": 330,
-      "note": "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.",
+      "note": "This conversation so far. The total is exact; how it divides over these rows is a close estimate.",
       "rows": [
         {
           "name": "Images",
@@ -1957,7 +1961,7 @@ exports[`live session with API usage (exact split) 1`] = `
     {
       "title": "Loaded MCP tools by server",
       "hue": 12,
-      "note": "Full schemas currently in context.",
+      "note": "Tools whose full definition is in context right now.",
       "rows": [
         {
           "name": "acme · 2 tools",
@@ -2002,7 +2006,7 @@ exports[`live session with API usage (exact split) 1`] = `
     {
       "title": "Deferred MCP servers",
       "hue": 24,
-      "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
+      "note": "Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.",
       "rows": [
         {
           "name": "claude.ai › Notes · 6 tools",
@@ -2095,10 +2099,13 @@ exports[`live session with a recorded first request (start split from api-reques
 {
   "header": [
     "fixture-model",
-    "30k / 200k (15%)",
     "exact, last reply at 09:02 AM",
     "start split from the first request (Claude Code 2.1.341)"
   ],
+  "headerNotes": {
+    "start split from the first request (Claude Code 2.1.341)": "How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate."
+  },
+  "usage": "30k / 200k (15%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -2510,7 +2517,7 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -2533,7 +2540,7 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "title": "Messages",
       "hue": 330,
-      "note": "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.",
+      "note": "This conversation so far. The total is exact; how it divides over these rows is a close estimate.",
       "rows": [
         {
           "name": "Images",
@@ -2587,7 +2594,7 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "title": "Loaded MCP tools by server",
       "hue": 12,
-      "note": "Full schemas currently in context.",
+      "note": "Tools whose full definition is in context right now.",
       "rows": [
         {
           "name": "acme · 2 tools",
@@ -2632,7 +2639,7 @@ exports[`live session with a recorded first request (start split from api-reques
     {
       "title": "Deferred MCP servers",
       "hue": 24,
-      "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
+      "note": "Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.",
       "rows": [
         {
           "name": "claude.ai › Notes · 6 tools",
@@ -2855,9 +2862,10 @@ exports[`live session without usage (estimated split) 1`] = `
 {
   "header": [
     "fixture-model",
-    "≈24k / 200k (12%)",
     "estimated, transcript at 09:02 AM"
   ],
+  "headerNotes": {},
+  "usage": "≈24k / 200k (12%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -3216,7 +3224,7 @@ exports[`live session without usage (estimated split) 1`] = `
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -3239,7 +3247,7 @@ exports[`live session without usage (estimated split) 1`] = `
     {
       "title": "Messages",
       "hue": 330,
-      "note": "Estimated from the transcript (≈ chars/4); it has no usage figures yet.",
+      "note": "This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).",
       "rows": [
         {
           "name": "Images",
@@ -3293,7 +3301,7 @@ exports[`live session without usage (estimated split) 1`] = `
     {
       "title": "Loaded MCP tools by server",
       "hue": 12,
-      "note": "Full schemas currently in context.",
+      "note": "Tools whose full definition is in context right now.",
       "rows": [
         {
           "name": "acme · 2 tools",
@@ -3338,7 +3346,7 @@ exports[`live session without usage (estimated split) 1`] = `
     {
       "title": "Deferred MCP servers",
       "hue": 24,
-      "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
+      "note": "Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.",
       "rows": [
         {
           "name": "claude.ai › Notes · 6 tools",
@@ -3431,9 +3439,10 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
 {
   "header": [
     "fixture-model",
-    "22.9k / 200k (11%)",
     "saved /context output"
   ],
+  "headerNotes": {},
+  "usage": "22.9k / 200k (11%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -3675,7 +3684,7 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -3698,7 +3707,7 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
     {
       "title": "MCP tool schemas by server",
       "hue": 12,
-      "note": "Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.",
+      "note": "What all of each server's tools would take up if loaded. Most tools are deferred: only their name is in context until Claude needs one, so removing a server saves much less than this.",
       "rows": [
         {
           "name": "acme · 3 tools",
@@ -3844,9 +3853,10 @@ exports[`saved interactive /context output 1`] = `
 {
   "header": [
     "fixture-model",
-    "41.2k / 200k (21%)",
     "saved /context output"
   ],
+  "headerNotes": {},
+  "usage": "41.2k / 200k (21%)",
   "nodes": [
     {
       "name": "System prompt",
@@ -4088,7 +4098,7 @@ exports[`saved interactive /context output 1`] = `
     {
       "title": "Not in context",
       "hue": 210,
-      "note": "Not part of the used total.",
+      "note": "Room left in the window, and tools that are available but not loaded. None of this counts toward the total.",
       "rows": [
         {
           "name": "Free space",
@@ -4111,7 +4121,7 @@ exports[`saved interactive /context output 1`] = `
     {
       "title": "Loaded MCP tools by server",
       "hue": 12,
-      "note": "Full schemas currently in context.",
+      "note": "Tools whose full definition is in context right now.",
       "rows": [
         {
           "name": "acme · 2 tools",
@@ -4156,7 +4166,7 @@ exports[`saved interactive /context output 1`] = `
     {
       "title": "Deferred MCP servers",
       "hue": 24,
-      "note": "Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.",
+      "note": "Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.",
       "rows": [
         {
           "name": "claude.ai › Notes · 6 tools",
@@ -4264,13 +4274,13 @@ Sizes are tokens unless a section says otherwise.
 - Tools loaded this session: 800 (Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session.)
 
 ## Not in context
-Not part of the used total.
+Room left in the window, and tools that are available but not loaded. None of this counts toward the total.
 - MCP tools (deferred): 18k if loaded (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Free space: 137k
 - Autocompact buffer: 33k
 
 ## Messages
-From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply.
+This conversation so far. The total is exact; how it divides over these rows is a close estimate.
 - Images: 1.7k
 - Your messages & commands: 784
 - Tool calls › acme: 655
@@ -4282,7 +4292,7 @@ From the API's token counts per reply: exact per step, split within a step by �
 - System reminders & attachments: 49
 
 ## Loaded MCP tools by server
-Full schemas currently in context.
+Tools whose full definition is in context right now.
 - acme · 2 tools: 1.7k
 - claude.ai › Notes · 1 tools: 500 (claude_ai_Notes)
 
@@ -4292,7 +4302,7 @@ Full schemas currently in context.
 - list_notes (Notes): 500 (mcp__claude_ai_Notes__list_notes)
 
 ## Deferred MCP servers
-Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.
+Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.
 - claude.ai › Notes · 6 tools: 7.5k (claude_ai_Notes)
 - acme · 4 tools: 5.2k
 - widgets · 3 tools: 4.1k
@@ -4320,13 +4330,13 @@ Sizes are tokens unless a section says otherwise.
 - Messages: 20k
 
 ## Not in context
-Not part of the used total.
+Room left in the window, and tools that are available but not loaded. None of this counts toward the total.
 - MCP tools (deferred): 18k if loaded (Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.)
 - Free space: 126k
 - Autocompact buffer: 33k
 
 ## Loaded MCP tools by server
-Full schemas currently in context.
+Tools whose full definition is in context right now.
 - acme · 2 tools: 1.7k
 - claude.ai › Notes · 1 tools: 500 (claude_ai_Notes)
 
@@ -4336,7 +4346,7 @@ Full schemas currently in context.
 - list_notes (Notes): 500 (mcp__claude_ai_Notes__list_notes)
 
 ## Deferred MCP servers
-Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.
+Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.
 - claude.ai › Notes · 6 tools: 7.5k (claude_ai_Notes)
 - acme · 4 tools: 5.2k
 - widgets · 3 tools: 4.1k
@@ -4348,17 +4358,17 @@ Cost if every tool were loaded. Only the names are in context now, so removing o
 - plugin-x:lint: 250
 - idle-skill: 150
 
-## Skills fired
-Times each skill was invoked, by Claude or as a slash command.
+## Skills used
+How often each skill was used, by Claude or as a slash command.
 - demo-skill: 4
 - lint: 2
 - pdf-tools: 1
 
-## Never fired: skills
-Loaded skills not invoked in 5 sessions (all). Size is what each costs in the skill listing of every session. 3 more skills were not listed by /context and could not be checked; run with --fresh for the full list.
+## Unused skills
+Installed skills not used in 5 sessions across all projects. The size is what each one adds to every session just by being listed. 3 more skills could not be checked because /context did not list them; run with --fresh for the full list.
 - idle-skill · Project: 150
 
-## Never called: MCP servers
-Connected servers with no tool calls in 5 sessions (all). Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded. 1 more servers were not listed by /context and could not be checked.
-- ledger · 2 tools: 20 (ledger: ≈20 per session (0 loaded, 2 deferred); 1.4k if all tools were loaded)
+## Unused MCP servers
+Connected servers whose tools were not called in 5 sessions across all projects. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest, not counting its instructions, which /context does not size per server. Hover over a row to see the size with all its tools loaded. 1 more servers could not be checked because /context did not list them.
+- ledger · 2 tools: 20 (ledger: ≈20 every session (0 tools loaded, 2 deferred); 1.4k if all its tools were loaded)
 `;

@@ -104,7 +104,7 @@ test('estimated split counts attachments sent to the model, like the exact split
 
 test('exact split weighs redacted thinking like thinking when the reply has no thinking_tokens', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-redacted' });
-  assert.match(data.header[2], /^exact/);
+  assert.match(data.header[1], /^exact/);
   const parts = data.nodes.find((n) => n.name === 'Messages').children;
   assert.ok(parts.find((c) => c.name === 'Thinking').value > 0, 'redacted thinking got no share of the reply');
 });
@@ -137,6 +137,7 @@ test('the recorded first request explains the whole start of the context', () =>
 test('the start split names the Claude Code version and raises no warning when every section is found', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   assert.match(data.header.at(-1), /start split from the first request \(Claude Code 2\.1\.341\)/);
+  assert.match(data.headerNotes[data.header.at(-1)], /first request it sent/, 'the header item explains itself on hover');
   assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'));
 });
 
@@ -303,7 +304,7 @@ test('a never-called server with deferred tools /context does not list gives no 
   // studio is in the deferred list only: /context didn't connect to it, so its schemas were never sized.
   const data = runEdited('fixture-request', (src) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__studio__publish\\nmcp__widgets__render'),
     { args: ['--history', 'all', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
-  const studio = section(data, 'Never called: MCP servers')?.rows.find((r) => r.name.startsWith('studio'));
+  const studio = section(data, 'Unused MCP servers')?.rows.find((r) => r.name.startsWith('studio'));
   assert.ok(studio, JSON.stringify(data.sidebar.map((s) => s.title)));
   assert.ok(!/\b0 if all tools were loaded/.test(studio.title), studio.title);
   assert.match(studio.title, /unknown/);
@@ -327,7 +328,7 @@ test('a server /context does not list still shows with the tools the first reque
   assert.equal(tool.value, Math.round(data.details['tool:mcp__studio__publish'].tokens * ratio));
   assert.equal(tool.estimated, 1);
   // The page and the summary mark it in one place each.
-  assert.match(summary, /- studio · 1 tools: ≈\S+ \(studio: estimated from the definitions the first request sent; \/context did not list this server\)/);
+  assert.match(summary, /- studio · 1 tools: ≈\S+ \(studio: estimated, because \/context did not list this server\)/);
 });
 
 test('a deferred tool /context does not list has no size, rather than a size of 0', () => {
@@ -339,7 +340,7 @@ test('a deferred tool /context does not list has no size, rather than a size of 
   const studio = section(data, 'Deferred MCP servers').rows.find((r) => r.name.startsWith('studio'));
   assert.equal(studio.name, 'studio · 1 tools');
   assert.equal(studio.unsized, 1);
-  assert.match(summary, /- studio · 1 tools: unknown \(studio: \/context did not list this server, so the size of its schemas is unknown\)/);
+  assert.match(summary, /- studio · 1 tools: unknown \(studio: size unknown, because \/context did not list this server\)/);
 });
 
 test('MCP server instructions get one tile per server, and server groups point at their details', () => {
@@ -582,7 +583,7 @@ test('a static run after /clear shows the session it names', () => {
     extra: { 'fixture-cleared.jsonl': JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'fixture-cleared',
       sessions: [{ type: 'claude_code_session', id: 'fixture-exact', via: 'clear' }] }) + '\n' },
   });
-  assert.match(data.header[1], /^30k \//);
+  assert.match(data.usage, /^30k \//);
   assert.ok(!data.header.some((h) => /\/clear|newer \/context|model changed/.test(h)), data.header.join(' | '));
 });
 

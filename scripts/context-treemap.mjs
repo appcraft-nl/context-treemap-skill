@@ -1047,9 +1047,9 @@ function mcpSplit(live) {
 }
 
 // A server's cost if all its tools were loaded, as far as /context sized them.
-const fullCost = (s) => (!s.unsized ? fmt(s.full) + ' if all tools were loaded'
-  : s.unsized === s.deferred && !s.loaded ? 'cost if all tools were loaded unknown: /context did not list this server'
-  : 'at least ' + fmt(s.full) + ' if all tools were loaded; /context did not size ' + s.unsized + ' of its deferred tools');
+const fullCost = (s) => (!s.unsized ? fmt(s.full) + ' if all its tools were loaded'
+  : s.unsized === s.deferred && !s.loaded ? 'size with all its tools loaded unknown, because /context did not list this server'
+  : 'at least ' + fmt(s.full) + ' if all its tools were loaded (/context gave no size for ' + s.unsized + ' of them)');
 
 // What each MCP server costs every session, as opposed to what its full schemas would cost if loaded.
 // A deferred tool is in context only as its name (mcp__server__tool) until ToolSearch loads it.
@@ -1129,9 +1129,9 @@ const rowSize = (r) => (r.unsized && r.unsized === r.tools ? 'unknown'
   : (r.estimated ? '≈' : r.unsized ? '≥' : '') + fmt(r.value) + (r.ifLoaded ? ' if loaded' : ''));
 const rowTools = (r, n) => (!r.tools ? 'this tool' : n === r.tools ? 'this server' : n + ' of its tools');
 const rowTitle = (r) => (r.title || r.name)
-  + (r.estimated ? ': estimated from the definitions the first request sent; /context did not list ' + rowTools(r, r.estimated) : '')
-  + (!r.unsized ? '' : r.unsized === r.tools ? ': /context did not list this server, so the size of its schemas is unknown'
-    : ': /context did not size ' + rowTools(r, r.unsized));
+  + (r.estimated ? ': estimated, because /context did not list ' + rowTools(r, r.estimated) : '')
+  + (!r.unsized ? '' : r.unsized === r.tools ? ': size unknown, because /context did not list this server'
+    : ': /context gave no size for ' + rowTools(r, r.unsized));
 const NOTES = {
   loaded: 'Tools whose full schema is in context.',
   loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',
@@ -1140,6 +1140,7 @@ const NOTES = {
   messagesEstimated: 'This conversation now, since the last compaction. Estimated from the transcript (≈ chars/4).',
   toolsLoadedExact: 'Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session.',
   toolsLoadedEstimated: 'Full definitions of tools that ToolSearch loaded, sized from /context, or that became available during the session.',
+  startSplit: 'How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate.',
   atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
@@ -1212,11 +1213,11 @@ function startWarnings(live) {
   const missing = expected.filter(([name, expect]) => expect && !names.has(name)).map(([name]) => name);
   const warnings = [];
   if (missing.length) warnings.push('The first request has no ' + missing.map((n) => '"' + n + '"').join(', ')
-    + ' section, and no later attachment sent one, though this session should have one: ' + cc
-    + ' may have reworded its heading (add the new wording to START_SECTIONS), so that text is probably counted under Environment & session' + verified);
+    + ' section, though this session should have one. ' + cc
+    + ' may have reworded its heading, so that text is probably counted under Environment & session' + verified);
   const env = live.start.find((p) => p.name === 'Environment & session')?.value ?? 0;
-  if (total && env / total > 0.25) warnings.push('Environment & session is ' + Math.round(100 * env / total) + '% of the start, more than usual: '
-    + cc + ' may have changed a section heading the split looks for' + verified);
+  if (total && env / total > 0.25) warnings.push('Environment & session is ' + Math.round(100 * env / total) + '% of the start, more than usual. '
+    + cc + ' may have reworded a section heading, so text from another section may be counted here' + verified);
   return warnings;
 }
 // A bucket or tool leaf names the content the live page can show for it (see tileItems); the static page ignores it.
@@ -1283,13 +1284,13 @@ function sidebarSections(cats, live, history, skillRef) {
   const catRows = (pick) => cats.filter((c) => c.value > 0 && pick(c.name)).sort(byValue)
     .map((c) => (isDeferredCategory(c.name) ? { name: c.name, title: NOTES.deferred, value: c.value, ifLoaded: true } : { name: c.name, value: c.value }));
   add('Categories', 210, catRows((n) => !outOfContext(n)), undefined, { copyOfNodes: true });
-  add('Not in context', 210, catRows(outOfContext), 'Not part of the used total.', { copyOfNodes: true, off: true });
+  add('Not in context', 210, catRows(outOfContext), 'Room left in the window, and tools that are available but not loaded. None of this counts toward the total.', { copyOfNodes: true, off: true });
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
       ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children), ref: g.ref })) : [m])).sort(byValue);
     add('Messages', 330, rows, live.exact
-      ? "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply."
-      : 'Estimated from the transcript (≈ chars/4); it has no usage figures yet.');
+      ? 'This conversation so far. The total is exact; how it divides over these rows is a close estimate.'
+      : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
   }
   const split = mcpSplit(live), servers = split ?? mcp.servers;
   // A size from a tool's definition rather than /context is `estimated`.
@@ -1301,41 +1302,41 @@ function sidebarSections(cats, live, history, skillRef) {
   const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full, ...(t.estimated && { estimated: 1 }) })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll && !split) {
-    add('MCP tool schemas by server', 12, serverRows(listedTools), 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
+    add('MCP tool schemas by server', 12, serverRows(listedTools), 'What all of each server\'s tools would take up if loaded. Most tools are deferred: only their name is in context until Claude needs one, so removing a server saves much less than this.');
     add('Heaviest MCP tool schemas', 12, toolRows(listedTools));
   } else {
-    add('Loaded MCP tools by server', 12, serverRows((s) => s.loaded), split
-      ? 'Full schemas currently in context: sent with the first request, or loaded since. Sized by /context; ≈ marks a size estimated from the definition, for a server /context did not list.'
-      : 'Full schemas currently in context.');
+    add('Loaded MCP tools by server', 12, serverRows((s) => s.loaded), 'Tools whose full definition is in context right now.'
+      + (split ? ' ≈ marks an estimated size.' : ''));
     add('Heaviest loaded MCP tools', 12, toolRows((s) => s.loaded));
     add('Deferred MCP servers', 24, servers.filter((s) => s.deferred.count)
       .map((s) => ({ ...serverRow(s.name, s.deferred.count, s.deferred.value), ...(s.deferred.unsized.length && { unsized: s.deferred.unsized.length }) })).sort(byValue),
-    'Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.');
-    if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Cost if loaded; only the name is in context now.');
+    'Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.');
+    if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Size if loaded. Right now only the name is in context.');
   }
   add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).map((c) => ({ ...c, ref: skillRef(c.full) })).sort(byValue).slice(0, 12));
   if (history) sections.push(...usageSections(history, findUnused(history, servers), skillRef, !split && mcp.guessed));
   return sections;
 }
 function usageSections(history, u, skillRef, guessed) {
-  const scope = 'in ' + history.sessions + ' sessions (' + history.scope + (history.days ? ', last ' + history.days + ' days' : '') + ')';
-  const hint = history.scope === 'all' ? '' : ' Skills and servers used only in other projects show up here; try --history all.';
+  const scope = 'in ' + history.sessions + ' sessions ' + (history.scope === 'all' ? 'across all projects' : 'of this project')
+    + (history.days ? ' from the last ' + history.days + ' days' : '');
+  const hint = history.scope === 'all' ? '' : ' Ones used only in other projects show up here too; run with --history all to count those.';
   const sections = [
-    { title: 'Skills fired', hue: 55, note: 'Times each skill was invoked, by Claude or as a slash command.',
+    { title: 'Skills used', hue: 55, note: 'How often each skill was used, by Claude or as a slash command.',
       rows: u.fired.map((s) => ({ name: s.name, value: s.uses, ref: skillRef(s.name) })).sort(byValue) },
-    { title: 'Never fired: skills', hue: 55,
-      note: 'Loaded skills not invoked ' + scope + '. Size is what each costs in the skill listing of every session.' + hint
-        + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills were not listed by /context and could not be checked; run with --fresh for the full list.' : ''),
+    { title: 'Unused skills', hue: 55,
+      note: 'Installed skills not used ' + scope + '. The size is what each one adds to every session just by being listed.' + hint
+        + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills could not be checked because /context did not list them; run with --fresh for the full list.' : ''),
       rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value, ref: skillRef(s.full ?? s.name) })).sort(byValue) },
-    { title: 'Never called: MCP servers', hue: 12,
-      note: 'Connected servers with no tool calls ' + scope + '. Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools'
-        + (guessed ? ' (this /context output does not say which tools are loaded, so all are counted as deferred)' : '')
-        + '. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.' + hint
-        + (u.unlistedServers ? ' ' + u.unlistedServers + ' more servers were not listed by /context and could not be checked.' : ''),
+    { title: 'Unused MCP servers', hue: 12,
+      note: 'Connected servers whose tools were not called ' + scope + '. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest'
+        + (guessed ? ' (this /context output does not say which tools are loaded, so all count as deferred)' : '')
+        + ', not counting its instructions, which /context does not size per server. Hover over a row to see the size with all its tools loaded.' + hint
+        + (u.unlistedServers ? ' ' + u.unlistedServers + ' more servers could not be checked because /context did not list them.' : ''),
       rows: u.servers.map((s) => serverRow(s.name, s.loaded + s.deferred, s.value,
-        s.name + ': ≈' + fmt(s.value) + ' per session (' + s.loaded + ' loaded, ' + s.deferred + ' deferred); ' + fullCost(s))).sort(byValue) },
+        s.name + ': ≈' + fmt(s.value) + ' every session (' + s.loaded + ' tools loaded, ' + s.deferred + ' deferred); ' + fullCost(s))).sort(byValue) },
   ].filter((s) => s.rows.length);
-  if (!u.skills.length && !u.servers.length && !u.unlistedSkills && !u.unlistedServers) sections.push({ note: 'Every loaded skill and MCP server was used ' + scope + '.', rows: [] });
+  if (!u.skills.length && !u.servers.length && !u.unlistedSkills && !u.unlistedServers) sections.push({ note: 'Every installed skill and connected MCP server was used ' + scope + '.', rows: [] });
   return sections;
 }
 
@@ -1364,13 +1365,18 @@ function buildData(live) {
   const details = new Map(live?.details), skillRef = addSkillDetails(details);
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live);
+  const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
   const data = {
     header: live
-      ? [live.model ?? meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
+      ? [live.model ?? meta.Model,
         live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
-        ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : []),
+        ...(startSplit ? [startSplit] : []),
         ...drift.map((d) => d.text)]
-      : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
+      : [meta.Model, fresh ? 'fresh session' : 'saved /context output'],
+    // Hover text for header items, by their text; not in the summary.
+    headerNotes: startSplit ? { [startSplit]: NOTES.startSplit } : {},
+    // The used total and the window, shown over the sidebar's context bar rather than in the header.
+    usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)' : meta.Tokens,
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef)),
     sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, skillRef)],
     // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
@@ -1512,6 +1518,7 @@ function page(data, live) {
   header { grid-column: 1 / -1; display:flex; gap:20px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
   header h1 { font-size:14px; margin:0; font-weight:600; }
   header .stat { color:var(--dim); }
+  header .stat [title] { text-decoration:underline dotted; text-underline-offset:3px; cursor:help; }
   header label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
   #crumbs { color:var(--dim); margin-left:auto; }
   #crumbs a { color:var(--fg); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
@@ -1535,6 +1542,14 @@ function page(data, live) {
   .row.off .bar i { box-shadow:inset 0 0 0 1px var(--c); border-radius:2px;
     background:repeating-linear-gradient(-45deg, var(--c) 0 2px, transparent 2px 5px); opacity:.6; }
   .note { color:var(--dim); font-size:12px; }
+  #ctxbar { margin-bottom:14px; }
+  #ctxbar .cap { display:flex; justify-content:space-between; gap:10px; color:var(--dim); font-size:12px; margin-bottom:5px; }
+  #ctxbar .segs { display:flex; gap:1px; height:12px; }
+  #ctxbar .segs i { flex:var(--w) 1 0; min-width:1px; height:100%; background:var(--c); }
+  #ctxbar .segs i:first-child { border-radius:3px 0 0 3px; } #ctxbar .segs i:last-child { border-radius:0 3px 3px 0; }
+  #ctxbar .segs i.free { background:none; box-shadow:inset 0 0 0 1px var(--line); }
+  #ctxbar .segs i.off { box-shadow:inset 0 0 0 1px var(--c); opacity:.6;
+    background:repeating-linear-gradient(-45deg, var(--c) 0 2px, transparent 2px 5px); }
   [data-ref] { cursor:pointer; } .row[data-ref]:hover .n, .link:hover { text-decoration:underline; text-underline-offset:2px; }
   #detail:empty { display:none; }
   #detail { border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:14px; background:#1d212a; }
@@ -1601,7 +1616,7 @@ function page(data, live) {
   <span id="crumbs"></span>
   <span id="live" hidden><i></i><span></span></span>
 </header>
-<aside id="side"><div id="detail"></div><div id="sections"></div></aside>
+<aside id="side"><div id="ctxbar"></div><div id="detail"></div><div id="sections"></div></aside>
 <div id="grip" title="Drag to resize; double-click to reset"></div>
 <div id="wrap"><canvas id="c"></canvas></div>
 <div id="tip"></div>
@@ -1807,6 +1822,7 @@ addEventListener('keydown', (e) => {
 });
 function crumbs() {
   const el = document.getElementById('crumbs'); el.innerHTML = '';
+  if (!viewRoot.parent) return; // only once zoomed in: the context bar shows the total
   path(viewRoot).forEach((n, i, a) => {
     const s = document.createElement(i < a.length - 1 ? 'a' : 'span'); s.textContent = n.name + ' (' + fmt(n.value) + ')';
     if (i < a.length - 1) s.onclick = () => go(n);
@@ -1816,7 +1832,9 @@ function crumbs() {
 
 // ---------- header and sidebar ----------
 function panels() {
-  document.getElementById('stat').textContent = DATA.header.filter(Boolean).join(' · ');
+  document.getElementById('stat').innerHTML = DATA.header.filter(Boolean)
+    .map((h) => (DATA.headerNotes?.[h] ? '<span title="' + esc(DATA.headerNotes[h]) + '">' + esc(h) + '</span>' : esc(h))).join(' · ');
+  contextBar();
   const side = document.getElementById('side'), scroll = side.scrollTop;
   document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
@@ -1824,6 +1842,23 @@ function panels() {
       + s.rows.map((r) => row(r, mx, s.hue, { attrs: refAttr(r.ref), off: s.off })).join('');
   }).join('');
   side.scrollTop = scroll;
+}
+// The whole window as one bar: the categories in context, largest first and in their treemap colors, then the free
+// space left empty and the autocompact buffer hatched like the rows not in context. Deferred categories take no room.
+function contextBar() {
+  const inContext = DATA.nodes.filter((n) => !n.deferred && !n.empty && n.value > 0); // in treemap order, for hueFor
+  const used = [...inContext].sort((a, b) => b.value - a.value);
+  const empty = (name) => DATA.nodes.find((n) => n.name === name && n.value > 0);
+  const free = empty('Free space'), buffer = empty('Autocompact buffer');
+  const usedTotal = used.reduce((s, n) => s + n.value, 0), total = usedTotal + (free?.value ?? 0) + (buffer?.value ?? 0);
+  const el = document.getElementById('ctxbar');
+  if (!total) { el.innerHTML = ''; return; }
+  const seg = (n, cls, hue) => n && n.value > 0 ? '<i' + (cls ? ' class="' + cls + '"' : '') + ' style="--w:' + n.value
+    + (hue != null ? ';--c:' + hue : '') + '" title="' + esc(n.name + ': ' + fmt(n.value) + ' (' + (100 * n.value / total).toFixed(1) + '%)') + '"></i>' : '';
+  const usage = DATA.usage ?? fmt(usedTotal) + ' / ' + fmt(total) + ' (' + Math.round(100 * usedTotal / total) + '%)';
+  el.innerHTML = '<div class="cap"><span>Context window</span><span>' + esc(usage) + '</span></div>'
+    + '<div class="segs">' + used.map((n) => seg(n, '', 'hsl(' + hueFor(n.name, inContext.indexOf(n)) + ' 62% 46%)')).join('')
+    + seg(free, 'free') + seg(buffer, 'off', 'hsl(210 60% 55%)') + '</div>';
 }
 const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
 // A sidebar row \`r\` (see rowSize): name, size and a bar scaled to the section's largest value \`mx\`. An \`off\` row is
@@ -2109,12 +2144,13 @@ if (LIVE) {
 
 // The page model as short Markdown, printed after the path so Claude can report the numbers without reading the page.
 // The categories are the top level of the treemap; the other sidebar sections carry the breakdowns.
-function summary({ header, nodes, sidebar }) {
+function summary({ header, usage, nodes, sidebar }) {
   const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
-  const out = ['# Context usage', header.filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
+  const [model, ...rest] = header; // the used total goes after the model, as the header had it before the context bar
+  const out = ['# Context usage', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
     '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];
   const off = nodes.filter((n) => n.deferred || n.empty);
-  if (off.length) out.push('', '## Not in context', 'Not part of the used total.', ...off.map(nodeLine));
+  if (off.length) out.push('', '## Not in context', sidebar.find((s) => s.off)?.note ?? 'None of this counts toward the total.', ...off.map(nodeLine));
   for (const s of sidebar.filter((s) => !s.copyOfNodes)) {
     out.push('', ...(s.title ? ['## ' + s.title] : []), ...(s.note ? [s.note] : []),
       ...s.rows.map((r) => { const title = rowTitle(r); return '- ' + r.name + ': ' + rowSize(r) + (r.name.includes(title) ? '' : ' (' + title + ')'); }));
