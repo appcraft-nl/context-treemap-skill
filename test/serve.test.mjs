@@ -303,10 +303,33 @@ test('a server `claude -p /context` missed is sized by a later run in the backgr
     const events = subscribe(url + 'events');
     const acme = (m) => m.sidebar.find((s) => s.title === 'Loaded MCP tools by server')?.rows.find((r) => r.name.startsWith('acme'));
     let model = await events.next();
-    while (acme(model)?.label) model = await events.next();
+    while (acme(model)?.estimated) model = await events.next();
     assert.equal(acme(model).value, 1700, JSON.stringify(acme(model))); // fetch and search, as /context sizes them
     assert.match((await get(url + 'summary')).body, /- acme · 2 tools: 1\.7k\n/);
     events.close();
+  } finally {
+    cleanup();
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+// Some servers never connect for `claude -p`: a server restarted in the same session doesn't check again for them.
+test('a server that missed the same MCP servers before does not recheck them', { skip: process.platform === 'win32' }, async () => {
+  // Every run misses acme, whose fetch tool the first request sent in full; each run is counted.
+  const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-partial-')), partial = join(scratch, 'context.md');
+  writeFileSync(partial, readFileSync(join(here, 'fixtures', 'context-print.md'), 'utf8').split('\n').filter((l) => !l.includes('mcp__acme__')).join('\n'));
+  const runs = join(scratch, 'runs');
+  const { cli, cleanup } = sandbox('fixture-request', { claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + partial + '\'', env: { CONTEXT_TREEMAP_RECHECK_MS: '50' } });
+  const count = () => (existsSync(runs) ? readFileSync(runs, 'utf8').length : 0);
+  const settle = async () => { // until no run has started for a while
+    for (let n = -1; n !== count(); await new Promise((r) => setTimeout(r, 600))) n = count();
+    return count();
+  };
+  try {
+    cli('--serve', '--fresh', '--no-open', '--history', 'none');
+    assert.equal(await settle(), 3, 'the first run and two rechecks');
+    cli('--restart', '--fresh', '--no-open', '--history', 'none');
+    assert.equal(await settle(), 4, 'only the first run of the new server');
   } finally {
     cleanup();
     rmSync(scratch, { recursive: true, force: true });

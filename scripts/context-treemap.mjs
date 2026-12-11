@@ -982,7 +982,8 @@ function addSkillDetails(details) {
   return refFor;
 }
 
-// MCP servers, each as { name, loaded: tools, deferred: { tools, count, value } }, the same for both /context formats:
+// MCP servers, each as { name, loaded: tools, deferred: { tools, unsized, count, value } }, the same for both /context
+// formats (`unsized`: the full names of deferred tools of unknown size, which mcpSplit adds; counted, but not in `value`):
 // - interactive /context lists the loaded tools and only counts the deferred ones per server ("Other MCP tools, by
 //   server"), so `deferred.tools` is empty and `count`/`value` come from that table;
 // - `claude -p /context` lists every tool in one table (`listsAll`) and can't say which are loaded; with deferral on,
@@ -991,7 +992,7 @@ function mcpModel(tables, categories) {
   const toolsTable = tables['MCP Tools'], deferredTable = tables['Other MCP tools, by server'];
   const listsAll = !deferredTable, guessed = listsAll && categories.some((c) => c.name === 'MCP tools (deferred)' && c.value > 0);
   const servers = new Map();
-  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], count: 0, value: 0 } }).get(name);
+  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name);
   for (const r of toolsTable?.rows ?? []) {
     const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, ref: 'tool:' + r.Tool, value: num(r[toolsTable.tokens]) };
     if (!guessed) s.loaded.push(tool);
@@ -1017,14 +1018,15 @@ const missingServers = (live) => (fresh && mcpSplit(live)?.filter((s) => s.loade
 // `mcp.servers`, or null when /context already says so (interactive) or the transcript can't (no recorded first request).
 // A tool is loaded when the first request sent its full schema, or it became available or ToolSearch loaded it since.
 // Sizes come from /context; a tool it doesn't list (its server wasn't connected for `claude -p`) is sized from its
-// definition if loaded (`estimated`), else counted without a size (`unsized`). A tool /context lists that the request doesn't name stays deferred.
+// definition if loaded (`estimated`), else counted by name only, in `deferred.unsized`. A tool /context lists that the
+// request doesn't name stays deferred.
 function mcpSplit(live) {
   if (!mcp.guessed || !live?.details) return null;
   const known = [...live.details.values()].filter((d) => d.kind === 'tool' && d.name.startsWith('mcp__'));
   if (!known.length) return null;
   const isLoaded = (full) => { const d = live.details.get('tool:' + full); return live.loaded.has(full) || !!d && (!d.deferred || !!d.loaded); };
   const servers = new Map();
-  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], count: 0, value: 0 } }).get(name);
+  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name);
   const place = (s, tool) => {
     if (isLoaded(tool.full)) s.loaded.push(tool);
     else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
@@ -1038,7 +1040,8 @@ function mcpSplit(live) {
     if (toolSize.has(d.name)) continue;
     const [group, name] = toolGroup(d.name);
     const tool = { name, full: d.name, ref: 'tool:' + d.name };
-    place(server(group), isLoaded(d.name) ? { ...tool, value: Math.round((d.tokens ?? 0) * ratio), estimated: true } : { ...tool, value: 0, unsized: true });
+    if (isLoaded(d.name)) place(server(group), { ...tool, value: Math.round((d.tokens ?? 0) * ratio), estimated: true });
+    else { const def = server(group).deferred; def.unsized.push(d.name); def.count++; }
   }
   return [...servers.values()];
 }
@@ -1056,10 +1059,10 @@ function serverCosts(servers = mcp.servers) {
   const AVG_TOOL_NAME = 20; // chars after "mcp__server__", for the deferred tools interactive /context only counts
   return servers.map((s) => ({
     name: s.name, loaded: s.loaded.length, deferred: s.deferred.count,
-    value: sum(s.loaded) + sum(s.deferred.tools, (t) => nameTok(t.full))
-      + (s.deferred.count - s.deferred.tools.length) * nameTok('mcp__' + s.name + '__' + 'x'.repeat(AVG_TOOL_NAME)),
+    value: sum(s.loaded) + sum(s.deferred.tools, (t) => nameTok(t.full)) + sum(s.deferred.unsized, nameTok)
+      + (s.deferred.count - s.deferred.tools.length - s.deferred.unsized.length) * nameTok('mcp__' + s.name + '__' + 'x'.repeat(AVG_TOOL_NAME)),
     full: sum(s.loaded) + s.deferred.value,
-    unsized: s.deferred.tools.filter((t) => t.unsized).length, // deferred tools of unknown size, not in `full`
+    unsized: s.deferred.unsized.length, // deferred tools of unknown size, not in `full`
   }));
 }
 
@@ -1117,8 +1120,18 @@ function findUnused(history, servers) {
 }
 
 // ---------- the page model ----------
-const ifLoaded = (value) => fmt(value) + ' if loaded'; // a deferred size: what loading every tool would cost
-const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value, ref: serverRef(name) });
+const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value, ref: serverRef(name), tools });
+// A sidebar row's size and hover text, as the page and the summary show them, from its flags: `estimated`, the number
+// of tools sized from their definitions because /context did not list them; `unsized`, the number of tools of unknown
+// size, not in `value`; `ifLoaded`, a deferred size (what loading every tool would cost). `tools` is a server row's
+// tool count. The page gets these functions as they are.
+const rowSize = (r) => (r.unsized && r.unsized === r.tools ? 'unknown'
+  : (r.estimated ? '≈' : r.unsized ? '≥' : '') + fmt(r.value) + (r.ifLoaded ? ' if loaded' : ''));
+const rowTools = (r, n) => (!r.tools ? 'this tool' : n === r.tools ? 'this server' : n + ' of its tools');
+const rowTitle = (r) => (r.title || r.name)
+  + (r.estimated ? ': estimated from the definitions the first request sent; /context did not list ' + rowTools(r, r.estimated) : '')
+  + (!r.unsized ? '' : r.unsized === r.tools ? ': /context did not list this server, so the size of its schemas is unknown'
+    : ': /context did not size ' + rowTools(r, r.unsized));
 const NOTES = {
   loaded: 'Tools whose full schema is in context.',
   loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',
@@ -1261,14 +1274,14 @@ function categoryNode(c, live, counted, skillRef) {
   }
 }
 
-// Sidebar sections: { title, hue, note, off, rows: [{ name, title, value, label }] }. `off` marks rows that are not
-// tokens in context; a row's `label` stands in for its size.
+// Sidebar sections: { title, hue, note, off, rows: [{ name, title, value, ref, ...flags }] }. `off` marks rows that are
+// not tokens in context; rowSize and rowTitle read the flags.
 function sidebarSections(cats, live, history, skillRef) {
   const sections = [];
   const add = (title, hue, rows, note, extra) => { if (rows.length) sections.push({ title, hue, note, rows, ...extra }); };
   // The summary prints the categories from the nodes, with their notes (copyOfNodes).
   const catRows = (pick) => cats.filter((c) => c.value > 0 && pick(c.name)).sort(byValue)
-    .map((c) => (isDeferredCategory(c.name) ? { name: c.name, title: NOTES.deferred, value: c.value, label: ifLoaded(c.value) } : { name: c.name, value: c.value }));
+    .map((c) => (isDeferredCategory(c.name) ? { name: c.name, title: NOTES.deferred, value: c.value, ifLoaded: true } : { name: c.name, value: c.value }));
   add('Categories', 210, catRows((n) => !outOfContext(n)), undefined, { copyOfNodes: true });
   add('Not in context', 210, catRows(outOfContext), 'Not part of the used total.', { copyOfNodes: true, off: true });
   if (live) {
@@ -1279,15 +1292,13 @@ function sidebarSections(cats, live, history, skillRef) {
       : 'Estimated from the transcript (≈ chars/4); it has no usage figures yet.');
   }
   const split = mcpSplit(live), servers = split ?? mcp.servers;
-  // A size from a tool's definition rather than /context is marked with ≈.
-  const ESTIMATED = ': estimated from the definitions the first request sent; /context did not list ';
-  const approx = (row, est, what) => (est ? { ...row, title: row.title + ESTIMATED + what, label: '≈' + fmt(row.value) } : row);
+  // A size from a tool's definition rather than /context is `estimated`.
   const serverRows = (pick) => servers.map((s) => ({ s, tools: pick(s) })).filter((x) => x.tools.length)
     .map(({ s, tools }) => {
       const n = tools.filter((t) => t.estimated).length;
-      return approx(serverRow(s.name, tools.length, sum(tools)), n, n === tools.length ? 'this server' : n + ' of its tools');
+      return { ...serverRow(s.name, tools.length, sum(tools)), ...(n && { estimated: n }) };
     }).sort(byValue);
-  const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => approx({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full }, t.estimated, 'this tool')))
+  const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full, ...(t.estimated && { estimated: 1 }) })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll && !split) {
     add('MCP tool schemas by server', 12, serverRows(listedTools), 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
@@ -1298,8 +1309,7 @@ function sidebarSections(cats, live, history, skillRef) {
       : 'Full schemas currently in context.');
     add('Heaviest loaded MCP tools', 12, toolRows((s) => s.loaded));
     add('Deferred MCP servers', 24, servers.filter((s) => s.deferred.count)
-      .map((s) => serverRow(s.name, s.deferred.count, s.deferred.value,
-        s.deferred.value ? s.name : s.name + ': /context did not list this server, so the size of its schemas is unknown')).sort(byValue),
+      .map((s) => ({ ...serverRow(s.name, s.deferred.count, s.deferred.value), ...(s.deferred.unsized.length && { unsized: s.deferred.unsized.length }) })).sort(byValue),
     'Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.');
     if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Cost if loaded; only the name is in context now.');
   }
@@ -1444,9 +1454,16 @@ async function serve() {
   }
   // `claude -p /context` can run before a slow MCP server connects, leaving its sizes estimated (≈). While a server is
   // missing, run it again in the background a few times, and take a run that lists every server the current one does
-  // and more of the missing ones. Some servers never connect for `claude -p`, so it stops after RECHECKS tries.
+  // and more of the missing ones. Some servers never connect for `claude -p`, so it stops after RECHECKS tries, and
+  // remembers the servers still missing next to the state file (which stopping a server removes): a new server of the
+  // session that misses the same ones skips the rechecks. That expires after RECHECK_TTL, as a server may connect later.
   async function recheckContext() {
-    const RECHECKS = 2, waitMs = Number(process.env[RECHECK_ENV]) || 20e3;
+    const RECHECKS = 2, RECHECK_TTL = 60 * 60 * 1000 /* 1 hour */, waitMs = Number(process.env[RECHECK_ENV]) || 20e3;
+    const path = statePath.replace(/\.json$/, '.rechecked.json'), missing = () => JSON.stringify(missingServers(live).sort());
+    try {
+      const done = JSON.parse(readFileSync(path, 'utf8'));
+      if (done.missing === missing() && Date.now() - done.time < RECHECK_TTL) return;
+    } catch {} // none yet
     for (let i = 0; i < RECHECKS && missingServers(live).length; i++) {
       await new Promise((r) => setTimeout(r, waitMs).unref());
       const text = await runContext().catch(() => null), ctx = text && contextModel(text);
@@ -1454,6 +1471,7 @@ async function serve() {
       const names = new Set(ctx.mcp.servers.map((s) => s.name));
       if (mcp.servers.every((s) => names.has(s.name)) && missingServers(live).some((n) => names.has(n))) { md = text; loadContext(ctx); publish(); }
     }
+    if (missingServers(live).length) writeFileSync(path, JSON.stringify({ missing: missing(), time: Date.now() }));
   }
   // The state file that makes --serve in the session find this server; another server may have replaced it.
   const claimState = () => writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey() }));
@@ -1803,22 +1821,23 @@ function panels() {
   document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
     return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '')
-      + s.rows.map((r) => row(r.name, r.title || r.name, r.value, mx, s.hue, refAttr(r.ref), s.off, r.label)).join('');
+      + s.rows.map((r) => row(r, mx, s.hue, { attrs: refAttr(r.ref), off: s.off })).join('');
   }).join('');
   side.scrollTop = scroll;
 }
 const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
-// A sidebar row: name, size (or \`label\`) and a bar scaled to the section's largest value \`mx\`. An \`off\` row is not
-// tokens in context: dimmed, with an outlined, hatched bar.
+// A sidebar row \`r\` (see rowSize): name, size and a bar scaled to the section's largest value \`mx\`. An \`off\` row is
+// not tokens in context: dimmed, with an outlined, hatched bar. \`attrs\` go on the row's element.
 const bar = (value, mx, hue) => '<div class="bar"><i style="width:' + (100 * value / mx) + '%;--c:hsl(' + hue + ' 60% 55%)"></i></div>';
-const row = (name, title, value, mx, hue, attrs = '', off = false, label) => '<div class="row' + (off ? ' off' : '') + '"' + attrs
-  + '><span class="n" title="' + esc(title) + '">' + esc(name) + '</span><span class="v">' + esc(label ?? fmt(value)) + '</span>' + bar(value, mx, hue) + '</div>';
+const row = (r, mx, hue, { attrs = '', off = false } = {}) => '<div class="row' + (off ? ' off' : '') + '"' + attrs
+  + '><span class="n" title="' + esc(rowTitle(r)) + '">' + esc(r.name) + '</span><span class="v">' + esc(rowSize(r)) + '</span>' + bar(r.value, mx, hue) + '</div>';
 
 // ---------- details: what a tool, MCP server or skill is made of ----------
 let openRef = null;
 const estTok = ${estTok}; // the script's own ≈ chars/4 estimate
 const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
 const serverLabel = ${serverLabel};
+const rowSize = ${rowSize}, rowTools = ${rowTools}, rowTitle = ${rowTitle};
 function openDetail(ref) {
   openRef = ref; view = null; renderDetail();
   if (ref) document.getElementById('side').scrollTop = 0;
@@ -1897,7 +1916,7 @@ function renderContent() { // the sidebar summary
   const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
   el.innerHTML = head + '<p class="note">' + countLine(list) + ', as the tile counts them</p>'
     + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
-    + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row(x.summary || '#' + (x.i + 1), x.summary, x.tokens, mx, ITEM_HUE, ' data-item="' + x.i + '"')).join('') : '');
+    + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row({ name: x.summary || '#' + (x.i + 1), title: x.summary, value: x.tokens }, mx, ITEM_HUE, { attrs: ' data-item="' + x.i + '"' })).join('') : '');
 }
 
 // ---------- the dialog ----------
@@ -2091,14 +2110,14 @@ if (LIVE) {
 // The page model as short Markdown, printed after the path so Claude can report the numbers without reading the page.
 // The categories are the top level of the treemap; the other sidebar sections carry the breakdowns.
 function summary({ header, nodes, sidebar }) {
-  const nodeLine = (n) => '- ' + n.name + ': ' + (n.deferred ? ifLoaded(n.value) : fmt(n.value)) + (n.note ? ' (' + n.note + ')' : '');
+  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
   const out = ['# Context usage', header.filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
     '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];
   const off = nodes.filter((n) => n.deferred || n.empty);
   if (off.length) out.push('', '## Not in context', 'Not part of the used total.', ...off.map(nodeLine));
   for (const s of sidebar.filter((s) => !s.copyOfNodes)) {
     out.push('', ...(s.title ? ['## ' + s.title] : []), ...(s.note ? [s.note] : []),
-      ...s.rows.map((r) => '- ' + r.name + ': ' + (r.label ?? fmt(r.value)) + (r.title && !r.name.includes(r.title) ? ' (' + r.title + ')' : '')));
+      ...s.rows.map((r) => { const title = rowTitle(r); return '- ' + r.name + ': ' + rowSize(r) + (r.name.includes(title) ? '' : ' (' + title + ')'); }));
   }
   return out.join('\n');
 }

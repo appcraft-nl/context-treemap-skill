@@ -260,7 +260,7 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 18000,
-          "label": "18k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -275,13 +275,15 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
           "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 2
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 1
         }
       ]
     },
@@ -318,25 +320,29 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 6
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 4
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 3
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 2
         }
       ]
     },
@@ -408,7 +414,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
           "name": "ledger · 2 tools",
           "title": "ledger: ≈20 per session (0 loaded, 2 deferred); 1.4k if all tools were loaded",
           "value": 20,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 2
         }
       ]
     }
@@ -704,7 +711,7 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 20600,
-          "label": "21k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -719,25 +726,29 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
           "name": "acme · 3 tools",
           "title": "acme",
           "value": 4100,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 3
         },
         {
           "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
           "value": 1400,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 2
         },
         {
           "name": "widgets · 1 tools",
           "title": "widgets",
           "value": 1300,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 1
         },
         {
           "name": "ledger · 1 tools",
           "title": "ledger",
           "value": 700,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 1
         }
       ]
     },
@@ -867,7 +878,8 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
           "name": "ledger · 1 tools",
           "title": "ledger: ≈6 per session (0 loaded, 1 deferred); 700 if all tools were loaded",
           "value": 6,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 1
         }
       ]
     }
@@ -1289,7 +1301,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 17579,
-          "label": "18k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -1358,25 +1370,29 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
           "name": "acme · 3 tools",
           "title": "acme",
           "value": 4100,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 3
         },
         {
           "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
           "value": 1400,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 2
         },
         {
           "name": "widgets · 1 tools",
           "title": "widgets",
           "value": 1300,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 1
         },
         {
           "name": "ledger · 1 tools",
           "title": "ledger",
           "value": 700,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 1
         }
       ]
     },
@@ -1878,7 +1894,7 @@ exports[`live session with API usage (exact split) 1`] = `
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 18000,
-          "label": "18k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -1947,13 +1963,15 @@ exports[`live session with API usage (exact split) 1`] = `
           "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 2
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 1
         }
       ]
     },
@@ -1990,25 +2008,29 @@ exports[`live session with API usage (exact split) 1`] = `
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 6
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 4
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 3
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 2
         }
       ]
     },
@@ -2502,7 +2524,7 @@ exports[`live session with a recorded first request (start split from api-reques
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 18000,
-          "label": "18k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -2571,13 +2593,15 @@ exports[`live session with a recorded first request (start split from api-reques
           "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 2
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 1
         }
       ]
     },
@@ -2614,25 +2638,29 @@ exports[`live session with a recorded first request (start split from api-reques
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 6
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 4
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 3
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 2
         }
       ]
     },
@@ -3202,7 +3230,7 @@ exports[`live session without usage (estimated split) 1`] = `
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 18000,
-          "label": "18k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -3271,13 +3299,15 @@ exports[`live session without usage (estimated split) 1`] = `
           "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 2
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 1
         }
       ]
     },
@@ -3314,25 +3344,29 @@ exports[`live session without usage (estimated split) 1`] = `
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 6
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 4
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 3
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 2
         }
       ]
     },
@@ -3655,7 +3689,7 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 20600,
-          "label": "21k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -3670,25 +3704,29 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
           "name": "acme · 3 tools",
           "title": "acme",
           "value": 4100,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 3
         },
         {
           "name": "claude.ai › Notes · 2 tools",
           "title": "claude_ai_Notes",
           "value": 1400,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 2
         },
         {
           "name": "widgets · 1 tools",
           "title": "widgets",
           "value": 1300,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 1
         },
         {
           "name": "ledger · 1 tools",
           "title": "ledger",
           "value": 700,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 1
         }
       ]
     },
@@ -4064,7 +4102,7 @@ exports[`saved interactive /context output 1`] = `
           "name": "MCP tools (deferred)",
           "title": "Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.",
           "value": 18000,
-          "label": "18k if loaded"
+          "ifLoaded": true
         }
       ],
       "copyOfNodes": true,
@@ -4079,13 +4117,15 @@ exports[`saved interactive /context output 1`] = `
           "name": "acme · 2 tools",
           "title": "acme",
           "value": 1700,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 2
         },
         {
           "name": "claude.ai › Notes · 1 tools",
           "title": "claude_ai_Notes",
           "value": 500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 1
         }
       ]
     },
@@ -4122,25 +4162,29 @@ exports[`saved interactive /context output 1`] = `
           "name": "claude.ai › Notes · 6 tools",
           "title": "claude_ai_Notes",
           "value": 7500,
-          "ref": "server:claude_ai_Notes"
+          "ref": "server:claude_ai_Notes",
+          "tools": 6
         },
         {
           "name": "acme · 4 tools",
           "title": "acme",
           "value": 5200,
-          "ref": "server:acme"
+          "ref": "server:acme",
+          "tools": 4
         },
         {
           "name": "widgets · 3 tools",
           "title": "widgets",
           "value": 4100,
-          "ref": "server:widgets"
+          "ref": "server:widgets",
+          "tools": 3
         },
         {
           "name": "ledger · 2 tools",
           "title": "ledger",
           "value": 1400,
-          "ref": "server:ledger"
+          "ref": "server:ledger",
+          "tools": 2
         }
       ]
     },

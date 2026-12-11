@@ -156,7 +156,8 @@ test('a reworded section heading raises a warning instead of failing silently', 
 // Run on a copy of the fixture transcript `sessionId` that `edit` (text -> text) changed, in a home of its own.
 // `opts` go to run, e.g. a `cwd`.
 // `extra`: more transcripts to put in the project folder, by file name.
-function runEdited(sessionId, edit, { args = ['--history', 'none'], extra = {}, ...opts } = {}) {
+const runEdited = (...a) => runEditedFull(...a).data;
+function runEditedFull(sessionId, edit, { args = ['--history', 'none'], extra = {}, ...opts } = {}) {
   const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
   try {
     const dir = join(tmpHome, '.claude', 'projects', '-fixture-project');
@@ -164,7 +165,7 @@ function runEdited(sessionId, edit, { args = ['--history', 'none'], extra = {}, 
     const src = readFileSync(join(home, '.claude', 'projects', '-fixture-project', sessionId + '.jsonl'), 'utf8');
     writeFileSync(join(dir, sessionId + '.jsonl'), edit(src));
     for (const [name, text] of Object.entries(extra)) writeFileSync(join(dir, name), text);
-    return run(args, { sessionId, home: tmpHome, ...opts });
+    return runFull(args, { sessionId, home: tmpHome, ...opts });
   } finally {
     rmSync(tmpHome, { recursive: true, force: true });
   }
@@ -277,14 +278,14 @@ test('loaded tools leave the deferred schema tiles', () => {
 // `claude -p /context` can't say which MCP tools are loaded; the recorded first request and the tools loaded since can.
 test('the sidebar splits MCP servers into loaded and deferred tools from the transcript', () => {
   const data = run(['--history', 'none', '--fresh'], { sessionId: 'fixture-request', claudeOutput: join(fixtures, 'context-print.md') });
-  const section = (title) => data.sidebar.find((s) => s.title === title)?.rows.map((r) => r.name + ': ' + r.value);
+  const rowsOf = (title) => section(data, title)?.rows.map((r) => r.name + ': ' + r.value);
   // Sent in full by the first request (fetch, create_note) or loaded by ToolSearch since (search), sized by /context.
-  assert.deepEqual(section('Loaded MCP tools by server'), ['acme · 2 tools: 1700', 'claude.ai › Notes · 1 tools: 900']);
-  assert.deepEqual(section('Heaviest loaded MCP tools'), ['search (acme): 1100', 'create_note (Notes): 900', 'fetch (acme): 600']);
+  assert.deepEqual(rowsOf('Loaded MCP tools by server'), ['acme · 2 tools: 1700', 'claude.ai › Notes · 1 tools: 900']);
+  assert.deepEqual(rowsOf('Heaviest loaded MCP tools'), ['search (acme): 1100', 'create_note (Notes): 900', 'fetch (acme): 600']);
   // Deferred stubs in the first request, and list_notes, which the request doesn't name, as /context guesses.
-  assert.deepEqual(section('Deferred MCP servers'), ['acme · 1 tools: 2400', 'widgets · 1 tools: 1300', 'ledger · 1 tools: 700', 'claude.ai › Notes · 1 tools: 500']);
-  assert.deepEqual(section('Heaviest deferred MCP tools'), ['export (acme): 2400', 'render (widgets): 1300', 'balance (ledger): 700', 'list_notes (Notes): 500']);
-  assert.equal(section('MCP tool schemas by server'), undefined);
+  assert.deepEqual(rowsOf('Deferred MCP servers'), ['acme · 1 tools: 2400', 'widgets · 1 tools: 1300', 'ledger · 1 tools: 700', 'claude.ai › Notes · 1 tools: 500']);
+  assert.deepEqual(rowsOf('Heaviest deferred MCP tools'), ['export (acme): 2400', 'render (widgets): 1300', 'balance (ledger): 700', 'list_notes (Notes): 500']);
+  assert.equal(rowsOf('MCP tool schemas by server'), undefined);
 });
 
 test('the sidebar lists categories outside the context apart, a deferred one sized as if loaded', () => {
@@ -294,7 +295,7 @@ test('the sidebar lists categories outside the context apart, a deferred one siz
   assert.ok(outside.off, 'not marked as outside the context');
   assert.ok(outside.rows.some((r) => r.name === 'Free space'), JSON.stringify(outside.rows));
   const deferred = outside.rows.find((r) => /\(deferred\)/.test(r.name));
-  assert.match(deferred.label, /^\S+ if loaded$/);
+  assert.equal(deferred.ifLoaded, true);
   assert.match(summary, /## Not in context\n.*\n(- .*\n)*- MCP tools \(deferred\): \S+ if loaded/);
 });
 
@@ -310,22 +311,35 @@ test('a never-called server with deferred tools /context does not list gives no 
 
 test('a server /context does not list still shows with the tools the first request sent', () => {
   // The request sends a tool of a server that `claude -p /context` didn't connect to: sized from its definition.
-  const data = runEdited('fixture-request', (src) => src.replaceAll('"name":"mcp__acme__fetch"', '"name":"mcp__studio__publish"'),
+  const { data, summary } = runEditedFull('fixture-request', (src) => src.replaceAll('"name":"mcp__acme__fetch"', '"name":"mcp__studio__publish"'),
     { args: ['--history', 'none', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
   const loaded = section(data, 'Loaded MCP tools by server').rows;
   const studio = loaded.find((r) => r.name === 'studio · 1 tools');
   assert.ok(studio && studio.value > 0, JSON.stringify(loaded));
   // Its size is an estimate, marked as one, and corrected by how /context's sizes compare with the estimate for the
   // tools it did size: here create_note, the one other tool the request sent in full.
-  assert.match(studio.label, /^≈/);
-  assert.match(studio.title, /estimated/);
+  assert.equal(studio.estimated, 1);
   const heaviest = section(data, 'Heaviest loaded MCP tools').rows;
   const tool = heaviest.find((r) => r.ref === 'tool:mcp__studio__publish');
   const note = heaviest.find((r) => r.title === 'mcp__claude_ai_Notes__create_note');
   const ratio = note.value / data.details['tool:mcp__claude_ai_Notes__create_note'].tokens;
   assert.notEqual(ratio, 1);
   assert.equal(tool.value, Math.round(data.details['tool:mcp__studio__publish'].tokens * ratio));
-  assert.match(tool.label, /^≈/);
+  assert.equal(tool.estimated, 1);
+  // The page and the summary mark it in one place each.
+  assert.match(summary, /- studio · 1 tools: ≈\S+ \(studio: estimated from the definitions the first request sent; \/context did not list this server\)/);
+});
+
+test('a deferred tool /context does not list has no size, rather than a size of 0', () => {
+  // studio is in the deferred list only: /context didn't connect to it, so its schema was never sized.
+  const { data, summary } = runEditedFull('fixture-request', (src) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__studio__publish\\nmcp__widgets__render'),
+    { args: ['--history', 'none', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
+  const heaviest = section(data, 'Heaviest deferred MCP tools').rows;
+  assert.ok(!heaviest.some((r) => r.ref === 'tool:mcp__studio__publish'), JSON.stringify(heaviest));
+  const studio = section(data, 'Deferred MCP servers').rows.find((r) => r.name.startsWith('studio'));
+  assert.equal(studio.name, 'studio · 1 tools');
+  assert.equal(studio.unsized, 1);
+  assert.match(summary, /- studio · 1 tools: unknown \(studio: \/context did not list this server, so the size of its schemas is unknown\)/);
 });
 
 test('MCP server instructions get one tile per server, and server groups point at their details', () => {
