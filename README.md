@@ -71,8 +71,6 @@ Pull in the directory you cloned it to:
 git -C ~/.claude/skills/context-treemap pull   # or .claude/skills/context-treemap
 ```
 
-A live page that's already running switches to the new script the next time you run the command: the server is replaced on the same port and the page reconnects.
-
 ## Usage
 
 Inside Claude Code, run:

@@ -690,12 +690,15 @@ function callSummary(input) {
 // its port on (PORT_ENV) so that an open page's event stream reconnects.
 // RECHECK_ENV: the wait in ms before each background `claude -p /context` (recheckContext), for the tests.
 // BUILD_ENV: stands in for the script's version, for the tests.
+// HANDOVER_ENV: a file with the /context output of the server that started this one after its script changed.
 const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT', RECHECK_ENV = 'CONTEXT_TREEMAP_RECHECK_MS', BUILD_ENV = 'CONTEXT_TREEMAP_BUILD';
+const HANDOVER_ENV = 'CONTEXT_TREEMAP_HANDOVER';
 const isServer = process.env[SERVER_ENV] === '1';
 const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
 const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
 let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
-const build = process.env[BUILD_ENV] || createHash('sha1').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
+const scriptPath = fileURLToPath(import.meta.url), hashOf = (text) => createHash('sha1').update(text).digest('hex');
+const build = process.env[BUILD_ENV] || hashOf(readFileSync(scriptPath));
 const serverKey = () => JSON.stringify([build, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
@@ -759,7 +762,7 @@ async function launchServer() {
     if (await exited(running.pid)) port = new URL(running.url).port;
   }
   const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], {
+  const child = spawn(process.execPath, [scriptPath, ...args], {
     detached: true, windowsHide: true, stdio: ['ignore', log, log, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1', [PORT_ENV]: port },
   });
   closeSync(log);
@@ -800,7 +803,9 @@ else if (input) md = readFileSync(input, 'utf8');
 else {
   if (sessionFile) readTranscript(sessionFile);
   if (tx.entries && !flag('--fresh')) tx.snapshotAt = tx.entries.findLastIndex(isContextOutput);
+  const handedOver = isServer && process.env[HANDOVER_ENV];
   if (tx.snapshotAt >= 0) md = tx.entries[tx.snapshotAt].message.content;
+  else if (handedOver && existsSync(handedOver)) { ({ md, fresh } = JSON.parse(readFileSync(handedOver, 'utf8'))); rmSync(handedOver); }
   else {
     process.stderr.write('Running `claude -p /context` for the fixed categories …\n');
     md = runContext();
@@ -1424,11 +1429,46 @@ async function serve() {
     }
     else if (path === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      res.write('event: build\ndata: ' + JSON.stringify(build) + '\n\n'); // a page from another version reloads
       sendDetails(res); send(res); // the page may be older than the model
       clients.add(res); keepAlive();
       req.on('close', () => { clients.delete(res); keepAlive(); });
     } else res.writeHead(404).end();
   });
+  // When this script changes (an edit, a pull), hand over to a new server running it. Its size and mtime are checked
+  // every SETTLE_MS; a change is acted on once they have been still that long, so a save in parts restarts once. A
+  // version that doesn't start is not tried again until the script changes once more.
+  const SETTLE_MS = 300, stampOf = () => { try { const s = statSync(scriptPath); return s.size + ':' + s.mtimeMs; } catch { return null; } };
+  let stampSeen = stampOf(), stampTried = stampSeen, changedAt = 0;
+  function checkScript() {
+    const stamp = stampOf();
+    if (stamp !== stampSeen) { stampSeen = stamp; changedAt = Date.now(); return; }
+    if (!stamp || stamp === stampTried || Date.now() - changedAt < SETTLE_MS || handingOver) return;
+    stampTried = stamp;
+    if (hashOf(readFileSync(scriptPath)) !== hash) handOver();
+  }
+  const hash = hashOf(readFileSync(scriptPath)); // the script this server runs (`build` may be BUILD_ENV)
+  // Start this script again as a new server on this port, so the open pages reconnect to it. This one exits once the
+  // new one is listening; if that fails, it takes the port back.
+  let handingOver = false;
+  async function handOver() {
+    if (handingOver) return;
+    handingOver = true;
+    server.close();
+    for (const c of clients) c.end();
+    // The new server takes this one's `claude -p /context` output rather than wait 10–60s for its own.
+    const handover = statePath.replace(/\.json$/, '.handover.json');
+    writeFileSync(handover, JSON.stringify({ md, fresh }));
+    const child = spawn(process.execPath, [scriptPath, ...args], {
+      detached: true, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: { ...process.env, [PORT_ENV]: String(port), [HANDOVER_ENV]: handover },
+    });
+    const ready = await new Promise((r) => { child.once('message', r); child.once('exit', () => r(null)); child.once('error', () => r(null)); });
+    if (ready) { child.removeAllListeners(); child.disconnect(); child.unref(); shutdown(); }
+    rmSync(handover, { force: true });
+    console.error('The changed script did not start a server; this one keeps running.');
+    handingOver = false;
+    await listen(port).catch(shutdown);
+  }
   function keepAlive() { clearTimeout(idle); if (!clients.size) idle = setTimeout(shutdown, IDLE_MS); }
   // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
   // server of its own, this one stops following and keeps its pages until they close.
@@ -1497,6 +1537,7 @@ async function serve() {
   port = server.address().port;
   const url = 'http://127.0.0.1:' + port + '/';
   setInterval(update, POLL_MS);
+  setInterval(checkScript, SETTLE_MS);
   setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
   process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
   keepAlive();
@@ -1632,6 +1673,7 @@ function page(data, live) {
 <script>
 let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
 const LIVE = ${live};
+const BUILD = ${live ? JSON.stringify(build) : 'null'}; // the script version, to reload when the server runs another
 const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
@@ -2144,6 +2186,7 @@ if (LIVE) {
   live.hidden = false;
   events.onopen = () => connected(true);
   events.onerror = () => connected(false);
+  events.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
   events.addEventListener('details', (e) => {
     const details = JSON.parse(e.data);
     if (JSON.stringify(details) === JSON.stringify(DATA.details)) return;

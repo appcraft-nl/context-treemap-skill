@@ -17,13 +17,15 @@ const fixtureSession = join(fixtureDir, 'fixture-exact.jsonl');
 
 // A scratch HOME holding a copy of one fixture session, which the script runs as the current session.
 // `claude`: the stub's shell script after its #! line (default: it fails). `env`: extra environment variables.
-function sandbox(session = 'fixture-exact', { claude, env: extraEnv } = {}) {
+// `copyScript`: run a copy of the script in the sandbox (`script`), so a test can change it.
+function sandbox(session = 'fixture-exact', { claude, env: extraEnv, copyScript } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-serve-'));
   const bin = join(tmp, 'bin'), home = join(tmp, 'home'), dir = join(home, '.claude', 'projects', '-fixture-project');
   mkdirSync(bin); mkdirSync(dir, { recursive: true });
   if (process.platform === 'win32') writeFileSync(join(bin, 'claude.cmd'), '@exit /b 97\r\n');
   else { writeFileSync(join(bin, 'claude'), '#!/bin/sh\n' + (claude ?? 'exit 97') + '\n'); chmodSync(join(bin, 'claude'), 0o755); }
-  const transcript = join(dir, session + '.jsonl');
+  const transcript = join(dir, session + '.jsonl'), scriptPath = copyScript ? join(tmp, 'context-treemap.mjs') : script;
+  if (copyScript) copyFileSync(script, scriptPath);
   copyFileSync(join(fixtureDir, session + '.jsonl'), transcript);
   const env = {
     PATH: [bin, dirname(process.execPath)].join(delimiter),
@@ -33,7 +35,7 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv } = {}) {
     ...extraEnv,
   };
   // `cli.as(id)` runs as another session of the same project, as after /clear.
-  const run = (id, args, more) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id, ...more }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = (id, args, more) => execFileSync(process.execPath, [scriptPath, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id, ...more }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const cli = (...args) => run(session, args);
   cli.as = (id) => (...args) => run(id, args);
   // `cli.env(vars)` runs with more environment variables, e.g. another script version (CONTEXT_TREEMAP_BUILD).
@@ -45,7 +47,7 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv } = {}) {
       try { process.kill(JSON.parse(readFileSync(join(tmp, f), 'utf8')).pid, 'SIGTERM'); } catch {}
     rmSync(tmp, { recursive: true, force: true });
   };
-  return { dir, transcript, statePath, statePathOf, cli, cleanup };
+  return { dir, transcript, statePath, statePathOf, cli, cleanup, script: scriptPath };
 }
 
 // GET with an optional Host header; resolves { status, body }. No keep-alive: a server replaced on the same port
@@ -68,6 +70,7 @@ function subscribe(url) {
       if (!line) continue; // heartbeat
       const data = JSON.parse(line.slice(6));
       if (event.startsWith('event: details\n')) { sub.details = data; continue; }
+      if (event.startsWith('event: build\n')) { sub.build = data; continue; }
       if (waiting.length) waiting.shift()(data); else queue.push(data);
     }
   }));
@@ -76,7 +79,7 @@ function subscribe(url) {
     const t = setTimeout(() => rej(new Error('no SSE event within ' + ms + 'ms')), ms);
     waiting.push((d) => { clearTimeout(t); res(d); });
   }));
-  const sub = { next, close: () => req.destroy(), details: null };
+  const sub = { next, close: () => req.destroy(), details: null, build: null };
   return sub;
 }
 
@@ -375,6 +378,60 @@ test('a new script version replaces the server on the same port, so an open page
     assert.equal(pid(), after);
   } finally {
     cleanup();
+  }
+});
+
+// Waits until `check` returns true, for up to `ms`.
+async function until(check, ms = 8000) {
+  for (const end = Date.now() + ms; !check(); await new Promise((r) => setTimeout(r, 50)))
+    if (Date.now() > end) throw new Error('timed out');
+}
+
+test('the server restarts by itself when its script changes, and tells the page the new version', { skip: process.platform === 'win32' }, async () => {
+  const { statePath, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
+  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0], first = pid();
+    const events = subscribe(url + 'events');
+    await events.next();
+    const build = events.build;
+    assert.match(build ?? '', /^[0-9a-f]{40}$/, 'the stream starts with the script version');
+
+    // A save that doesn't parse leaves the server running.
+    appendFileSync(script, '\nthis is not ( javascript\n');
+    await new Promise((r) => setTimeout(r, 3000));
+    assert.equal(pid(), first, 'a broken script keeps the old server');
+    assert.equal((await get(url + 'summary')).status, 200);
+
+    // Fixing it starts a new server on the same port, which tells the page its new version.
+    writeFileSync(script, readFileSync(join(here, '..', 'scripts', 'context-treemap.mjs'), 'utf8') + '\n// changed\n');
+    await until(() => pid() !== first);
+    events.close();
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).url, url, 'same URL');
+    const again = subscribe(url + 'events');
+    try { await again.next(); assert.ok(again.build && again.build !== build, 'a new version'); } finally { again.close(); }
+    assert.throws(() => process.kill(first, 0), 'the old server is gone');
+  } finally {
+    cleanup();
+  }
+});
+
+test('a restart for a changed script reuses the /context output instead of running it again', { skip: process.platform === 'win32' }, async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-handover-')), runs = join(scratch, 'runs');
+  const context = join(here, 'fixtures', 'context-print.md');
+  const { statePath, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
+  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+  try {
+    const url = cli('--fresh', '--no-open', '--history', 'none').split('\n')[0], first = pid();
+    const summary = (await get(url + 'summary')).body;
+    assert.equal(readFileSync(runs, 'utf8').length, 1);
+    appendFileSync(script, '\n// changed\n');
+    await until(() => pid() !== first);
+    assert.equal(readFileSync(runs, 'utf8').length, 1, 'no second `claude -p /context`');
+    assert.equal((await get(url + 'summary')).body, summary, 'the same page');
+  } finally {
+    cleanup();
+    rmSync(scratch, { recursive: true, force: true });
   }
 });
 
