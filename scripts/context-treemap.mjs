@@ -15,14 +15,13 @@
 //                                     change to the page (SSE); prints its URL and returns
 //            --static                 write a static page even inside a session
 //            --stop                   stop this session's live server
-//            --restart                replace this session's live server with a new one on the same port (the open
-//                                     page reconnects to it), e.g. after updating this script; implies --serve
 //            --editor <name>          editor that skill folders open in: vscode, cursor, windsurf, zed, … or none
 //                                     (default: from $VISUAL or $EDITOR)
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { exec, execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -686,15 +685,18 @@ function callSummary(input) {
 // ---------- --serve and --stop: the launcher ----------
 // `--serve` starts this script again as a detached server (marked by SERVER_ENV) and waits only until it is listening:
 // the server does all the work once, sends back its URL and summary, and keeps running after this process returns.
-// One server per session; its pid, URL and arguments are kept in a state file, so running --serve again reuses it.
-// --restart replaces it anyway, and passes its port on (PORT_ENV) so that an open page's event stream reconnects.
+// One server per session; its pid, URL and key (this script's version and the arguments) are kept in a state file, so
+// running --serve again reuses it. A run with another key, or one that finds the page stale, replaces it and passes
+// its port on (PORT_ENV) so that an open page's event stream reconnects.
 // RECHECK_ENV: the wait in ms before each background `claude -p /context` (recheckContext), for the tests.
-const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT', RECHECK_ENV = 'CONTEXT_TREEMAP_RECHECK_MS';
+// BUILD_ENV: stands in for the script's version, for the tests.
+const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT', RECHECK_ENV = 'CONTEXT_TREEMAP_RECHECK_MS', BUILD_ENV = 'CONTEXT_TREEMAP_BUILD';
 const isServer = process.env[SERVER_ENV] === '1';
 const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
 const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
 let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
-const serverKey = () => JSON.stringify(args.filter((a) => !['--serve', '--restart', '--no-open'].includes(a)));
+const build = process.env[BUILD_ENV] || createHash('sha1').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
+const serverKey = () => JSON.stringify([build, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
 // --editor takes the names on the left (the documented ones); $VISUAL and $EDITOR also the commands on the right.
@@ -713,8 +715,8 @@ const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).th
 if (flag('--stop')) { stopServer(true); await exitAfterOutput(); }
 const editor = editorScheme(); // checked before --serve starts a server that would fail on it
 // Inside a session the page is live by default; a saved dump, -o or --static make a file instead.
-// --serve and --restart ask for the live page, and fail rather than write a file.
-const serveFlag = ['--serve', '--restart'].find(flag);
+// --serve asks for the live page, and fails rather than write a file.
+const serveFlag = flag('--serve') ? '--serve' : null;
 if (serveFlag && flag('--static')) fail(serveFlag + ' and --static exclude each other.');
 const sessionFile = input ? null : sessionTranscript();
 if (!isServer && serveFlag) {
@@ -746,7 +748,7 @@ async function exited(pid, ms = 3000) {
 // Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
 async function launchServer() {
   const running = readState();
-  if (running?.key === serverKey() && !flag('--restart')) { // 409: a new server would read a newer snapshot (snapshotDrift)
+  if (running?.key === serverKey()) { // 409: a new server would read a newer snapshot (snapshotDrift)
     const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
     if (text != null) { report(running.url, text, []); return true; }
   }
@@ -754,7 +756,7 @@ async function launchServer() {
   if (running) {
     stopServer(false);
     // The new server takes over the port once the old one has let go of it; else it takes any free port.
-    if (flag('--restart') && await exited(running.pid)) port = new URL(running.url).port;
+    if (await exited(running.pid)) port = new URL(running.url).port;
   }
   const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], {
@@ -1488,7 +1490,7 @@ async function serve() {
     releaseState();
     process.exit(0);
   }
-  // The port of the server --restart replaced, if it is still free, so the open page's event stream reconnects.
+  // The port of the server this one replaced, if it is still free, so the open page's event stream reconnects.
   const listen = (p) => new Promise((r, j) => server.once('error', j).listen(p, '127.0.0.1', () => { server.off('error', j); r(); }));
   const wanted = Number(process.env[PORT_ENV]) || 0;
   await listen(wanted).catch((e) => (wanted ? listen(0) : Promise.reject(e)));

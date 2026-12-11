@@ -33,9 +33,11 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv } = {}) {
     ...extraEnv,
   };
   // `cli.as(id)` runs as another session of the same project, as after /clear.
-  const run = (id, args) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = (id, args, more) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id, ...more }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const cli = (...args) => run(session, args);
   cli.as = (id) => (...args) => run(id, args);
+  // `cli.env(vars)` runs with more environment variables, e.g. another script version (CONTEXT_TREEMAP_BUILD).
+  cli.env = (more) => (...args) => run(session, args, more);
   const statePathOf = (id) => join(tmp, 'context-treemap-' + id + '.json');
   const statePath = statePathOf(session);
   const cleanup = () => {
@@ -46,9 +48,10 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv } = {}) {
   return { dir, transcript, statePath, statePathOf, cli, cleanup };
 }
 
-// GET with an optional Host header; resolves { status, body }.
+// GET with an optional Host header; resolves { status, body }. No keep-alive: a server replaced on the same port
+// resets the old one's sockets.
 const get = (url, headers = {}) => new Promise((res, rej) => {
-  request(url, { headers }, (r) => { let body = ''; r.setEncoding('utf8').on('data', (c) => { body += c; }).on('end', () => res({ status: r.statusCode, body })); })
+  request(url, { headers, agent: false }, (r) => { let body = ''; r.setEncoding('utf8').on('data', (c) => { body += c; }).on('end', () => res({ status: r.statusCode, body })); })
     .on('error', rej).end();
 });
 
@@ -157,9 +160,11 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     t.assert.snapshot(third.header); // golden: the header with the newer-/context note
     assert.equal((await get(url + 'summary')).status, 409);
     events.close();
+    const pid = JSON.parse(readFileSync(statePath, 'utf8')).pid;
     const url2 = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
-    assert.notEqual(url2, url);
-    await assert.rejects(get(url), 'the stale server is gone');
+    assert.equal(url2, url, 'the replacement takes the same port');
+    assert.notEqual(JSON.parse(readFileSync(statePath, 'utf8')).pid, pid, 'the stale server is replaced');
+    assert.equal((await get(url + 'summary')).status, 200);
 
     assert.match(cli('--stop'), /^Stopped the live treemap at /);
     assert.ok(!existsSync(statePath));
@@ -328,7 +333,8 @@ test('a server that missed the same MCP servers before does not recheck them', {
   try {
     cli('--serve', '--fresh', '--no-open', '--history', 'none');
     assert.equal(await settle(), 3, 'the first run and two rechecks');
-    cli('--restart', '--fresh', '--no-open', '--history', 'none');
+    cli('--stop');
+    cli('--serve', '--fresh', '--no-open', '--history', 'none');
     assert.equal(await settle(), 4, 'only the first run of the new server');
   } finally {
     cleanup();
@@ -353,20 +359,33 @@ test('inside a session the live page is the default; --static writes a file', as
   }
 });
 
-test('--restart replaces the server on the same port, so an open page reconnects', async () => {
+test('a new script version replaces the server on the same port, so an open page reconnects', async () => {
   const { statePath, cli, cleanup } = sandbox();
+  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
   try {
-    const url = cli('--no-open', '--history', 'none').split('\n')[0];
-    const before = JSON.parse(readFileSync(statePath, 'utf8')).pid;
-    assert.equal(cli('--restart', '--no-open', '--history', 'none').split('\n')[0], url, 'same URL after --restart');
-    const after = JSON.parse(readFileSync(statePath, 'utf8')).pid;
+    const url = cli.env({ CONTEXT_TREEMAP_BUILD: 'v1' })('--no-open', '--history', 'none').split('\n')[0];
+    const before = pid();
+    assert.equal(cli.env({ CONTEXT_TREEMAP_BUILD: 'v2' })('--no-open', '--history', 'none').split('\n')[0], url, 'same URL after an update');
+    const after = pid();
     assert.notEqual(after, before, 'a new server process');
     assert.throws(() => process.kill(before, 0), 'the old server is gone');
     const sub = subscribe(url + 'events');
     try { assert.ok((await sub.next()).nodes.length); } finally { sub.close(); }
-    assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'a later run reuses the restarted server');
-    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).pid, after);
-    assert.throws(() => cli('--restart', '--static', '--no-open'), /--restart and --static/);
+    assert.equal(cli.env({ CONTEXT_TREEMAP_BUILD: 'v2' })('--no-open', '--history', 'none').split('\n')[0], url, 'the same version reuses it');
+    assert.equal(pid(), after);
+  } finally {
+    cleanup();
+  }
+});
+
+test('other arguments replace the server on the same port', async () => {
+  const { statePath, cli, cleanup } = sandbox();
+  const pid = () => JSON.parse(readFileSync(statePath, 'utf8')).pid;
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0];
+    const before = pid();
+    assert.equal(cli('--no-open', '--history', 'project').split('\n')[0], url);
+    assert.notEqual(pid(), before, 'a new server process');
   } finally {
     cleanup();
   }
