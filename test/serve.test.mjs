@@ -201,6 +201,51 @@ test('--serve follows the session that /clear starts', async () => {
   }
 });
 
+// A session `id` that /clear started from session `from`, with one exchange whose reply saw `context` tokens.
+const clearedFrom = (from, id, context, prompt = 'Fresh start') => {
+  const o = (x) => line({ sessionId: id, ...x });
+  return o({ type: 'derived-from', v: 1, sessions: [{ type: 'claude_code_session', id: from, via: 'clear' }] })
+    + o({ type: 'user', message: { role: 'user', content: prompt } })
+    + o({ type: 'assistant', message: { id: id + '-r', role: 'assistant', content: [{ type: 'text', text: 'Hello.' }],
+      usage: { input_tokens: 10, cache_read_input_tokens: context - 10, cache_creation_input_tokens: 0, output_tokens: 5 } } });
+};
+
+test('--serve follows two /clears in a row, even between two polls', async () => {
+  const { dir, statePath, statePathOf, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    assert.match((await events.next()).header[1], /^30k \//);
+    // The second session's transcript is written first, so one listing of the folder finds the third before the second.
+    writeFileSync(join(dir, 'fixture-third.jsonl'), clearedFrom('fixture-second', 'fixture-third', 15000));
+    writeFileSync(join(dir, 'fixture-second.jsonl'), clearedFrom('fixture-exact', 'fixture-second', 20000));
+    let model = await events.next();
+    if (/^20k \//.test(model.header[1])) model = await events.next(); // it may pass through the second on the way
+    assert.match(model.header[1], /^15k \//, 'the page shows the newest session');
+    assert.ok(existsSync(statePathOf('fixture-third')) && !existsSync(statePathOf('fixture-second')) && !existsSync(statePath));
+    events.close();
+  } finally {
+    cleanup();
+  }
+});
+
+test('--serve reads a transcript again when it is rewritten after a /clear', async () => {
+  const { dir, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    await events.next();
+    const file = join(dir, 'fixture-cleared.jsonl');
+    writeFileSync(file, clearedFrom('fixture-exact', 'fixture-cleared', 20000, 'A long first prompt that the rewrite drops'));
+    assert.match((await events.next()).header[1], /^20k \//);
+    writeFileSync(file, clearedFrom('fixture-exact', 'fixture-cleared', 12000, 'Short'));
+    assert.match((await events.next()).header[1], /^12k \//, 'the shorter rewrite is read from the start');
+    events.close();
+  } finally {
+    cleanup();
+  }
+});
+
 test('inside a session the live page is the default; --static writes a file', async () => {
   const { statePath, cli, cleanup } = sandbox();
   try {

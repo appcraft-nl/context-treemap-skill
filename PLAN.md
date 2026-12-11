@@ -2,22 +2,9 @@
 
 Two refactors the review raised and the cleanup skipped, because each reaches past a cleanup. Delete this file when both are done or dropped.
 
-## 1. One place decides which transcript is the session's
+## 1. One place decides which transcript is the session's — done
 
-**Now.** Two code paths decide which file is "the session":
-- `sessionTranscript()` maps `CLAUDE_CODE_SESSION_ID` to a file once, at startup.
-- `followClear()` in `serve()` scans the project folder for a `derived-from … via: "clear"` record. It then swaps the module state itself: `transcript`, `offset`, `entries`, `snapshotAt` and `statePath`.
-
-`update()` already has its own reset path, for a transcript that was rewritten (`r.reset`).
-
-**Cost.** Any new per-transcript state has to be reset by hand in `followClear` too, and the two lookups can drift apart. For example, `sessionTranscript()` looks in every project folder, while `followClear` looks only in the current one.
-
-**Proposal.**
-- [ ] Add `currentTranscript(file)`, which returns the newest transcript in the chain `file` starts. A transcript is next in the chain when its `derived-from` record names the previous one with `via: "clear"`. It holds the folder scan, the mtime gate and the not-cleared cache that are now in `followClear`.
-- [ ] Have `update()` ask it for the path on every poll. A changed path takes the same branch as a rewritten file (`reset`). `update()` also re-points the watcher and moves the state file, through `claimState`/`releaseState`.
-- [ ] Gather the per-transcript state (`transcript`, `offset`, `entries`, `snapshotAt`) into one object that a single function resets, instead of loose module `let`s.
-- [ ] Decide whether the static mode should follow the chain as well. A run started with the old session ID after `/clear` would then show the newest session rather than the cleared one. Probably not: an explicit ID should mean that session.
-- [ ] Tests: the existing `/clear` test in `test/serve.test.mjs` should pass unchanged. Add a case for two `/clear`s in a row, and one for a transcript that is rewritten after a switch.
+`transcriptChain(since)` → `currentTranscript(file)` walks the whole `/clear` chain (this fixed a second `/clear` written in the same poll being missed); the server's `update()` polls it and resets through `readTranscript()`, which owns the per-transcript state in `tx`. Static mode does not follow the chain: an explicit session ID means that session.
 
 ## 2. One check for a snapshot that no longer matches
 

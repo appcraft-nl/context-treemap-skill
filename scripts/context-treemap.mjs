@@ -22,7 +22,7 @@
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { exec, execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -123,6 +123,40 @@ function parseLines(buf) { // complete JSONL lines -> entries, skipping any that
     try { entries.push(JSON.parse(line)); } catch {}
   }
   return entries;
+}
+// /clear starts a new session with a transcript of its own, in the same folder, whose derived-from record names the
+// session it came from. `transcriptChain(since)` returns currentTranscript(file): the newest transcript in the chain that
+// `file` starts, among the transcripts written since `since`. The folder holds every transcript of the project: it is
+// listed only when a file was added or one was still starting, and each file's head is read once.
+function transcriptChain(since) {
+  const clearedFrom = new Map(); // file name -> ids of the sessions it was cleared from (none for most)
+  let dirSeen = null, mtimeSeen = 0, recheck = false;
+  function scan(dir) {
+    const mtime = statSync(dir).mtimeMs;
+    if (dir === dirSeen && mtime === mtimeSeen && !recheck) return;
+    dirSeen = dir; mtimeSeen = mtime; recheck = false;
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.jsonl') || clearedFrom.has(name)) continue;
+      try {
+        const path = join(dir, name);
+        if (statSync(path).mtimeMs < since) { clearedFrom.set(name, []); continue; }
+        const head = readEntries(path, 0, 16384).entries, via = head.find((e) => e.type === 'derived-from');
+        // The record comes before the first message; until one is there, the file may still be starting.
+        if (!via && !head.some((e) => e.type === 'user' || e.type === 'assistant')) { recheck = true; continue; }
+        clearedFrom.set(name, (via?.sessions ?? []).filter((s) => s.via === 'clear').map((s) => s.id));
+      } catch {} // gone, or mid-rename: the next listing tries it again
+    }
+  }
+  return function currentTranscript(file) {
+    const dir = dirname(file);
+    try { scan(dir); } catch { return file; }
+    for (let steps = clearedFrom.size; steps--;) { // a chain can't be longer than the folder
+      const id = basename(file, '.jsonl'), next = [...clearedFrom].find(([, from]) => from.includes(id))?.[0];
+      if (!next) break;
+      file = join(dir, next);
+    }
+    return file;
+  };
 }
 // The entries of the complete lines after byte `from`, and the offset after the last of them. A line still being
 // written has no newline yet: it is left for the next read, which is how --serve follows a growing transcript.
@@ -657,6 +691,7 @@ function callSummary(input) {
 const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT';
 const isServer = process.env[SERVER_ENV] === '1';
 const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
+const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
 let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
 const serverKey = () => JSON.stringify(args.filter((a) => !['--serve', '--restart', '--no-open'].includes(a)));
 const fail = (msg) => { console.error(msg); process.exit(1); };
@@ -747,15 +782,22 @@ function report(where, text, warnings) {
 
 // ---------- /context: read, parse, normalize ----------
 // `claude -p /context` takes 10–60s, so it runs in the background while the transcripts are read; `md` waits for it.
-// snapshotAt: index of the /context output in this session's transcript; offset: bytes of the transcript read so far.
-let md, fresh = false, transcript = null, entries = null, offset = 0, snapshotAt = -1;
+// The transcript the page shows and what has been read of it: its entries, the bytes read so far (offset), and the
+// index of the /context output the categories come from (snapshotAt: -1 when there is none, as in a session that /clear
+// started after it). The server switches it to the next transcript after /clear; only readTranscript sets it.
+const tx = { file: null, entries: null, offset: 0, snapshotAt: -1 };
+// Reads `file` from the start. A rewrite of the same transcript keeps its snapshot; another transcript has none.
+function readTranscript(file) {
+  const { entries, next } = readEntries(file);
+  Object.assign(tx, { snapshotAt: file === tx.file ? tx.snapshotAt : -1, file, entries, offset: next });
+}
+let md, fresh = false;
 if (input === '-') md = readFileSync(0, 'utf8');
 else if (input) md = readFileSync(input, 'utf8');
 else {
-  transcript = sessionFile;
-  if (transcript) ({ entries, next: offset } = readEntries(transcript));
-  snapshotAt = entries && !flag('--fresh') ? entries.findLastIndex(isContextOutput) : -1;
-  if (snapshotAt >= 0) md = entries[snapshotAt].message.content;
+  if (sessionFile) readTranscript(sessionFile);
+  if (tx.entries && !flag('--fresh')) tx.snapshotAt = tx.entries.findLastIndex(isContextOutput);
+  if (tx.snapshotAt >= 0) md = tx.entries[tx.snapshotAt].message.content;
   else {
     process.stderr.write('Running `claude -p /context` for the fixed categories …\n');
     const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
@@ -766,9 +808,9 @@ else {
     fresh = true;
   }
 }
-let live = entries ? liveSession(entries) : null; // --serve replaces it on every transcript change
+let live = tx.entries ? liveSession(tx.entries) : null; // --serve replaces it on every transcript change
 // The transcript can be large, and the items the split filed point into it: only the server needs them again.
-if (!isServer) { entries = null; if (live) live.items = null; }
+if (!isServer) { tx.entries = null; if (live) live.items = null; }
 const history = scanHistory(historyScope);
 md = await md;
 
@@ -1071,7 +1113,7 @@ function liveCategories(live) {
   // A /context run in this session already counts the tools loaded before it under MCP tools, so they are taken out
   // there: they were not in context at the first reply, so leaving them in would inflate the fixed categories past the
   // baseline (shrinking "Other at start") and count them twice.
-  const counted = new Set(loaded.filter((t) => t.at < snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
+  const counted = new Set(loaded.filter((t) => t.at < tx.snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
   const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
   const cats = categories.map((c) => {
     if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => toolSize.get(f)));
@@ -1311,61 +1353,38 @@ async function serve() {
     } else res.writeHead(404).end();
   });
   function keepAlive() { clearTimeout(idle); if (!clients.size) idle = setTimeout(shutdown, IDLE_MS); }
+  // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
+  // server of its own, this one stops following and keeps its pages until they close.
+  const currentTranscript = transcriptChain(Date.now());
+  let following = true;
+  function nextTranscript() {
+    if (!following) return tx.file;
+    const file = currentTranscript(tx.file);
+    if (file !== tx.file && readState(stateOf(file))) { following = false; return tx.file; }
+    return file;
+  }
+  // Each poll reads the new complete lines; another transcript, or one that was rewritten, is read from the start.
   function update() {
-    let r;
-    try { r = readEntries(transcript, offset); } catch { return; } // it may be mid-rename; the next poll retries
-    if (r.size < offset) r = { ...readEntries(transcript), reset: true }; // rewritten: read it again from the start
-    if (!r.entries.length && !r.reset) return;
-    if (r.reset) entries = r.entries; else entries.push(...r.entries);
-    offset = r.next;
-    if (!flag('--fresh') && entries.findLastIndex(isContextOutput) > snapshotAt) stale = true;
-    live = liveSession(entries);
+    const file = nextTranscript(), switched = file !== tx.file;
+    try {
+      const r = !switched && readEntries(file, tx.offset);
+      if (!r || r.size < tx.offset) readTranscript(file);
+      else if (r.entries.length) { tx.entries.push(...r.entries); tx.offset = r.next; }
+      else return;
+    } catch { return; } // it may be mid-rename; the next poll retries
+    if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
+    if (!flag('--fresh') && tx.entries.findLastIndex(isContextOutput) > tx.snapshotAt) stale = true;
+    live = liveSession(tx.entries);
     data = buildData(live).data;
     if (stale) data.header.push('newer /context output: run with --serve again to use it');
     const [next, nextDetails] = encode(data);
     if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
     if (next !== json) { json = next; clients.forEach(send); }
   }
-  // /clear starts a new session with a transcript of its own, whose derived-from record names the one it came from.
-  // Look for it among the transcripts written since the server started, and follow it: its pages, and its --serve.
-  // The folder holds every transcript of the project: list it only when a file was added, or one was still starting.
-  const startedAt = Date.now(), notCleared = new Set();
-  let dirSeen = 0, recheck = false, clearPoll;
-  function followClear() {
-    const dir = dirname(transcript), from = basename(transcript, '.jsonl');
-    let names;
-    try {
-      const mtime = statSync(dir).mtimeMs;
-      if (mtime === dirSeen && !recheck) return;
-      dirSeen = mtime; recheck = false;
-      names = readdirSync(dir).filter((n) => n.endsWith('.jsonl') && !notCleared.has(n));
-    } catch { return; }
-    for (const name of names) {
-      const path = join(dir, name);
-      if (path === transcript) continue;
-      try { if (statSync(path).mtimeMs < startedAt) { notCleared.add(name); continue; } } catch { continue; }
-      const head = readEntries(path, 0, 16384).entries, via = head.find((e) => e.type === 'derived-from');
-      // The record comes before the first message; until one is there, the file may still be starting.
-      if (!via && !head.some((e) => e.type === 'user' || e.type === 'assistant')) { recheck = true; continue; }
-      if (!via?.sessions?.some((s) => s.via === 'clear' && s.id === from)) { notCleared.add(name); continue; }
-      const id = basename(name, '.jsonl'), nextState = statePathOf(id);
-      // The new session already started a server of its own: this one keeps its pages until they close.
-      if (readState(nextState)) { clearInterval(clearPoll); return; }
-      unwatchFile(transcript);
-      transcript = path; offset = 0; entries = []; snapshotAt = -1; notCleared.clear();
-      releaseState();
-      statePath = nextState;
-      claimState();
-      watchFile(transcript, { interval: POLL_MS }, update);
-      update();
-      return;
-    }
-  }
   // The state file that makes --serve in the session find this server; another server may have replaced it.
   const claimState = () => writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey() }));
   const releaseState = () => { if (readState()?.pid === process.pid) rmSync(statePath, { force: true }); };
   function shutdown() {
-    unwatchFile(transcript);
     for (const c of clients) c.end();
     server.close();
     releaseState();
@@ -1377,8 +1396,7 @@ async function serve() {
   await listen(wanted).catch((e) => (wanted ? listen(0) : Promise.reject(e)));
   port = server.address().port;
   const url = 'http://127.0.0.1:' + port + '/';
-  watchFile(transcript, { interval: POLL_MS }, update);
-  clearPoll = setInterval(followClear, POLL_MS).unref();
+  setInterval(update, POLL_MS);
   setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
   process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
   keepAlive();
