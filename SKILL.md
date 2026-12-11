@@ -1,7 +1,7 @@
 ---
 name: context-treemap
 description: Treemap of /context usage in the browser.
-argument-hint: "[--static | --stop] [--fresh] [--history project|all|none] [--days N] [--editor NAME]"
+argument-hint: "[--static | --stop | --restart] [--fresh] [--history project|all|none] [--days N] [--editor NAME]"
 disable-model-invocation: true
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.mjs"*)
 ---
@@ -23,6 +23,7 @@ Options:
 - The live page (the default): the script starts a background server on 127.0.0.1 that watches the session's transcript and pushes every change to the open page (SSE), keeping the zoom position, then returns; the server keeps running. Running the script again in the same session reuses that server. After `/clear` the server switches to the new session (found through its transcript's `derived-from` record), so the open page follows it and a run in the new session reuses it. The server stops by itself 10 minutes after the last page closes. The baseline categories are read once, when it starts: if the user runs `/context` later, the page says so, and the next run replaces the server. If the server can't start, the script warns and writes a static page instead. `--serve` asks for the live page explicitly, and fails rather than falling back.
 - `--static`: write a self-contained HTML file instead and print its path. The file is a snapshot: it doesn't update and can't show the text behind tiles.
 - `--stop`: stop this session's live server.
+- `--restart`: replace this session's live server with a new one on the same port, so the open page reconnects to it by itself (for example after updating the script). Like `--serve`, it fails rather than falling back to a static page.
 - `--editor vscode|vscode-insiders|vscodium|cursor|windsurf|zed|none`: the editor the page's skill links open in. The default comes from `$VISUAL` or `$EDITOR`.
 - `-o <file>`: write a static page to this path (implies `--static`). The default path is `$TMPDIR/context-treemap.html`.
 - A file path, or `-`, parses a saved `/context` markdown dump instead; the static page then shows that snapshot.

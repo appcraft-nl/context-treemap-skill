@@ -18,7 +18,7 @@ One treemap of your current session's context window, as it is right now. You do
 - **Tools loaded this session:** deferred tools whose full definitions Claude loaded along the way.
 - Deferred tool schemas are hidden by default, because only their names are in context; check *deferred tool schemas* to see what each server would cost if all its tools were loaded. Free space and the autocompact buffer are hidden too; turn them on with *free space & buffer*.
 
-The sidebar ranks the same data. It also lists, from your past sessions, which skills fired, and which loaded skills and connected MCP servers you **never used**, sized by what they cost you every session. Use `--history all` so things used only in other projects don't show up as unused, and `--fresh` for the full skill list.
+The sidebar ranks the same data. MCP servers show loaded tools (full schema in context) apart from deferred ones (only the name). `claude -p /context` can't tell them apart, so the first request recorded in the transcript and the tools loaded since decide. It also lists, from your past sessions, which skills fired, and which loaded skills and connected MCP servers you **never used**, sized by what they cost you every session. Use `--history all` so things used only in other projects don't show up as unused, and `--fresh` for the full skill list.
 
 Given a saved `/context` dump instead, it shows that snapshot.
 
@@ -74,6 +74,7 @@ It opens a live page that follows the conversation as it happens. Use `--static`
 | `--static` | Write a static HTML file instead of the live page. It doesn't update and can't show the text behind tiles. |
 | `--serve` | The default inside a session: a small background server on `127.0.0.1` watches the session's transcript and pushes each change to the page over server-sent events, keeping your zoom position. It updates as replies, tool results and attachments are written, not token by token. If it can't start, a static page is written instead (with an explicit `--serve`, the run fails). Running it again reuses the server. After `/clear` it switches to the new session, so the open page keeps following you; it stops 10 minutes after the last page closes. |
 | `--stop` | Stop this session's live server. |
+| `--restart` | Replace this session's live server with a new one on the same port; the open page reconnects to it. Useful after updating the script. |
 | `--editor NAME` | Editor that skill folders open in from the details panel: `vscode`, `vscode-insiders`, `vscodium`, `cursor`, `windsurf`, `zed`, or `none`. Defaults to the one `$VISUAL` or `$EDITOR` names, if it's one of these. |
 
 You can also run the script directly, outside Claude Code:

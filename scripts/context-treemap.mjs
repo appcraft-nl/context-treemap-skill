@@ -15,6 +15,8 @@
 //                                     change to the page (SSE); prints its URL and returns
 //            --static                 write a static page even inside a session
 //            --stop                   stop this session's live server
+//            --restart                replace this session's live server with a new one on the same port (the open
+//                                     page reconnects to it), e.g. after updating this script; implies --serve
 //            --editor <name>          editor that skill folders open in: vscode, cursor, windsurf, zed, … or none
 //                                     (default: from $VISUAL or $EDITOR)
 //
@@ -651,11 +653,12 @@ function callSummary(input) {
 // `--serve` starts this script again as a detached server (marked by SERVER_ENV) and waits only until it is listening:
 // the server does all the work once, sends back its URL and summary, and keeps running after this process returns.
 // One server per session; its pid, URL and arguments are kept in a state file, so running --serve again reuses it.
-const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER';
+// --restart replaces it anyway, and passes its port on (PORT_ENV) so that an open page's event stream reconnects.
+const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT';
 const isServer = process.env[SERVER_ENV] === '1';
 const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
 let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
-const serverKey = () => JSON.stringify(args.filter((a) => a !== '--serve' && a !== '--no-open'));
+const serverKey = () => JSON.stringify(args.filter((a) => !['--serve', '--restart', '--no-open'].includes(a)));
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
 // --editor takes the names on the left (the documented ones); $VISUAL and $EDITOR also the commands on the right.
@@ -674,11 +677,13 @@ const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).th
 if (flag('--stop')) { stopServer(true); await exitAfterOutput(); }
 const editor = editorScheme(); // checked before --serve starts a server that would fail on it
 // Inside a session the page is live by default; a saved dump, -o or --static make a file instead.
-if (flag('--serve') && flag('--static')) fail('--serve and --static exclude each other.');
+// --serve and --restart ask for the live page, and fail rather than write a file.
+const serveFlag = ['--serve', '--restart'].find(flag);
+if (serveFlag && flag('--static')) fail(serveFlag + ' and --static exclude each other.');
 const sessionFile = input ? null : sessionTranscript();
-if (!isServer && flag('--serve')) {
-  if (input) fail('--serve follows a live session; it cannot watch a saved /context dump.');
-  if (!sessionFile) fail("--serve needs this session's transcript (CLAUDE_CODE_SESSION_ID): run it inside Claude Code.");
+if (!isServer && serveFlag) {
+  if (input) fail(serveFlag + ' follows a live session; it cannot watch a saved /context dump.');
+  if (!sessionFile) fail(serveFlag + " needs this session's transcript (CLAUDE_CODE_SESSION_ID): run it inside Claude Code.");
   if (!await launchServer()) fail('The live treemap server did not start.');
   await exitAfterOutput();
 }
@@ -688,23 +693,36 @@ if (!isServer && !flag('--static') && !flag('-o') && sessionFile && await launch
 function readState(path = statePath) { // the running server of this session, or null
   try { const s = JSON.parse(readFileSync(path, 'utf8')); process.kill(s.pid, 0); return s; } catch { return null; }
 }
+// Returns the server it stopped (its state), or null.
 function stopServer(say) {
   const s = readState();
   if (s) try { process.kill(s.pid, 'SIGTERM'); } catch {}
   rmSync(statePath, { force: true });
   if (say) console.log(s ? 'Stopped the live treemap at ' + s.url : 'No live treemap is running for this session.');
+  return s;
+}
+// Waits up to `ms` for a process to exit; true once it has.
+async function exited(pid, ms = 3000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50)))
+    try { process.kill(pid, 0); } catch { return true; }
+  return false;
 }
 // Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
 async function launchServer() {
   const running = readState();
-  if (running?.key === serverKey()) { // 409: the server saw a newer /context output, so a new one should start
+  if (running?.key === serverKey() && !flag('--restart')) { // 409: the server saw a newer /context output, so a new one should start
     const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
     if (text != null) { report(running.url, text, []); return true; }
   }
-  if (running) stopServer(false);
+  let port = '';
+  if (running) {
+    stopServer(false);
+    // The new server takes over the port once the old one has let go of it; else it takes any free port.
+    if (flag('--restart') && await exited(running.pid)) port = new URL(running.url).port;
+  }
   const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...args], {
-    detached: true, windowsHide: true, stdio: ['ignore', log, log, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1' },
+    detached: true, windowsHide: true, stdio: ['ignore', log, log, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1', [PORT_ENV]: port },
   });
   closeSync(log);
   process.stderr.write('Starting the live treemap server …\n');
@@ -712,7 +730,7 @@ async function launchServer() {
   if (!ready) {
     process.stderr.write(readFileSync(logPath, 'utf8'));
     process.stderr.write('Warning: the live treemap server did not start; its log is ' + logPath + '\n');
-    if (!flag('--serve')) process.stderr.write('Writing a static page instead.\n');
+    if (!serveFlag) process.stderr.write('Writing a static page instead.\n');
     return false;
   }
   child.removeAllListeners(); child.disconnect(); child.unref();
@@ -937,13 +955,38 @@ const mcpTools = mcp.servers.flatMap(listedTools);
 const toolSize = new Map(mcpTools.map((t) => [t.full, t.value]));
 const loadedTools = new Set(mcp.servers.flatMap((s) => s.loaded.map((t) => t.full)));
 
+// The MCP servers with their tools sorted into loaded and deferred as the session has them now, in the shape of
+// `mcp.servers`, or null when /context already says so (interactive) or the transcript can't (no recorded first request).
+// A tool is loaded when the first request sent its full schema, or it became available or ToolSearch loaded it since.
+// Sizes come from /context; a tool it doesn't list (its server wasn't connected for `claude -p`) is sized from its
+// definition if loaded, else counted without a size. A tool /context lists that the request doesn't name stays deferred.
+function mcpSplit(live) {
+  if (!mcp.guessed || !live?.details) return null;
+  const known = [...live.details.values()].filter((d) => d.kind === 'tool' && d.name.startsWith('mcp__'));
+  if (!known.length) return null;
+  const isLoaded = (full) => { const d = live.details.get('tool:' + full); return live.loaded.has(full) || !!d && (!d.deferred || !!d.loaded); };
+  const servers = new Map();
+  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], count: 0, value: 0 } }).get(name);
+  const place = (s, tool) => {
+    if (isLoaded(tool.full)) s.loaded.push(tool);
+    else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
+  };
+  for (const s of mcp.servers) for (const tool of listedTools(s)) place(server(s.name), tool);
+  for (const d of known) {
+    if (toolSize.has(d.name)) continue;
+    const [group, name] = toolGroup(d.name);
+    place(server(group), { name, full: d.name, ref: 'tool:' + d.name, value: isLoaded(d.name) ? d.tokens ?? 0 : 0 });
+  }
+  return [...servers.values()];
+}
+
 // What each MCP server costs every session, as opposed to what its full schemas would cost if loaded.
 // A deferred tool is in context only as its name (mcp__server__tool) until ToolSearch loads it.
 // Server instructions are always in context too, but /context reports them only as one total.
-function serverCosts() {
+function serverCosts(servers = mcp.servers) {
   const nameTok = (full) => estTok(full) + 1;
   const AVG_TOOL_NAME = 20; // chars after "mcp__server__", for the deferred tools interactive /context only counts
-  return mcp.servers.map((s) => ({
+  return servers.map((s) => ({
     name: s.name, loaded: s.loaded.length, deferred: s.deferred.count,
     value: sum(s.loaded) + sum(s.deferred.tools, (t) => nameTok(t.full))
       + (s.deferred.count - s.deferred.tools.length) * nameTok('mcp__' + s.name + '__' + 'x'.repeat(AVG_TOOL_NAME)),
@@ -988,7 +1031,7 @@ function scanHistory(scope) {
 
 // Skills and MCP servers in context now that the scanned transcripts never used.
 // Skill names differ by where they appear ("docs" in /context, "anthropic-skills:docs" in a call), so match on the part after the last colon.
-function findUnused(history) {
+function findUnused(history, servers) {
   const listed = skills.flatMap((g) => g.children.filter((c) => !c.unlisted).map((c) => ({ ...c, source: g.name })));
   const isSkill = new Set(listed.map((c) => bareSkill(c.name)));
   const fired = new Map(); // bare skill name -> times invoked (Skill tool + slash command)
@@ -998,7 +1041,7 @@ function findUnused(history) {
   return {
     fired: [...fired].map(([name, uses]) => ({ name, uses })),
     skills: listed.filter((c) => !fired.has(bareSkill(c.name))),
-    servers: serverCosts().filter((s) => !history.groups.has(s.name)),
+    servers: serverCosts(servers).filter((s) => !history.groups.has(s.name)),
     unlistedSkills: tables['Skills']?.more?.count ?? 0,
     unlistedServers: mcp.moreServers?.count ?? 0,
   };
@@ -1155,25 +1198,30 @@ function sidebarSections(cats, live, history, skillRef) {
       ? "From the API's token counts per reply: exact per step, split within a step by ≈ chars/4. The total is the exact context of the last reply."
       : 'Estimated from the transcript (≈ chars/4); it has no usage figures yet.');
   }
-  const servers = mcp.servers.map((s) => ({ s, tools: listedTools(s) })).filter((x) => x.tools.length)
+  const split = mcpSplit(live), servers = split ?? mcp.servers;
+  const serverRows = (pick) => servers.map((s) => ({ s, tools: pick(s) })).filter((x) => x.tools.length)
     .map(({ s, tools }) => serverRow(s.name, tools.length, sum(tools))).sort(byValue);
-  const tools = mcp.servers.flatMap((s) => listedTools(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full })))
+  const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full })))
     .sort(byValue).slice(0, 20);
-  if (mcp.listsAll) {
-    add('MCP tool schemas by server', 12, servers, 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
-    add('Heaviest MCP tool schemas', 12, tools);
+  if (mcp.listsAll && !split) {
+    add('MCP tool schemas by server', 12, serverRows(listedTools), 'Full schema size per server, including deferred tools. A deferred tool costs only its name until ToolSearch loads it, so removing a server saves far less than this suggests; its server instructions are always in context.');
+    add('Heaviest MCP tool schemas', 12, toolRows(listedTools));
   } else {
-    add('Loaded MCP tools by server', 12, servers, 'Full schemas currently in context.');
-    add('Heaviest loaded MCP tools', 12, tools);
-    add('Deferred MCP servers', 24, mcp.servers.filter((s) => s.deferred.count)
-      .map((s) => serverRow(s.name, s.deferred.count, s.deferred.value)).sort(byValue),
+    add('Loaded MCP tools by server', 12, serverRows((s) => s.loaded), split
+      ? 'Full schemas currently in context: sent with the first request, or loaded since. Sized by /context, or from the definition for a server /context did not list.'
+      : 'Full schemas currently in context.');
+    add('Heaviest loaded MCP tools', 12, toolRows((s) => s.loaded));
+    add('Deferred MCP servers', 24, servers.filter((s) => s.deferred.count)
+      .map((s) => serverRow(s.name, s.deferred.count, s.deferred.value,
+        s.deferred.value ? s.name : s.name + ': /context did not list this server, so the size of its schemas is unknown')).sort(byValue),
     'Cost if every tool were loaded. Only the names are in context now, so removing one saves little; its server instructions are always in context.');
+    if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Cost if loaded; only the name is in context now.');
   }
   add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).map((c) => ({ ...c, ref: skillRef(c.full) })).sort(byValue).slice(0, 12));
-  if (history) sections.push(...usageSections(history, findUnused(history), skillRef));
+  if (history) sections.push(...usageSections(history, findUnused(history, servers), skillRef, !split && mcp.guessed));
   return sections;
 }
-function usageSections(history, u, skillRef) {
+function usageSections(history, u, skillRef, guessed) {
   const scope = 'in ' + history.sessions + ' sessions (' + history.scope + (history.days ? ', last ' + history.days + ' days' : '') + ')';
   const hint = history.scope === 'all' ? '' : ' Skills and servers used only in other projects show up here; try --history all.';
   const sections = [
@@ -1185,7 +1233,7 @@ function usageSections(history, u, skillRef) {
       rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value, ref: skillRef(s.full ?? s.name) })).sort(byValue) },
     { title: 'Never called: MCP servers', hue: 12,
       note: 'Connected servers with no tool calls ' + scope + '. Size is the estimated cost per session: full schemas of loaded tools plus the names of deferred tools'
-        + (mcp.guessed ? ' (this /context output does not say which tools are loaded, so all are counted as deferred)' : '')
+        + (guessed ? ' (this /context output does not say which tools are loaded, so all are counted as deferred)' : '')
         + '. Server instructions are always in context too, but /context only reports them as one total. Hover for the cost if every tool were loaded.' + hint
         + (u.unlistedServers ? ' ' + u.unlistedServers + ' more servers were not listed by /context and could not be checked.' : ''),
       rows: u.servers.map((s) => serverRow(s.name, s.loaded + s.deferred, s.value,
@@ -1323,7 +1371,10 @@ async function serve() {
     releaseState();
     process.exit(0);
   }
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  // The port of the server --restart replaced, if it is still free, so the open page's event stream reconnects.
+  const listen = (p) => new Promise((r, j) => server.once('error', j).listen(p, '127.0.0.1', () => { server.off('error', j); r(); }));
+  const wanted = Number(process.env[PORT_ENV]) || 0;
+  await listen(wanted).catch((e) => (wanted ? listen(0) : Promise.reject(e)));
   port = server.address().port;
   const url = 'http://127.0.0.1:' + port + '/';
   watchFile(transcript, { interval: POLL_MS }, update);

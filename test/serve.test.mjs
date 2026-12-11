@@ -218,6 +218,25 @@ test('inside a session the live page is the default; --static writes a file', as
   }
 });
 
+test('--restart replaces the server on the same port, so an open page reconnects', async () => {
+  const { statePath, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0];
+    const before = JSON.parse(readFileSync(statePath, 'utf8')).pid;
+    assert.equal(cli('--restart', '--no-open', '--history', 'none').split('\n')[0], url, 'same URL after --restart');
+    const after = JSON.parse(readFileSync(statePath, 'utf8')).pid;
+    assert.notEqual(after, before, 'a new server process');
+    assert.throws(() => process.kill(before, 0), 'the old server is gone');
+    const sub = subscribe(url + 'events');
+    try { assert.ok((await sub.next()).nodes.length); } finally { sub.close(); }
+    assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'a later run reuses the restarted server');
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).pid, after);
+    assert.throws(() => cli('--restart', '--static', '--no-open'), /--restart and --static/);
+  } finally {
+    cleanup();
+  }
+});
+
 test('--serve refuses a saved /context dump', () => {
   const { cli, cleanup } = sandbox();
   try {

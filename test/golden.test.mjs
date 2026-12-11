@@ -154,14 +154,14 @@ test('a reworded section heading raises a warning instead of failing silently', 
 
 // Run on a copy of the fixture transcript `sessionId` that `edit` (text -> text) changed, in a home of its own.
 // `opts` go to run, e.g. a `cwd`.
-function runEdited(sessionId, edit, opts = {}) {
+function runEdited(sessionId, edit, { args = ['--history', 'none'], ...opts } = {}) {
   const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
   try {
     const dir = join(tmpHome, '.claude', 'projects', '-fixture-project');
     mkdirSync(dir, { recursive: true });
     const src = readFileSync(join(home, '.claude', 'projects', '-fixture-project', sessionId + '.jsonl'), 'utf8');
     writeFileSync(join(dir, sessionId + '.jsonl'), edit(src));
-    return run(['--history', 'none'], { sessionId, home: tmpHome, ...opts });
+    return run(args, { sessionId, home: tmpHome, ...opts });
   } finally {
     rmSync(tmpHome, { recursive: true, force: true });
   }
@@ -269,6 +269,28 @@ test('loaded tools leave the deferred schema tiles', () => {
   // The other tiles keep their size: the loaded tool takes only its own share of the category with it.
   const fetch = deferred.children.find((g) => g.name === 'acme').children.find((c) => c.name === 'fetch');
   assert.equal(fetch.value, 1648);
+});
+
+// `claude -p /context` can't say which MCP tools are loaded; the recorded first request and the tools loaded since can.
+test('the sidebar splits MCP servers into loaded and deferred tools from the transcript', () => {
+  const data = run(['--history', 'none', '--fresh'], { sessionId: 'fixture-request', claudeOutput: join(fixtures, 'context-print.md') });
+  const section = (title) => data.sidebar.find((s) => s.title === title)?.rows.map((r) => r.name + ': ' + r.value);
+  // Sent in full by the first request (fetch, create_note) or loaded by ToolSearch since (search), sized by /context.
+  assert.deepEqual(section('Loaded MCP tools by server'), ['acme · 2 tools: 1700', 'claude.ai › Notes · 1 tools: 900']);
+  assert.deepEqual(section('Heaviest loaded MCP tools'), ['search (acme): 1100', 'create_note (Notes): 900', 'fetch (acme): 600']);
+  // Deferred stubs in the first request, and list_notes, which the request doesn't name, as /context guesses.
+  assert.deepEqual(section('Deferred MCP servers'), ['acme · 1 tools: 2400', 'widgets · 1 tools: 1300', 'ledger · 1 tools: 700', 'claude.ai › Notes · 1 tools: 500']);
+  assert.deepEqual(section('Heaviest deferred MCP tools'), ['export (acme): 2400', 'render (widgets): 1300', 'balance (ledger): 700', 'list_notes (Notes): 500']);
+  assert.equal(section('MCP tool schemas by server'), undefined);
+});
+
+test('a server /context does not list still shows with the tools the first request sent', () => {
+  // The request sends a tool of a server that `claude -p /context` didn't connect to: sized from its definition.
+  const data = runEdited('fixture-request', (src) => src.replaceAll('"name":"mcp__acme__fetch"', '"name":"mcp__studio__publish"'),
+    { args: ['--history', 'none', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
+  const loaded = data.sidebar.find((s) => s.title === 'Loaded MCP tools by server').rows;
+  const studio = loaded.find((r) => r.title === 'studio');
+  assert.ok(studio && studio.name === 'studio · 1 tools' && studio.value > 0, JSON.stringify(loaded));
 });
 
 test('MCP server instructions get one tile per server, and server groups point at their details', () => {
