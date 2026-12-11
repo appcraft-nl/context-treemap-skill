@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -30,13 +30,18 @@ function sandbox(session = 'fixture-exact') {
     CLAUDE_CODE_SESSION_ID: session,
     ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
   };
-  const statePath = join(tmp, 'context-treemap-' + session + '.json');
-  const cli = (...args) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // `cli.as(id)` runs as another session of the same project, as after /clear.
+  const run = (id, args) => execFileSync(process.execPath, [script, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const cli = (...args) => run(session, args);
+  cli.as = (id) => (...args) => run(id, args);
+  const statePathOf = (id) => join(tmp, 'context-treemap-' + id + '.json');
+  const statePath = statePathOf(session);
   const cleanup = () => {
-    try { process.kill(JSON.parse(readFileSync(statePath, 'utf8')).pid, 'SIGTERM'); } catch {}
+    for (const f of readdirSync(tmp).filter((f) => /^context-treemap-.*\.json$/.test(f)))
+      try { process.kill(JSON.parse(readFileSync(join(tmp, f), 'utf8')).pid, 'SIGTERM'); } catch {}
     rmSync(tmp, { recursive: true, force: true });
   };
-  return { transcript, statePath, cli, cleanup };
+  return { dir, transcript, statePath, statePathOf, cli, cleanup };
 }
 
 // GET with an optional Host header; resolves { status, body }.
@@ -156,6 +161,58 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     await new Promise((r) => setTimeout(r, 200));
     await assert.rejects(get(url2), 'the server is gone after --stop');
     assert.match(cli('--stop'), /^No live treemap is running/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('--serve follows the session that /clear starts', async () => {
+  const { dir, statePath, statePathOf, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    assert.match((await events.next()).header[1], /^30k \//);
+
+    // /clear: a new transcript in the same project, whose derived-from record names this session.
+    const cleared = (o) => line({ sessionId: 'fixture-cleared', ...o });
+    writeFileSync(join(dir, 'fixture-other.jsonl'), cleared({ type: 'user', message: { role: 'user', content: 'Unrelated session' } }));
+    writeFileSync(join(dir, 'fixture-cleared.jsonl'),
+      cleared({ type: 'derived-from', v: 1, sessions: [{ type: 'claude_code_session', id: 'fixture-exact', via: 'clear' }] })
+      + cleared({ type: 'user', message: { role: 'user', content: 'Fresh start' } })
+      + cleared({ type: 'assistant', message: { id: 'c1', role: 'assistant', content: [{ type: 'text', text: 'Hello.' }],
+        usage: { input_tokens: 10, cache_read_input_tokens: 19990, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
+    const after = await events.next();
+    assert.match(after.header[1], /^20k \//, 'the page shows the new session');
+
+    // The server now belongs to the new session: --serve there reuses it, and the old session has none.
+    assert.ok(existsSync(statePathOf('fixture-cleared')) && !existsSync(statePath));
+    assert.equal(cli.as('fixture-cleared')('--serve', '--no-open', '--history', 'none').split('\n')[0], url);
+
+    // It keeps following the new transcript.
+    appendFileSync(join(dir, 'fixture-cleared.jsonl'), cleared({ type: 'user', message: { role: 'user', content: 'Again' } })
+      + cleared({ type: 'assistant', message: { id: 'c2', role: 'assistant', content: [{ type: 'text', text: 'Hi.' }],
+        usage: { input_tokens: 10, cache_read_input_tokens: 20010, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
+    await events.next();
+    // Only the new session's messages: the first prompt is in its baseline, and nothing comes from the old one.
+    assert.deepEqual((await content(url, 'bucket:Your messages & commands')).body.map((x) => x.summary), ['Again']);
+    events.close();
+  } finally {
+    cleanup();
+  }
+});
+
+test('inside a session the live page is the default; --static writes a file', async () => {
+  const { statePath, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0];
+    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.ok(existsSync(statePath));
+    assert.equal(cli('--serve', '--no-open', '--history', 'none').split('\n')[0], url, '--serve reuses the default server');
+
+    const file = cli('--static', '--no-open', '--history', 'none').split('\n')[0];
+    assert.match(file, /context-treemap\.html$/);
+    assert.match(readFileSync(file, 'utf8'), /^const LIVE = false;$/m);
+    assert.throws(() => cli('--serve', '--static', '--no-open'), /--serve and --static/);
   } finally {
     cleanup();
   }

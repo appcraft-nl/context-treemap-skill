@@ -10,8 +10,10 @@
 //            --days <n>               only transcripts from the last n days
 //            --fresh                  ignore the session's /context output; always run `claude -p /context`
 //            --no-open                don't open the browser
-//            --serve                  keep the page live: a background server on 127.0.0.1 watches this session's
-//                                     transcript and pushes every change to the page (SSE); prints its URL and returns
+//            --serve                  keep the page live (the default inside a session, without -o or a dump): a
+//                                     background server on 127.0.0.1 watches this session's transcript and pushes every
+//                                     change to the page (SSE); prints its URL and returns
+//            --static                 write a static page even inside a session
 //            --stop                   stop this session's live server
 //            --editor <name>          editor that skill folders open in: vscode, cursor, windsurf, zed, … or none
 //                                     (default: from $VISUAL or $EDITOR)
@@ -112,19 +114,24 @@ function sessionTranscript() {
   for (const d of readdirSync(projectsRoot)) { const p = join(projectsRoot, d, id + '.jsonl'); if (existsSync(p)) return p; }
   return null;
 }
+function parseLines(buf) { // complete JSONL lines -> entries, skipping any that don't parse
+  const entries = [];
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line) continue;
+    try { entries.push(JSON.parse(line)); } catch {}
+  }
+  return entries;
+}
 // The entries of the complete lines after byte `from`, and the offset after the last of them. A line still being
 // written has no newline yet: it is left for the next read, which is how --serve follows a growing transcript.
-function readEntries(file, from = 0) {
+// `max` caps the bytes read, to look at a transcript's head.
+function readEntries(file, from = 0, max = Infinity) {
   const fd = openSync(file, 'r');
   try {
-    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.max(0, size - from));
+    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.max(0, Math.min(size - from, max)));
     if (buf.length) readSync(fd, buf, 0, buf.length, from);
-    const end = buf.lastIndexOf(10) + 1, entries = [];
-    for (const line of buf.subarray(0, end).toString('utf8').split('\n')) {
-      if (!line) continue;
-      try { entries.push(JSON.parse(line)); } catch {}
-    }
-    return { entries, next: from + end, size };
+    const end = buf.lastIndexOf(10) + 1;
+    return { entries: parseLines(buf.subarray(0, end)), next: from + end, size };
   } finally {
     closeSync(fd);
   }
@@ -565,6 +572,9 @@ function liveSession(entries) {
   if (req) fitStart(split, req);
   split.details = serverDetails(markLoaded(split.loaded, addDefinitions(entries, start, split.details ?? new Map())));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
+  // The model of the latest reply: /model can switch it during the session (subagents and <synthetic> replies aside).
+  const isReply = (o) => o.type === 'assistant' && !o.isSidechain && o.message?.model && o.message.model !== '<synthetic>';
+  split.model = entries.findLast(isReply)?.message.model ?? null;
   return split;
 }
 
@@ -642,8 +652,9 @@ function callSummary(input) {
 // the server does all the work once, sends back its URL and summary, and keeps running after this process returns.
 // One server per session; its pid, URL and arguments are kept in a state file, so running --serve again reuses it.
 const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER';
-const isServer = flag('--serve') && process.env[SERVER_ENV] === '1';
-const statePath = join(tmpdir(), 'context-treemap-' + (process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session') + '.json');
+const isServer = process.env[SERVER_ENV] === '1';
+const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
+let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
 const serverKey = () => JSON.stringify(args.filter((a) => a !== '--serve' && a !== '--no-open'));
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
@@ -662,10 +673,20 @@ function editorScheme() {
 const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).then(() => process.exit(0));
 if (flag('--stop')) { stopServer(true); await exitAfterOutput(); }
 const editor = editorScheme(); // checked before --serve starts a server that would fail on it
-if (flag('--serve') && !isServer) { await launchServer(); await exitAfterOutput(); }
+// Inside a session the page is live by default; a saved dump, -o or --static make a file instead.
+if (flag('--serve') && flag('--static')) fail('--serve and --static exclude each other.');
+const sessionFile = input ? null : sessionTranscript();
+if (!isServer && flag('--serve')) {
+  if (input) fail('--serve follows a live session; it cannot watch a saved /context dump.');
+  if (!sessionFile) fail("--serve needs this session's transcript (CLAUDE_CODE_SESSION_ID): run it inside Claude Code.");
+  if (!await launchServer()) fail('The live treemap server did not start.');
+  await exitAfterOutput();
+}
+// Without --serve, a server that doesn't start leaves the static page.
+if (!isServer && !flag('--static') && !flag('-o') && sessionFile && await launchServer()) await exitAfterOutput();
 
-function readState() { // the running server of this session, or null
-  try { const s = JSON.parse(readFileSync(statePath, 'utf8')); process.kill(s.pid, 0); return s; } catch { return null; }
+function readState(path = statePath) { // the running server of this session, or null
+  try { const s = JSON.parse(readFileSync(path, 'utf8')); process.kill(s.pid, 0); return s; } catch { return null; }
 }
 function stopServer(say) {
   const s = readState();
@@ -673,13 +694,12 @@ function stopServer(say) {
   rmSync(statePath, { force: true });
   if (say) console.log(s ? 'Stopped the live treemap at ' + s.url : 'No live treemap is running for this session.');
 }
+// Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
 async function launchServer() {
-  if (input) fail('--serve follows a live session; it cannot watch a saved /context dump.');
-  if (!sessionTranscript()) fail("--serve needs this session's transcript (CLAUDE_CODE_SESSION_ID): run it inside Claude Code.");
   const running = readState();
   if (running?.key === serverKey()) { // 409: the server saw a newer /context output, so a new one should start
     const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
-    if (text != null) return report(running.url, text, []);
+    if (text != null) { report(running.url, text, []); return true; }
   }
   if (running) stopServer(false);
   const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
@@ -689,9 +709,15 @@ async function launchServer() {
   closeSync(log);
   process.stderr.write('Starting the live treemap server …\n');
   const ready = await new Promise((r) => { child.once('message', r); child.once('exit', () => r(null)); child.once('error', () => r(null)); });
-  if (!ready) { process.stderr.write(readFileSync(logPath, 'utf8')); fail('The live treemap server did not start; its log is ' + logPath); }
+  if (!ready) {
+    process.stderr.write(readFileSync(logPath, 'utf8'));
+    process.stderr.write('Warning: the live treemap server did not start; its log is ' + logPath + '\n');
+    if (!flag('--serve')) process.stderr.write('Writing a static page instead.\n');
+    return false;
+  }
   child.removeAllListeners(); child.disconnect(); child.unref();
   report(ready.url, ready.summary, ready.warnings);
+  return true;
 }
 // What both modes print: the page's location, then the summary.
 function report(where, text, warnings) {
@@ -708,7 +734,7 @@ let md, fresh = false, transcript = null, entries = null, offset = 0, snapshotAt
 if (input === '-') md = readFileSync(0, 'utf8');
 else if (input) md = readFileSync(input, 'utf8');
 else {
-  transcript = sessionTranscript();
+  transcript = sessionFile;
   if (transcript) ({ entries, next: offset } = readEntries(transcript));
   snapshotAt = entries && !flag('--fresh') ? entries.findLastIndex(isContextOutput) : -1;
   if (snapshotAt >= 0) md = entries[snapshotAt].message.content;
@@ -1175,11 +1201,15 @@ function buildData(live) {
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
   const details = new Map(live?.details), skillRef = addSkillDetails(details);
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
+  const contextModel = String(meta.Model ?? '').replace(/\[.*\]$/, '').trim();
+  const switched = live?.model && contextModel && live.model !== contextModel;
   const data = {
     header: live
-      ? [meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
+      ? [live.model ?? meta.Model, (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)',
         live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
-        ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : [])]
+        ...(live.start ? ['start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '')] : []),
+        ...(switched ? ['model changed since /context (was ' + meta.Model + '): the window size may differ; run /context, then the treemap again'] : [])]
       : [meta.Model, meta.Tokens, fresh ? 'fresh session' : 'saved /context output'],
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef)),
     sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, skillRef)],
@@ -1248,21 +1278,60 @@ async function serve() {
     if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
     if (next !== json) { json = next; clients.forEach(send); }
   }
+  // /clear starts a new session with a transcript of its own, whose derived-from record names the one it came from.
+  // Look for it among the transcripts written since the server started, and follow it: its pages, and its --serve.
+  // The folder holds every transcript of the project: list it only when a file was added, or one was still starting.
+  const startedAt = Date.now(), notCleared = new Set();
+  let dirSeen = 0, recheck = false, clearPoll;
+  function followClear() {
+    const dir = dirname(transcript), from = basename(transcript, '.jsonl');
+    let names;
+    try {
+      const mtime = statSync(dir).mtimeMs;
+      if (mtime === dirSeen && !recheck) return;
+      dirSeen = mtime; recheck = false;
+      names = readdirSync(dir).filter((n) => n.endsWith('.jsonl') && !notCleared.has(n));
+    } catch { return; }
+    for (const name of names) {
+      const path = join(dir, name);
+      if (path === transcript) continue;
+      try { if (statSync(path).mtimeMs < startedAt) { notCleared.add(name); continue; } } catch { continue; }
+      const head = readEntries(path, 0, 16384).entries, via = head.find((e) => e.type === 'derived-from');
+      // The record comes before the first message; until one is there, the file may still be starting.
+      if (!via && !head.some((e) => e.type === 'user' || e.type === 'assistant')) { recheck = true; continue; }
+      if (!via?.sessions?.some((s) => s.via === 'clear' && s.id === from)) { notCleared.add(name); continue; }
+      const id = basename(name, '.jsonl'), nextState = statePathOf(id);
+      // The new session already started a server of its own: this one keeps its pages until they close.
+      if (readState(nextState)) { clearInterval(clearPoll); return; }
+      unwatchFile(transcript);
+      transcript = path; offset = 0; entries = []; snapshotAt = -1; notCleared.clear();
+      releaseState();
+      statePath = nextState;
+      claimState();
+      watchFile(transcript, { interval: POLL_MS }, update);
+      update();
+      return;
+    }
+  }
+  // The state file that makes --serve in the session find this server; another server may have replaced it.
+  const claimState = () => writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey() }));
+  const releaseState = () => { if (readState()?.pid === process.pid) rmSync(statePath, { force: true }); };
   function shutdown() {
     unwatchFile(transcript);
     for (const c of clients) c.end();
     server.close();
-    try { if (JSON.parse(readFileSync(statePath, 'utf8')).pid === process.pid) rmSync(statePath); } catch {}
+    releaseState();
     process.exit(0);
   }
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   port = server.address().port;
   const url = 'http://127.0.0.1:' + port + '/';
   watchFile(transcript, { interval: POLL_MS }, update);
+  clearPoll = setInterval(followClear, POLL_MS).unref();
   setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
   process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
   keepAlive();
-  writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key: serverKey() }));
+  claimState();
   process.send({ url, summary: summary(data), warnings });
   process.disconnect();
 }

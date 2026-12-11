@@ -4,7 +4,7 @@ A Claude Code skill that shows your session's context window as an interactive t
 
 ![context-treemap: the sidebar with ranked categories on the left; the treemap with tool calls, thinking and messages next to the baseline's tool schemas, skills and system prompt, with the system prompt highlighted on hover](docs/screenshot.jpg)
 
-Started in server mode (`--serve`), the page also shows the text behind a tile, such as the system prompt:
+On the live page (the default), you can also see the text behind a tile, such as the system prompt:
 
 ![context-treemap on the live page: a dialog over the treemap showing the full text of the system prompt, with its size in tokens](docs/screenshot-system-prompt.jpg)
 
@@ -61,17 +61,18 @@ Inside Claude Code, run:
 
 Options go after the command, e.g. `/context-treemap --history all`.
 
-It writes a single self-contained HTML file and opens it. Run it again whenever you want to see the latest state, or use `--serve` to have the page follow the conversation as it happens. The first run in a session can take 10–60 seconds.
+It opens a live page that follows the conversation as it happens. Use `--static` for a single self-contained HTML file instead: a snapshot you can keep or compare. The first run in a session can take 10–60 seconds.
 
 | Option | Effect |
 |---|---|
 | `--fresh` | Measure the baseline in a fresh session, even if you ran `/context` in this one. This also lists every skill. |
 | `--history project\|all\|none` | Which past transcripts to scan for skills and servers you never used. `project` (the default) is the current folder; `all` is every project. |
 | `--days N` | Only scan transcripts from the last N days. |
-| `-o <file>` | Output path. The default is `$TMPDIR/context-treemap.html`. |
+| `-o <file>` | Write a static page to this path (implies `--static`). The default is `$TMPDIR/context-treemap.html`. |
 | `<file>` or `-` | Parse a saved `/context` markdown dump, or read it from stdin. |
 | `--no-open` | Write the file without opening a browser. |
-| `--serve` | Keep the page live: a small background server on `127.0.0.1` watches the session's transcript and pushes each change to the page over server-sent events, keeping your zoom position. It updates as replies, tool results and attachments are written, not token by token. Running it again reuses the server; it stops 10 minutes after the last page closes. |
+| `--static` | Write a static HTML file instead of the live page. It doesn't update and can't show the text behind tiles. |
+| `--serve` | The default inside a session: a small background server on `127.0.0.1` watches the session's transcript and pushes each change to the page over server-sent events, keeping your zoom position. It updates as replies, tool results and attachments are written, not token by token. If it can't start, a static page is written instead (with an explicit `--serve`, the run fails). Running it again reuses the server. After `/clear` it switches to the new session, so the open page keeps following you; it stops 10 minutes after the last page closes. |
 | `--stop` | Stop this session's live server. |
 | `--editor NAME` | Editor that skill folders open in from the details panel: `vscode`, `vscode-insiders`, `vscodium`, `cursor`, `windsurf`, `zed`, or `none`. Defaults to the one `$VISUAL` or `$EDITOR` names, if it's one of these. |
 
@@ -86,8 +87,8 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
 - **Click** a tile to zoom one level into the group it belongs to. The box you're about to enter is highlighted on hover.
 - **Right-click**, **Esc**, or a breadcrumb in the header zooms back out.
 - **Details**: clicking a tool or MCP server tile that can't zoom further, or zooming into a server's group, opens what it is made of in the sidebar: a tool's description and input schema (with a size per property), a server's instructions and tools. Sidebar rows for tools and servers open it too, and **Esc** closes it first. Details come from the first request recorded in the transcript (newer Claude Code), plus the definitions of tools surfaced or loaded with ToolSearch during the session. Where the transcript doesn't record a loaded tool's definition, the panel says it was loaded and shows its line in the deferred list. Loaded tools also drop out of the *deferred tool schemas* tiles. Sizes are ≈ chars/4 estimates, not scaled to the exact total like the tiles.
-- **Content** (`--serve` only): on the live page, clicking a Messages tile (your messages, replies, thinking, reminders) or a tool's calls opens a dialog with what it holds, read from the transcript. The left side lists every message or call with a one-line summary (for a call: its file and lines, command, pattern or query) and its size, by time or by size (the tokens the tile counts for it, so the items add up to the tile); the right side shows the selected one in full, a call's input and result together. **↑/↓** (or **j/k**) move through the list, **Esc** closes it; long lines wrap unless "wrap lines" is turned off. Zooming into a start category (system prompt, memory files, environment, skill listing, …) lists the texts the first request sent. The sidebar keeps a summary with the heaviest items, and the list updates as the session goes on.
-  Seeing the text works only when the tool is started in server mode (`--serve`); the plain HTML file doesn't hold it. The second screenshot at the top shows the system prompt open.
+- **Content** (live page only): on the live page, clicking a Messages tile (your messages, replies, thinking, reminders) or a tool's calls opens a dialog with what it holds, read from the transcript. The left side lists every message or call with a one-line summary (for a call: its file and lines, command, pattern or query) and its size, by time or by size (the tokens the tile counts for it, so the items add up to the tile); the right side shows the selected one in full, a call's input and result together. **↑/↓** (or **j/k**) move through the list, **Esc** closes it; long lines wrap unless "wrap lines" is turned off. Zooming into a start category (system prompt, memory files, environment, skill listing, …) lists the texts the first request sent. The sidebar keeps a summary with the heaviest items, and the list updates as the session goes on.
+  Seeing the text works only on the live page; the static HTML file doesn't hold it. The second screenshot at the top shows the system prompt open.
 - **Sidebar width**: drag the edge between the sidebar and the treemap; double-click it to reset. The width is remembered.
   Skills show their listing line, and, where the skill has a folder (in `.claude/skills` of your home, the project or one of its subdirectories, or in an installed plugin; a personal skill wins over a project skill of the same name, as in Claude Code), its full description, frontmatter, the size of `SKILL.md` and its files, with links that open them in your editor (`--editor`). Skills built into Claude Code, claude.ai skills and skills provided by MCP servers have no folder.
   The page file holds this text: tool descriptions, server instructions, skill descriptions and folder paths. Keep that in mind before sharing it.
@@ -108,6 +109,7 @@ Newer Claude Code versions (seen from 2.1.340) write each API request into the s
 - **If a release rewords a heading,** the total stays exact, but that section's tokens are counted under *Environment & session*. Each section keeps a list of the openers it has had, so the fix is to add the new wording; transcripts of older versions keep splitting on the old one.
 - **Listings can arrive after the first request.** When a session opens on a background task's notification, Claude Code 2.1.341 sends the skills listing, MCP server instructions, agent listing and deferred tool names with the next request instead. They're recorded as attachments, whose type says what they hold, so no heading is needed: they join the categories of the same name, with their exact share of the step they arrived in, rather than *Messages*. Tools that become available during the session join *Tools loaded this session*.
 - **The page warns you** with "Check the start split" when an expected section is missing, or when *Environment & session* takes more than a quarter of the start.
+- **The window size comes from `/context`.** The header names the model of the latest reply. After `/model` switches it, the header says so: the window size and percentage may be off until you run `/context` again.
 - **Versions are shown.** The header names the Claude Code version the split came from. The warning names the version the split was last verified on (`START_VERIFIED_ON` in the script).
 - **Older transcripts** have no request records, so the split comes from `/context`, and whatever it doesn't explain shows as *Other at start*.
 - **An SDK wouldn't avoid this.** The Claude Agent SDK's `getContextUsage()` returns the same data as `/context`, for a session of its own. Neither it nor the Anthropic SDK shows what an interactive session actually sent.

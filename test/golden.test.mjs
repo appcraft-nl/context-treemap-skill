@@ -503,3 +503,20 @@ test('summary carries every category and the start-split warnings', () => {
   assert.match(summary, /^## Check the start split$/m);
   assert.match(summary, /no "Skills" section/);
 });
+
+// The header names the model of the latest reply: /model can change it after /context ran, and with it the window.
+test('a model switch after /context shows in the header', () => {
+  // `models`: the model each main-chain reply records, in order; the sidechain reply and <synthetic> ones don't count.
+  const withModels = (...models) => runEdited('fixture-exact', (src) => src.trim().split('\n').map((l) => {
+    const o = JSON.parse(l);
+    if (o.type === 'assistant') o.message.model = o.isSidechain ? 'claude-haiku-5-5' : models.shift() ?? '<synthetic>';
+    return JSON.stringify(o);
+  }).join('\n') + '\n');
+  const same = withModels(...Array(5).fill('fixture-model'));
+  assert.equal(same.header[0], 'fixture-model');
+  assert.ok(!same.header.some((h) => /model changed/.test(h)));
+
+  const switched = withModels('fixture-model', 'fixture-model', 'other-model', 'other-model');
+  assert.equal(switched.header[0], 'other-model');
+  assert.match(switched.header.at(-1), /^model changed since \/context \(was fixture-model\): the window size may differ/);
+});
