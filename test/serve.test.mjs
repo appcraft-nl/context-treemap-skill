@@ -418,7 +418,7 @@ test('the server restarts by itself when its script changes, and tells the page 
   }
 });
 
-test('a change to any of its modules restarts the server too', { skip: process.platform === 'win32' }, async () => {
+for (const file of ['lib/util.mjs', 'page/client.js']) test(`a change to ${file} restarts the server too`, { skip: process.platform === 'win32' }, async () => {
   const { state, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
   try {
     const url = cli('--no-open', '--history', 'none').split('\n')[0], first = state().pid;
@@ -426,7 +426,7 @@ test('a change to any of its modules restarts the server too', { skip: process.p
     await events.next();
     const build = events.build;
     events.close();
-    appendFileSync(join(dirname(script), 'lib', 'util.mjs'), '\n// changed\n');
+    appendFileSync(join(dirname(script), file), '\n// changed\n');
     await until(() => state().pid !== first);
     assert.equal(state().url, url, 'same URL');
     const again = subscribe(url + 'events');

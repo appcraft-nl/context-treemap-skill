@@ -1,0 +1,542 @@
+// The treemap page. page() in context-treemap.mjs inlines this script after a prelude that defines DATA, LIVE and
+// BUILD, and the helpers the page shares with the script: estTok, serverLabel, rowSize, rowTools and rowTitle.
+const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
+  'MCP server instructions':35, 'Custom agents':280, 'Memory files':130, 'Skills':55, 'Messages':330, 'Free space':0, 'Autocompact buffer':0,
+  'Tools loaded this session':18, 'Other at start':250, 'Tool schemas at start':190, 'Deferred tool names':24, 'Agent listing':280,
+  'Environment & session':250, 'Compaction summary':300 };
+const hueFor = (name, i) => HUES[name] ?? (i * 47) % 360;
+
+// ---------- tree ----------
+function buildTree() {
+  const withDeferred = document.getElementById('deferred').checked, withFree = document.getElementById('free').checked;
+  const kids = structuredClone(DATA.nodes).filter((n) => (withDeferred || !n.deferred) && (withFree || !n.empty));
+  const root = { name: 'context', children: kids };
+  const sumOf = (node) => node.children ? (node.value = node.children.reduce((s, c) => s + sumOf(c), 0)) : node.value;
+  sumOf(root);
+  (function prune(n) { if (n.children) { n.children = n.children.filter((c) => c.value > 0); n.children.forEach(prune); } })(root);
+  root.children.forEach((c, i) => { c.faded = !!c.deferred; const h = hueFor(c.name, i); (function paint(n, d, hue) { n.hue = hue; n.depth = d; n.children?.forEach((k, j) => { k.parent = n; k.faded = n.faded || k.deferred; paint(k, d + 1, d === 1 && k.children ? hue + ((j % 6) - 2.5) * 16 : hue); }); })(c, 1, h); c.parent = root; });
+  root.depth = 0;
+  return root;
+}
+
+// ---------- squarified layout + cushions (van Wijk & van de Wetering, 1999) ----------
+const H = 0.75, F = 0.75; // ridge height, height falloff per level
+function addRidge(x1, x2, h, s) { const w = x2 - x1; if (w <= 0) return; s[0] += 4 * h * (x2 + x1) / w; s[1] -= 4 * h / w; }
+
+function layout(node, x, y, w, h, sx, sy, height, out) {
+  // every node adds a cushion ridge over its rectangle
+  sx = sx.slice(); sy = sy.slice();
+  if (node.depth > 0) { addRidge(x, x + w, height, sx); addRidge(y, y + h, height, sy); }
+  node.rect = [x, y, w, h];
+  if (!node.children?.length) { out.push({ node, x, y, w, h, sx, sy }); return; }
+  const items = node.children.slice().sort((a, b) => b.value - a.value);
+  const total = items.reduce((s, c) => s + c.value, 0);
+  const scale = (w * h) / total;
+  let rx = x, ry = y, rw = w, rh = h, i = 0;
+  while (i < items.length) {
+    const side = Math.min(rw, rh);
+    let row = [items[i]], rowSum = items[i].value * scale, best = worst(row, rowSum, side, scale), j = i + 1;
+    for (; j < items.length; j++) {
+      const s2 = rowSum + items[j].value * scale, cand = row.concat(items[j]), wv = worst(cand, s2, side, scale);
+      if (wv > best) break;
+      row = cand; rowSum = s2; best = wv;
+    }
+    const thick = rowSum / side;
+    let off = 0;
+    for (const c of row) {
+      const len = (c.value * scale) / thick;
+      if (rw >= rh) layout(c, rx, ry + off, thick, len, sx, sy, height * F, out);
+      else layout(c, rx + off, ry, len, thick, sx, sy, height * F, out);
+      off += len;
+    }
+    if (rw >= rh) { rx += thick; rw -= thick; } else { ry += thick; rh -= thick; }
+    i = j;
+  }
+}
+function worst(row, sum, side, scale) {
+  let mx = 0, mn = Infinity;
+  for (const c of row) { const a = c.value * scale; mx = Math.max(mx, a); mn = Math.min(mn, a); }
+  const s2 = side * side, sum2 = sum * sum;
+  return Math.max((s2 * mx) / sum2, sum2 / (s2 * mn));
+}
+
+function hsl(h, s, l) { // -> [r,g,b] 0..1
+  s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0), f(8), f(4)];
+}
+
+// ---------- render ----------
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+let tree, viewRoot, leaves = [];
+const L = (() => { const v = [1, 2, 10], m = Math.hypot(...v); return v.map((x) => x / m); })();
+const Ia = 0.16, Is = 0.84;
+const BUFFER_COLOR = 'hsl(210 60% 55%)';
+const BG = [0x11, 0x13, 0x18]; // --bg
+
+function render() {
+  const dpr = window.devicePixelRatio || 1, box = canvas.getBoundingClientRect();
+  const W = Math.max(1, Math.round(box.width * dpr)), Hh = Math.max(1, Math.round(box.height * dpr));
+  canvas.width = W; canvas.height = Hh;
+  leaves = [];
+  const saveDepth = viewRoot.depth; viewRoot.depth = 0; // ridges relative to the zoomed node
+  (function rebase(n, d) { n._d = n.depth; n.depth = d; n.children?.forEach((c) => rebase(c, d + 1)); })(viewRoot, 0);
+  layout(viewRoot, 0, 0, W, Hh, [0, 0], [0, 0], H, leaves);
+  (function restore(n) { n.depth = n._d; n.children?.forEach(restore); })(viewRoot);
+  viewRoot.depth = saveDepth;
+
+  const img = ctx.createImageData(W, Hh), px = img.data;
+  leaves.forEach((lf) => {
+    const n = lf.node, sib = n.parent?.children ?? [n], j = sib.indexOf(n);
+    const base = n.empty ? [0.22, 0.24, 0.28] : hsl(n.hue, 62, 46 + ((j * 7) % 18) - 6);
+    const fade = n.faded ? 0.3 : 1; // deferred tools are not in the window: shown ghosted
+    const x0 = Math.round(lf.x), y0 = Math.round(lf.y), x1 = Math.round(lf.x + lf.w), y1 = Math.round(lf.y + lf.h);
+    for (let py = y0; py < y1; py++) {
+      const ny = -(2 * lf.sy[1] * (py + 0.5) + lf.sy[0]);
+      for (let pxx = x0; pxx < x1; pxx++) {
+        const nx = -(2 * lf.sx[1] * (pxx + 0.5) + lf.sx[0]);
+        const cos = (nx * L[0] + ny * L[1] + L[2]) / Math.sqrt(nx * nx + ny * ny + 1);
+        const I = Ia + Is * Math.max(0, cos), o = (py * W + pxx) * 4;
+        px[o] = BG[0] + (base[0] * I * 255 - BG[0]) * fade; px[o + 1] = BG[1] + (base[1] * I * 255 - BG[1]) * fade; px[o + 2] = BG[2] + (base[2] * I * 255 - BG[2]) * fade; px[o + 3] = 255;
+      }
+    }
+  });
+  ctx.putImageData(img, 0, 0);
+  for (const lf of leaves) if (lf.node.name === 'Autocompact buffer') hatch(lf, dpr);
+
+  // labels: group names on large groups, leaf names where they fit
+  ctx.textBaseline = 'top'; ctx.shadowColor = '#000'; ctx.shadowBlur = 3 * dpr;
+  for (const lf of leaves) {
+    const fs = Math.min(13, Math.max(9, Math.sqrt(lf.w * lf.h) / (12 * dpr))) * dpr;
+    if (lf.w < 46 * dpr || lf.h < fs * 2.4) continue;
+    ctx.globalAlpha = lf.node.faded ? 0.55 : 1;
+    ctx.font = '600 ' + fs + 'px system-ui'; ctx.fillStyle = '#fff';
+    ctx.fillText(clip(lf.node.name, lf.w - 8 * dpr), lf.x + 4 * dpr, lf.y + 4 * dpr);
+    ctx.font = fs * 0.9 + 'px system-ui'; ctx.fillStyle = '#ffffffcc';
+    ctx.fillText(fmt(lf.node.value), lf.x + 4 * dpr, lf.y + 4 * dpr + fs * 1.2);
+  }
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  baseImage = ctx.getImageData(0, 0, W, Hh); // the hover highlight is drawn over a copy of this
+  hoverTarget = null;
+  crumbs();
+}
+
+// The autocompact buffer is reserved, not used: outlined and hatched like the rows not in context, not a cushion.
+function hatch({ x, y, w, h }, dpr) {
+  const x0 = Math.round(x), y0 = Math.round(y), wd = Math.round(x + w) - x0, ht = Math.round(y + h) - y0;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, wd, ht); ctx.clip();
+  ctx.clearRect(x0, y0, wd, ht);
+  ctx.globalAlpha = 0.6; ctx.strokeStyle = BUFFER_COLOR; ctx.lineWidth = 2 * dpr;
+  ctx.beginPath();
+  for (let d = 0; d < wd + ht; d += 5 * Math.SQRT2 * dpr) { ctx.moveTo(x0 + d, y0); ctx.lineTo(x0 + d - ht, y0 + ht); }
+  ctx.stroke();
+  ctx.strokeRect(x0 + dpr / 2, y0 + dpr / 2, wd - dpr, ht - dpr);
+  ctx.restore();
+}
+
+// Highlight the box a click would zoom into: outline, light wash and a name tag.
+let baseImage = null, hoverTarget = null;
+function drawHover(target) {
+  if (target === hoverTarget || !baseImage) return;
+  hoverTarget = target;
+  ctx.putImageData(baseImage, 0, 0);
+  canvas.style.cursor = target ? 'pointer' : 'default';
+  if (!target) return;
+  const dpr = window.devicePixelRatio || 1, [x, y, w, h] = target.rect, lw = 2 * dpr;
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
+  ctx.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw);
+  const fs = 12 * dpr, pad = 5 * dpr;
+  ctx.font = '600 ' + fs + 'px system-ui'; ctx.textBaseline = 'top';
+  const label = clip(target.name + '  ' + fmt(target.value), Math.max(0, w - 2 * pad - 2 * lw));
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x + lw, y + lw, tw + 2 * pad, fs + 2 * pad);
+  ctx.fillStyle = '#111';
+  ctx.fillText(label, x + lw + pad, y + lw + pad);
+}
+function clip(t, maxW) { if (ctx.measureText(t).width <= maxW) return t; while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; }
+
+// ---------- interaction ----------
+const tip = document.getElementById('tip');
+function leafAt(e) {
+  const dpr = window.devicePixelRatio || 1, b = canvas.getBoundingClientRect();
+  const x = (e.clientX - b.left) * dpr, y = (e.clientY - b.top) * dpr;
+  return leaves.find((l) => x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h);
+}
+function path(n) { const p = []; for (let c = n; c; c = c.parent) p.unshift(c); return p; }
+// The child of the current view that contains the leaf, if it can be zoomed into.
+function zoomTarget(lf) {
+  if (!lf) return null;
+  const p = path(lf.node), next = p[p.indexOf(viewRoot) + 1];
+  return next?.children ? next : null;
+}
+// A node opens the details its ref names, or on the live page the content the server holds for it (which comes first).
+const hasDetail = (n) => !!((LIVE && n?.content) || DATA.details[n?.ref]);
+// A click zooms one level towards the leaf; a leaf that can't zoom further opens its details, if it has any.
+const clickTarget = (lf) => zoomTarget(lf) ?? (lf && hasDetail(lf.node) ? lf.node : null);
+const openNode = (n) => (LIVE && n.content ? openContent(n.content, n.full || n.name, n.ref) : openDetail(n.ref));
+canvas.addEventListener('mousemove', (e) => {
+  const lf = leafAt(e);
+  drawHover(clickTarget(lf));
+  if (!lf) { tip.style.display = 'none'; return; }
+  const n = lf.node, total = tree.value;
+  const trail = path(n).slice(1).map((c) => c.name).join(' › ');
+  const note = path(n).map((c) => c.note).filter(Boolean)[0];
+  const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(n.result) + ' · inputs ≈' + fmt(n.input) + ' · largest call ≈' + fmt(n.max) : '';
+  tip.innerHTML = '<b>' + esc(n.full || n.name) + '</b>' + (n.calls ? '≈' : '') + fmt(n.value) + ' tokens · ' + (100 * n.value / total).toFixed(1) + '% of view' + callInfo
+    + '<br><span>' + esc(trail) + '</span>' + (note ? '<br><span>' + esc(note) + '</span>' : '')
+    + (!zoomTarget(lf) && hasDetail(n) ? '<br><span>' + (LIVE && n.content ? 'Click to see what it holds' : 'Click for details') + '</span>' : '');
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+});
+canvas.addEventListener('mouseleave', () => { tip.style.display = 'none'; drawHover(null); });
+canvas.addEventListener('click', (e) => {
+  const lf = leafAt(e), target = zoomTarget(lf);
+  if (target) go(target);
+  const n = target ?? lf?.node;
+  if (hasDetail(n)) openNode(n); // zooming into a server or a start category shows it too
+});
+canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
+addEventListener('keydown', (e) => {
+  if (!dlgEl.hidden) return dialogKey(e);
+  if (e.key !== 'Escape') return;
+  // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
+  if (view || DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
+});
+function crumbs() {
+  const el = document.getElementById('crumbs'); el.innerHTML = '';
+  if (!viewRoot.parent) return; // only once zoomed in: the context bar shows the total
+  path(viewRoot).forEach((n, i, a) => {
+    const s = document.createElement(i < a.length - 1 ? 'a' : 'span'); s.textContent = n.name + ' (' + fmt(n.value) + ')';
+    if (i < a.length - 1) s.onclick = () => go(n);
+    el.append(s); if (i < a.length - 1) el.append(' › ');
+  });
+}
+
+// ---------- header and sidebar ----------
+function panels() {
+  document.getElementById('stat').innerHTML = DATA.header.filter(Boolean)
+    .map((h) => (DATA.headerNotes?.[h] ? '<span title="' + esc(DATA.headerNotes[h]) + '">' + esc(h) + '</span>' : esc(h))).join(' · ');
+  contextBar();
+  const side = document.getElementById('side'), scroll = side.scrollTop;
+  document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
+    const mx = Math.max(...s.rows.map((r) => r.value));
+    return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '')
+      + s.rows.map((r) => row(r, mx, s.hue, { attrs: s.copyOfNodes ? ' data-cat="' + esc(r.name) + '"' : refAttr(r.ref), off: s.off })).join('');
+  }).join('');
+  side.scrollTop = scroll;
+}
+// The whole window as one bar: the categories in context, largest first and in their treemap colors, then the free
+// space left empty and the autocompact buffer hatched like the rows not in context. Deferred categories take no room.
+function contextBar() {
+  const inContext = DATA.nodes.filter((n) => !n.deferred && !n.empty && n.value > 0); // in treemap order, for hueFor
+  const used = [...inContext].sort((a, b) => b.value - a.value);
+  const empty = (name) => DATA.nodes.find((n) => n.name === name && n.value > 0);
+  const free = empty('Free space'), buffer = empty('Autocompact buffer');
+  const usedTotal = used.reduce((s, n) => s + n.value, 0), total = usedTotal + (free?.value ?? 0) + (buffer?.value ?? 0);
+  const el = document.getElementById('ctxbar');
+  if (!total) { el.innerHTML = ''; return; }
+  const seg = (n, cls, hue) => n && n.value > 0 ? '<i' + (cls ? ' class="' + cls + '"' : '') + ' style="--w:' + n.value
+    + (hue != null ? ';--c:' + hue : '') + '" title="' + esc(n.name + ': ' + fmt(n.value) + ' (' + (100 * n.value / total).toFixed(1) + '%)') + '"></i>' : '';
+  const usage = DATA.usage ?? fmt(usedTotal) + ' / ' + fmt(total) + ' (' + Math.round(100 * usedTotal / total) + '%)';
+  el.innerHTML = '<div class="cap"><span>Context window</span><span>' + esc(usage) + '</span></div>'
+    + '<div class="segs">' + used.map((n) => seg(n, '', 'hsl(' + hueFor(n.name, inContext.indexOf(n)) + ' 62% 46%)')).join('')
+    + seg(free, 'free') + seg(buffer, 'off', BUFFER_COLOR) + '</div>';
+}
+const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
+// A sidebar row `r` (see rowSize): name, size and a bar scaled to the section's largest value `mx`. An `off` row is
+// not tokens in context: dimmed, with an outlined, hatched bar. `attrs` go on the row's element.
+const bar = (value, mx, hue) => '<div class="bar"><i style="width:' + (100 * value / mx) + '%;--c:hsl(' + hue + ' 60% 55%)"></i></div>';
+const row = (r, mx, hue, { attrs = '', off = false } = {}) => '<div class="row' + (off ? ' off' : '') + '"' + attrs
+  + '><span class="n" title="' + esc(rowTitle(r)) + '">' + esc(r.name) + '</span><span class="v">' + esc(rowSize(r)) + '</span>' + bar(r.value, mx, hue) + '</div>';
+
+// ---------- details: what a tool, MCP server or skill is made of ----------
+let openRef = null;
+const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
+function openDetail(ref) {
+  openRef = ref; view = null; renderDetail();
+  if (ref) document.getElementById('side').scrollTop = 0;
+}
+function renderDetail() {
+  if (view) return renderContent();
+  const el = document.getElementById('detail'), d = DATA.details[openRef];
+  if (!d) { el.innerHTML = ''; return; }
+  const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
+  el.innerHTML = head + { skill: skillDetail, server: serverDetail, tool: toolDetail }[d.kind](d);
+}
+function serverDetail(d) {
+  const tools = d.tools.map((t) => DATA.details['tool:' + t]);
+  return '<p class="note">MCP server' + (d.id !== d.name ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
+    + (d.instructions != null
+      ? '<h4>Instructions · ≈' + fmt(d.tokens) + ' tokens</h4><p class="text">' + esc(d.instructions || '(empty)') + '</p>'
+      : '<p class="note">No server instructions.</p>')
+    + (tools.length ? '<h4>Tools · ' + tools.length + '</h4>' + tools.map((t) =>
+      '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(t.name.slice(('mcp__' + d.id + '__').length)) + '</code><span>'
+      + (t.deferred ? (t.loaded ? 'loaded' : 'deferred') : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
+}
+function toolDetail(d) {
+  const props = Object.entries(d.schema?.properties ?? {}), required = new Set(d.schema?.required ?? []);
+  const server = d.server === 'built-in' ? 'Built-in tool' : 'Tool of <span class="link"' + refAttr('server:' + d.server) + '>' + esc(serverLabel(d.server)) + '</span>';
+  const state = !d.deferred ? ' · ≈' + fmt(d.tokens) + ' tokens in all'
+    : d.loaded ? '; the transcript does not record its schema'
+    : ' · deferred: only its name' + (d.description ? ' and this line are' : ' is') + ' in context; the transcript does not record its schema';
+  return '<p class="note">' + server + (d.surfaced ? ' · surfaced during the session' : '') + (d.loaded ? ' · loaded this session' : '') + state + '</p>'
+    + (d.description ? '<h4>Description' + (d.deferred ? '' : ' · ≈' + fmt(est(d.description))) + '</h4><p class="text">' + esc(d.description) + '</p>' : '')
+    + (d.schema ? '<h4>Input schema · ≈' + fmt(est(d.schema)) + '</h4>'
+      + props.map(([k, v]) => '<div class="prop"><code>' + esc(k) + (required.has(k) ? '' : '?') + ': ' + esc(v.type ?? (v.anyOf ? 'anyOf' : v.enum ? 'enum' : '…'))
+        + '</code><span>≈' + fmt(est(v)) + '</span></div>').join('')
+      + '<details><summary>JSON</summary><pre class="json">' + esc(JSON.stringify(d.schema, null, 2)) + '</pre></details>' : '');
+}
+// ---------- content: what a tile actually holds (live page only; the server reads it from the transcript) ----------
+// The sidebar shows a short summary (count, total, heaviest items); the dialog lists every item on the left and shows
+// the selected one in full on the right. The list comes from /content?key=…, each item's text from &item=N.
+// The open tile, replaced whole when another one opens: { key, title, ref, list (rows, or null), status (a STATUS key
+// or null), raw (the list as last received), sel (index of the selected item), cache (item fetches by index:size),
+// shown (the index:size on screen, also what a pending fetch checks it is still wanted), seq (list fetches) }.
+let view = null;
+const STATUS = { loading: 'Loading…', error: 'Could not reach the live server.', empty: 'Nothing in the transcript for this tile.' };
+const ITEM_HUE = 330;
+const store = (k, v) => { // the page's settings in localStorage: read with one argument, remove with null
+  try { k = 'context-treemap:' + k; if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {}
+};
+const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '');
+const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's') + ' · ≈' + fmt(list.reduce((s, x) => s + x.tokens, 0)) + ' tokens';
+function openContent(key, title, ref) {
+  if (view?.key !== key) view = { key, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), shown: null, seq: 0 };
+  Object.assign(view, { title, ref }); openRef = null;
+  renderContent(); document.getElementById('side').scrollTop = 0;
+  openDialog();
+  refreshContent();
+}
+// Fetch the list again; re-render only when it changed, so reading isn't disturbed by live updates.
+async function refreshContent() {
+  const v = view;
+  if (!v) return;
+  const seq = ++v.seq;
+  let raw = null;
+  try { const r = await fetch(contentUrl(v.key)); if (r.ok || r.status === 404) raw = await r.text(); } catch {}
+  if (v !== view || seq !== v.seq || (raw === v.raw && raw != null)) return;
+  v.raw = raw; v.list = raw != null ? JSON.parse(raw) : null;
+  v.status = raw == null ? 'error' : v.list ? null : 'empty';
+  const side = document.getElementById('side'), scroll = side.scrollTop;
+  renderContent(); side.scrollTop = scroll;
+  if (!dlgEl.hidden) renderDialog();
+}
+function renderContent() { // the sidebar summary
+  const v = view, el = document.getElementById('detail');
+  const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(v.title) + '</h3>'
+    + (DATA.details[v.ref] ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
+  if (v.status) { el.innerHTML = head + '<p class="note">' + STATUS[v.status] + '</p>'; return; }
+  const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
+  el.innerHTML = head + '<p class="note">' + countLine(list) + ', as the tile counts them</p>'
+    + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
+    + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row({ name: x.summary || '#' + (x.i + 1), title: x.summary, value: x.tokens }, mx, ITEM_HUE, { attrs: ' data-item="' + x.i + '"' })).join('') : '');
+}
+
+// ---------- the dialog ----------
+const dlgEl = document.getElementById('dlg'), dsort = document.getElementById('dsort'), dwrap = document.getElementById('dwrap');
+dsort.value = store('sort') === 'size' ? 'size' : 'time';
+dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // wrapped unless turned off
+dsort.onchange = () => { store('sort', dsort.value); renderDialog(true); };
+dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
+document.getElementById('dclose').onclick = () => closeDialog();
+dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
+document.getElementById('dlist').addEventListener('click', (e) => { const r = e.target.closest('[data-item]'); if (r) select(Number(r.dataset.item)); });
+const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : view.list) : []);
+function openDialog(item) {
+  if (item != null) view.sel = item;
+  dlgEl.hidden = false; tip.style.display = 'none';
+  renderDialog(true);
+}
+function closeDialog() { dlgEl.hidden = true; }
+// Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
+function renderDialog(reveal) {
+  const v = view, list = document.getElementById('dlist');
+  document.getElementById('dtitle').textContent = v.title;
+  document.getElementById('dnote').textContent = v.status ? STATUS[v.status] : countLine(v.list);
+  if (v.status) { list.innerHTML = ''; document.getElementById('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
+  const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
+  if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
+  const scroll = list.scrollTop;
+  list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
+    + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
+    + '<span class="m">#' + (x.i + 1) + (x.time ? ' · ' + clock(x.time) : '') + (x.error ? ' · error' : '') + '</span>'
+    + bar(x.tokens, mx, ITEM_HUE) + '</div>').join('');
+  list.scrollTop = scroll;
+  if (reveal) list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+  loadItem();
+}
+function select(i) {
+  view.sel = i;
+  for (const r of document.querySelectorAll('#dlist .item')) r.classList.toggle('sel', Number(r.dataset.item) === i);
+  document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
+  loadItem();
+}
+// Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched again.
+async function loadItem() {
+  const v = view, size = v.list[v.sel].tokens, id = v.sel + ':' + size, el = document.getElementById('dview');
+  if (v.shown === id) return;
+  v.shown = id;
+  if (!v.cache.has(id)) {
+    el.innerHTML = '<p class="note">Loading…</p>';
+    let item = null;
+    try { const r = await fetch(contentUrl(v.key, v.sel)); if (r.ok) item = await r.json(); } catch {}
+    if (v !== view || v.shown !== id) return; // another tile or item was opened meanwhile
+    if (!item) { el.innerHTML = '<p class="note">Could not load this item.</p>'; v.shown = null; return; }
+    v.cache.set(id, item);
+  }
+  const item = v.cache.get(id);
+  el.innerHTML = '<p class="sum">#' + (v.sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+    + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
+      ? '<div class="kv">' + (Object.entries(x.input).map(([k, val]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof val === 'string' ? val : JSON.stringify(val, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
+      : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
+  el.scrollTop = 0;
+}
+function dialogKey(e) {
+  if (e.key === 'Escape') { e.preventDefault(); return closeDialog(); }
+  if (e.target.closest?.('select, input')) return;
+  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (!step || !view?.list) return;
+  e.preventDefault();
+  const items = ordered(), at = items.findIndex((x) => x.i === view.sel);
+  const next = items[Math.max(0, Math.min(items.length - 1, at + step))];
+  if (next) select(next.i);
+}
+
+// A link that opens a local file or folder in the editor (DATA.editor is its URL scheme, e.g. vscode://file/<path>).
+const editorUrl = (p) => DATA.editor + '://file' + encodeURI(('/' + p.replace(/\\/g, '/')).replace(/^\/+/, '/')).replace(/[?#]/g, encodeURIComponent);
+const inDir = (dir, file) => dir + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + file;
+function skillDetail(d) {
+  const open = (p, text) => (DATA.editor ? '<a class="btn" href="' + esc(editorUrl(p)) + '">' + text + '</a>' : '');
+  const fm = Object.entries(d.frontmatter ?? {}), files = d.files ?? [];
+  const description = d.description || d.listing;
+  return '<p class="note">Skill' + (d.alias ? ' (' + esc(d.alias) + ')' : '') + (d.source ? ' · ' + esc(d.source) : '')
+      + (d.tokens ? ' · ≈' + fmt(d.tokens) + ' tokens in the listing of every session' : '') + '</p>'
+    + (description ? '<h4>Description</h4><p class="text">' + esc(description) + '</p>'
+      + (!d.description && /…$/.test(d.listing) ? '<p class="note">Cut short in the listing.</p>' : '') : '')
+    + (d.skillTokens ? '<h4>When it fires</h4><p class="note">SKILL.md adds ≈' + fmt(d.skillTokens) + ' tokens; other files only when read.</p>' : '')
+    + (fm.length ? '<h4>Frontmatter</h4>' + fm.map(([k, v]) => '<div class="kv"><code>' + esc(k) + '</code>' + esc(v) + '</div>').join('') : '')
+    + (d.dir
+      ? '<h4>Folder</h4><p class="path"><code>' + esc(d.dir) + '</code></p><p class="actions">' + open(inDir(d.dir, 'SKILL.md'), 'Open SKILL.md')
+        + open(d.dir, 'Open folder') + '<button class="btn" data-copy="' + esc(d.dir) + '">Copy path</button></p>'
+        + (DATA.editor ? '' : '<p class="note">Run with --editor (vscode, cursor, …) or set $VISUAL for links that open it.</p>')
+        + (files.length ? '<h4>Files · ' + d.fileCount + '</h4>' + files.map((f) => '<div class="prop"><code>'
+          + (DATA.editor ? '<a href="' + esc(editorUrl(inDir(d.dir, f.path))) + '">' + esc(f.path) + '</a>' : esc(f.path))
+          + '</code><span>≈' + fmt(Math.ceil(f.size / 4)) + '</span></div>').join('')
+          + (parseInt(d.fileCount) > files.length ? '<p class="note">and ' + (parseInt(d.fileCount) - files.length) + (String(d.fileCount).endsWith('+') ? '+' : '') + ' more</p>' : '') : '')
+      : '<p class="note">No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.</p>');
+}
+// A sidebar category acts like a click on its tile: zoom into it (showing the hidden kind first), else open its details.
+function openCategory(name) {
+  const src = DATA.nodes.find((n) => n.name === name);
+  if (!src) return;
+  for (const [id, hidden] of [['deferred', src.deferred], ['free', src.empty]]) {
+    const box = document.getElementById(id);
+    if (hidden && !box.checked) { box.checked = true; retoggle(); }
+  }
+  const node = tree.children.find((c) => c.name === name);
+  if (node?.children) go(node);
+  if (src && hasDetail(src)) openNode(src);
+}
+document.getElementById('side').addEventListener('click', (e) => {
+  if (e.target.closest('.close')) return openDetail(null);
+  const copy = e.target.closest('[data-copy]');
+  if (copy) { // the clipboard API needs a secure context; else select the path for a manual copy
+    const select = () => getSelection().selectAllChildren(copy.closest('#detail').querySelector('.path code'));
+    if (navigator.clipboard) navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, select); else select();
+    return;
+  }
+  if (e.target.closest('[data-dialog]')) return openDialog();
+  const item = e.target.closest('[data-item]');
+  if (item) return openDialog(Number(item.dataset.item));
+  const cat = e.target.closest('[data-cat]');
+  if (cat) return openCategory(cat.dataset.cat);
+  const r = e.target.closest('[data-ref]');
+  if (r) openDetail(r.dataset.ref);
+});
+// ---------- the sidebar's width: drag the grip, double-click it to reset; kept across reloads ----------
+const grip = document.getElementById('grip');
+let rt; const scheduleRender = (ms) => { clearTimeout(rt); rt = setTimeout(render, ms); };
+const setSide = (w) => {
+  if (w == null) { document.body.style.removeProperty('--side'); return; }
+  document.body.style.setProperty('--side', Math.round(Math.max(200, Math.min(w, innerWidth - 240))) + 'px');
+};
+{ const w = parseFloat(store('side')); if (w) setSide(w); }
+grip.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); grip.setPointerCapture(e.pointerId);
+  grip.classList.add('drag'); document.body.classList.add('resizing');
+});
+grip.addEventListener('pointermove', (e) => {
+  if (!grip.hasPointerCapture(e.pointerId)) return;
+  setSide(e.clientX - document.getElementById('side').getBoundingClientRect().left);
+  scheduleRender(30);
+});
+const endDrag = () => { grip.classList.remove('drag'); document.body.classList.remove('resizing'); store('side', document.getElementById('side').offsetWidth); };
+grip.addEventListener('lostpointercapture', endDrag);
+grip.addEventListener('dblclick', () => {
+  setSide(null); store('side', null); scheduleRender(30);
+});
+
+panels();
+renderDetail();
+
+// ---------- browser history: the URL hash holds the zoom path ----------
+// (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
+const names = (n) => path(n).slice(1).map((c) => c.name);
+const hashFor = (p) => (p.length ? '#' + new URLSearchParams({ path: p.join('>') }) : '#');
+function resolve(p) { // deepest node along the named path that still exists
+  let n = tree;
+  for (const name of p) { const c = n.children?.find((k) => k.name === name && k.children); if (!c) break; n = c; }
+  return n;
+}
+function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
+function applyHash() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  tree ??= buildTree();
+  viewRoot = resolve((q.get('path') || '').split('>').filter(Boolean));
+  render();
+}
+addEventListener('hashchange', applyHash);
+// Toggles change the tree but not the place: keep the zoom path, without a new history entry.
+const retoggle = () => {
+  const keep = names(viewRoot);
+  tree = buildTree(); viewRoot = resolve(keep); render();
+  const h = hashFor(names(viewRoot));
+  if ((location.hash || '#') !== h) location.replace(h);
+};
+for (const id of ['deferred', 'free']) document.getElementById(id).onchange = retoggle;
+addEventListener('resize', () => scheduleRender(80));
+applyHash();
+
+// ---------- live updates: the server pushes the whole model on every change; the zoom path stays ----------
+if (LIVE) {
+  const live = document.getElementById('live'), label = live.querySelector('span'), events = new EventSource('/events');
+  const connected = (on) => { live.classList.toggle('on', on); label.textContent = on ? 'live' : 'reconnecting'; };
+  // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
+  const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
+  const { details: _, ...model } = DATA;
+  let last = JSON.stringify(model); // the model without its details, as the server sends it
+  live.hidden = false;
+  events.onopen = () => connected(true);
+  events.onerror = () => connected(false);
+  events.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
+  events.addEventListener('details', (e) => {
+    const details = JSON.parse(e.data);
+    if (JSON.stringify(details) === JSON.stringify(DATA.details)) return;
+    DATA.details = details;
+    panels(); renderDetail();
+  });
+  events.onmessage = (e) => {
+    if (e.data === last) return;
+    last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
+    tip.style.display = 'none';
+    panels(); retoggle(); blink(); refreshContent();
+  };
+}

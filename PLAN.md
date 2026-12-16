@@ -11,8 +11,8 @@ The entry stays `scripts/context-treemap.mjs`. After every phase: golden snapsho
 - [x] Test: editing `lib/util.mjs` in the copy makes the next run hand over to a new server
 
 ## Phase 2: the page
-- [ ] `scripts/page/index.html`, `style.css`, `client.js`; `page()` inlines them and adds DATA, LIVE, BUILD and the shared helpers
-- [ ] Test: editing `page/client.js` hands over too
+- [x] `scripts/page/index.html`, `style.css`, `client.js`; `page()` inlines them after a prelude with DATA, LIVE, BUILD and the shared helpers
+- [x] Test: editing `page/client.js` hands over too
 
 ## Phase 3: explicit state
 - [ ] One state object replaces the module-level mutables (args, tx, live, statePath, fresh, what loadContext sets)

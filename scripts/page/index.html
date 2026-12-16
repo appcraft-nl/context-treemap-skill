@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Context treemap</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <h1>Context treemap</h1>
+  <span class="stat" id="stat"></span>
+  <label><input type="checkbox" id="deferred"> deferred tool schemas</label>
+  <label><input type="checkbox" id="free"> free space &amp; buffer</label>
+  <span id="crumbs"></span>
+  <span id="live" hidden><i></i><span></span></span>
+</header>
+<aside id="side"><div id="ctxbar"></div><div id="detail"></div><div id="sections"></div></aside>
+<div id="grip" title="Drag to resize; double-click to reset"></div>
+<div id="wrap"><canvas id="c"></canvas></div>
+<div id="tip"></div>
+<div id="dlg" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="dtitle">
+  <div class="dhead"><h3 id="dtitle"></h3><span class="note" id="dnote"></span>
+    <label>Sort <select id="dsort"><option value="time">by time</option><option value="size">by size</option></select></label>
+    <label><input type="checkbox" id="dwrap"> wrap lines</label>
+    <button class="close" id="dclose" title="Close (Esc)">×</button></div>
+  <div class="cols"><div id="dlist"></div><div id="dview"></div></div>
+</div></div>
+<script src="client.js"></script></body></html>
