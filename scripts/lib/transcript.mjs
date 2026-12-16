@@ -87,3 +87,8 @@ export const loadedBy = (b) => (b.type === 'tool_result' && Array.isArray(b.cont
 export const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
 // Index just after the last compaction: everything earlier is no longer in context.
 export const contextStart = (entries) => entries.findLastIndex((o) => o.type === 'system' && o.subtype === 'compact_boundary') + 1;
+// Reads `file` into `tx` (see the launcher's `tx`) from the start. A rewrite of the same transcript keeps its snapshot; another transcript has none.
+export function readTranscript(tx, file) {
+  const { entries, next } = readEntries(file);
+  Object.assign(tx, { snapshotAt: file === tx.file ? tx.snapshotAt : -1, file, entries, offset: next });
+}

@@ -1,0 +1,175 @@
+// The live server (--serve).
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { contentItem, contentList, tileItems } from './content.mjs';
+import { contextModel, runContext } from './context.mjs';
+import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, contextPathOf, readState, startServer, stateOf } from './instance.mjs';
+import { liveSession } from './messages.mjs';
+import { buildData, missingServers, summary } from './model.mjs';
+import { page } from './page.mjs';
+import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
+import { sourceHash, sourceStamp } from './version.mjs';
+
+// Serves the page at /, pushes the page model at /events (SSE) whenever the transcript changes, and the summary at
+// /summary. Claude Code appends to the transcript as replies, tool results and attachments arrive; each poll reads only
+// the new complete lines and rebuilds the model from the whole session. It stops when no page has been open for a while.
+// `start`: what the launcher read, which the server owns from here on: the session (`live`), the /context output (`md`)
+// and the other inputs of the page model, the state file, its key, the command that starts this script (`argv`, for a
+// successor) and the script's version.
+export async function serve({ live, md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
+  const { tx } = inputs, contextPath = () => contextPathOf(statePath);
+  const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
+  // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
+  const follow = process.env[FOLLOW_ENV];
+  if (follow && follow !== tx.file && existsSync(follow)) { readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); }
+  const clients = new Set();
+  // The details barely change during a session but are the bulk of the model: they go out as their own event, only
+  // when they change.
+  const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
+  // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
+  // 409 and the next run starts one.
+  let { data, warnings, restart: stale } = buildData(live, inputs), [json, detailsJson] = encode(data), port = 0, idle;
+  const send = (res) => res.write('data: ' + json + '\n\n');
+  const sendDetails = (res) => res.write('event: details\ndata: ' + detailsJson + '\n\n');
+  const server = createServer((req, res) => {
+    // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
+    if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
+    const url = new URL(req.url, 'http://localhost'), path = url.pathname;
+    if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
+    else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
+    else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full
+      const q = url.searchParams, items = tileItems(live, q.get('key') ?? '');
+      const item = q.has('item') ? items[Number(q.get('item'))] : null;
+      const body = q.has('item') ? item && contentItem(item) : items.length && contentList(items);
+      res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
+    }
+    else if (path === '/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      res.write('event: build\ndata: ' + JSON.stringify(build) + '\n\n'); // a page from another version reloads
+      sendDetails(res); send(res); // the page may be older than the model
+      clients.add(res); keepAlive();
+      req.on('close', () => { clients.delete(res); keepAlive(); });
+    } else res.writeHead(404).end();
+  });
+  // When this script changes (an edit, a pull: any of its files), hand over to a new server running it. The files'
+  // sizes and mtimes are checked every poll; a change is acted on once they have stayed the same for a poll, so a save
+  // in parts restarts once. A version that doesn't start is not tried again until the script changes once more.
+  let stampSeen = buildStamp, changed = false;
+  function checkScript() {
+    const stamp = sourceStamp(scriptDir);
+    if (stamp !== stampSeen) { stampSeen = stamp; changed = true; return; }
+    if (!changed || handingOver) return;
+    changed = false;
+    if (stamp && sourceHash(scriptDir) !== build) handOver();
+  }
+  // Start this script again as a new server on this port, so the open pages reconnect to it. This one exits once the
+  // new one is listening; if that fails, it takes the port back.
+  let handingOver = false, successor = null; // successor: the new server's process while it starts
+  async function handOver() {
+    handingOver = true;
+    claimState({ handingOver: true });
+    server.close();
+    for (const c of clients) c.end();
+    const starting = startServer(argv, port, 'inherit', { [FOLLOW_ENV]: tx.file }); // its output goes to this one's log
+    successor = starting.child;
+    const ready = await starting;
+    successor = null;
+    if (ready) return shutdown();
+    console.error('The changed script did not start a server; this one keeps running.');
+    handingOver = false;
+    await listen(port).catch(shutdown);
+    claimState();
+  }
+  // No page for IDLE_MS: stop, and forget the `claude -p /context` output, which may be out of date by the next run.
+  function keepAlive() {
+    clearTimeout(idle);
+    if (!clients.size) idle = setTimeout(() => { rmSync(contextPath(), { force: true }); shutdown(); }, IDLE_MS);
+  }
+  // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
+  // server of its own, this one stops following and keeps its pages until they close.
+  const currentTranscript = transcriptChain(Date.now());
+  let following = true;
+  function nextTranscript() {
+    if (!following) return tx.file;
+    const file = currentTranscript(tx.file);
+    if (file !== tx.file && readState(stateOf(file))) { following = false; return tx.file; }
+    return file;
+  }
+  // Each poll reads the new complete lines; another transcript, or one that was rewritten, is read from the start.
+  function update() {
+    const file = nextTranscript(), switched = file !== tx.file;
+    try {
+      const r = !switched && readEntries(file, tx.offset);
+      if (!r || r.size < tx.offset) readTranscript(tx, file);
+      else if (r.entries.length) { tx.entries.push(...r.entries); tx.offset = r.next; }
+      else return;
+    } catch { return; } // it may be mid-rename; the next poll retries
+    if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
+    live = liveSession(tx.entries);
+    publish();
+  }
+  // Rebuilds the page model and pushes what changed.
+  function publish() {
+    ({ data, restart: stale } = buildData(live, inputs));
+    const [next, nextDetails] = encode(data);
+    if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
+    if (next !== json) { json = next; clients.forEach(send); }
+  }
+  // `claude -p /context` can run before a slow MCP server connects, leaving its sizes estimated (≈). While a server is
+  // missing, run it again in the background a few times, and take a run that lists every server the current one does
+  // and more of the missing ones. Some servers never connect for `claude -p`, so it stops after RECHECKS tries, and
+  // remembers the servers still missing next to the state file (which stopping a server removes): a new server of the
+  // session that misses the same ones skips the rechecks. That expires after RECHECK_TTL, as a server may connect later.
+  async function recheckContext() {
+    const RECHECKS = 2, RECHECK_TTL = 60 * 60 * 1000 /* 1 hour */, waitMs = Number(process.env[RECHECK_ENV]) || 20e3;
+    const path = statePath.replace(/\.json$/, '.rechecked.json'), missing = () => JSON.stringify(missingServers(live, inputs).sort());
+    try {
+      const done = JSON.parse(readFileSync(path, 'utf8'));
+      if (done.missing === missing() && Date.now() - done.time < RECHECK_TTL) return;
+    } catch {} // none yet
+    for (let i = 0; i < RECHECKS && missingServers(live, inputs).length; i++) {
+      await new Promise((r) => setTimeout(r, waitMs).unref());
+      if (handingOver) return; // the new server rechecks
+      const text = await runContext().catch(() => null), ctx = text && contextModel(text);
+      if (handingOver) return;
+      if (!ctx) continue;
+      const names = new Set(ctx.mcp.servers.map((s) => s.name));
+      if (inputs.ctx.mcp.servers.every((s) => names.has(s.name)) && missingServers(live, inputs).some((n) => names.has(n))) { md = text; saveContext(); inputs.ctx = ctx; publish(); }
+    }
+    if (missingServers(live, inputs).length) writeFileSync(path, JSON.stringify({ missing: missing(), time: Date.now() }));
+  }
+  // The state file that makes --serve in the session find this server; another server may have replaced it.
+  const claimState = (extra) => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key, ...extra })); saveContext(); };
+  // The `claude -p /context` output, for the servers that replace this one (under the session it follows now). Written
+  // whole, through a rename, as the next server may read it meanwhile.
+  function saveContext() { if (inputs.fresh) { writeFileSync(contextPath() + '.tmp', md); renameSync(contextPath() + '.tmp', contextPath()); } }
+  const releaseState = () => { if (readState(statePath)?.pid === process.pid) rmSync(statePath, { force: true }); };
+  function shutdown() {
+    successor?.kill(); // stopped while handing over: the run that stopped it starts the next server
+    for (const c of clients) c.end();
+    server.close();
+    releaseState();
+    process.exit(0);
+  }
+  // The port of the server this one replaced, if it is still free, so the open page's event stream reconnects.
+  const listen = (p) => new Promise((r, j) => server.once('error', j).listen(p, '127.0.0.1', () => { server.off('error', j); r(); }));
+  // The server it replaced may hold it for a moment after its SIGTERM; when it is taken for longer, any free port.
+  const wanted = Number(process.env[PORT_ENV]) || 0;
+  for (const end = Date.now() + 3000; ;) {
+    const e = await listen(wanted).then(() => null, (e) => e);
+    if (!e) break;
+    if (!wanted) throw e;
+    if (e.code !== 'EADDRINUSE' || Date.now() > end) { await listen(0); break; }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  port = server.address().port;
+  const url = 'http://127.0.0.1:' + port + '/';
+  setInterval(() => { update(); checkScript(); }, POLL_MS);
+  setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
+  process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
+  keepAlive();
+  claimState();
+  process.send({ url, summary: summary(data), warnings });
+  process.disconnect();
+  recheckContext();
+}
