@@ -186,9 +186,7 @@ export interface FirstRequest {
   time?: string;
 }
 /** The splits before liveSession completes them. */
-export type ExactSplit = Omit<ExactLive, 'items' | 'details' | 'model' | 'start' | 'startInfo'>
-  & { items: Map<string, Item[]>; details?: Map<string, Detail>; start?: StartPart[]; startInfo?: StartInfo };
-export type EstimateSplit = Omit<EstimatedLive, 'items' | 'details' | 'model'> & { items: Map<string, Item[]> };
+export type Split<L extends Live> = Omit<L, 'items' | 'details' | 'model'> & { items: Map<string, Item[]> };
 /** add(name, text, child) of the first-request split: counts a text (none: nothing) under a category, and adds a leaf to it. */
 export type AddLeaf = (name: string, text?: any, child?: GroupedRow) => void;
 /** A listing sent as an attachment after the first reply (LATE_ATTACHMENTS): its category, its text and its leaves. */

@@ -1,7 +1,7 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
 import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
 import { byGroup, estTok, getOrInsert, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
-/** @import { AddLeaf, Attachment, Call, CallStats, Detail, Entry, EntryItem, EstimateSplit, ExactSplit, FirstRequest, GroupedRow, Item, LateAttachment, Live, SplitItem, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
+/** @import { AddLeaf, Attachment, Call, CallStats, Detail, Entry, EntryItem, EstimatedLive, ExactLive, FirstRequest, GroupedRow, Item, LateAttachment, Live, Split, SplitItem, StartInfo, StartPart, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its
@@ -81,7 +81,7 @@ const count = (buckets, filed, x, v) => { buckets[/** @type {string} */ (x.bucke
 /**
  * @param {Entry[]} entries
  * @param {number} start
- * @returns {ExactSplit | null}
+ * @returns {Split<ExactLive> | null}
  */
 function exactSplit(entries, start) {
   /** @param {Usage} u */
@@ -175,7 +175,7 @@ function exactSplit(entries, start) {
 /**
  * @param {Entry[]} entries
  * @param {number} start
- * @returns {EstimateSplit}
+ * @returns {Split<EstimatedLive>}
  */
 function estimateSplit(entries, start) {
   const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
@@ -554,21 +554,20 @@ function lateLeaves(attachments, details) {
  */
 const isLate = (x) => 'late' in x && !!x.late;
 /**
- * @param {ExactSplit} live
+ * @param {Split<ExactLive>} live
  * @param {FirstRequest} req
+ * @returns {{ start: StartPart[], startInfo: StartInfo, details: Map<string, Detail> } | null}
  */
 function fitStart(live, req) {
   const { parts, first, details } = startParts(req);
   const est = sum(parts, (p) => p.est) + sum(first, (x) => x.w);
-  if (!est) return;
+  if (!est) return null;
   const k = req.complete ? live.baseline / est : Math.min(1, live.baseline / est), filed = live.items;
   // The first prompt joins Messages, ahead of what the transcript added after it.
   /** @type {Map<string, Item[]>} */
   const prompt = new Map();
   for (const x of first) count(live.buckets, prompt, x, x.w * k);
   for (const [key, xs] of prompt) filed.set(key, [...xs, ...(filed.get(key) ?? [])]);
-  live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
-  live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
   /** @type {Map<string, { value: number, leaves: GroupedRow[], late?: boolean }>} */
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
@@ -592,9 +591,12 @@ function fitStart(live, req) {
     c.value += value;
     c.late = true;
   }
-  live.start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }),
+  /** @type {StartPart[]} */
+  const start = [...cats].map(([name, { leaves, value, late }]) => ({ name, value: Math.round(value), ...(late && { late }),
     ...(filed.get('start:' + name)?.length && { content: 'start:' + name }), children: leaves.length ? byGroup(leaves, serverRef) : undefined }));
-  if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
+  if (rest > 0) start.push({ name: 'Other at start', value: rest });
+  const startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
+  return { start, startInfo, details };
 }
 
 /**
@@ -604,13 +606,14 @@ function fitStart(live, req) {
 export function liveSession(entries) {
   const start = contextStart(entries);
   const exact = exactSplit(entries, start), req = exact && firstRequest(entries, start);
-  if (exact && req) fitStart(exact, req);
-  const split = /** @type {Live} */ (exact ?? estimateSplit(entries, start));
-  split.details = serverDetails(markLoaded(split.loaded, addDefinitions(entries, start, split.details ?? new Map())));
+  const fit = exact && req ? fitStart(exact, req) : null;
+  const split = exact ?? estimateSplit(entries, start);
+  const details = serverDetails(markLoaded(split.loaded, addDefinitions(entries, start, fit?.details ?? new Map())));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
   // The model of the latest reply: /model can switch it during the session (subagents and <synthetic> replies aside).
   /** @param {Entry} o */
   const isReply = (o) => o.type === 'assistant' && !o.isSidechain && o.message?.model && o.message.model !== '<synthetic>';
-  split.model = entries.findLast(isReply)?.message?.model ?? null;
-  return split;
+  const model = entries.findLast(isReply)?.message?.model ?? null;
+  if (!exact) return { ...split, details, model };
+  return fit ? { ...exact, start: fit.start, startInfo: fit.startInfo, details, model } : { ...exact, details, model };
 }
