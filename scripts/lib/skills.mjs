@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { estTok } from './shared.mjs';
-import { getOrInsert } from './util.mjs';
+import { getOrInsert, walkFiles } from './util.mjs';
 /** @import { Detail, Group, LeafNode, SkillInfo, SkillRef } from './types.js' */
 
 // Skills on disk.
@@ -99,18 +99,12 @@ function findSkillDir(name, from) {
   return hits.length === 1 ? hits[0][1] : null;
 }
 const FILE_WALK_LIMIT = 200, FILES_SHOWN = 30; // a plugin skill at its plugin's root walks the whole plugin
-/**
- * @param {string} dir
- * @param {string} [base]
- * @param {{ path: string, size: number }[]} [out]
- */
-function listFiles(dir, base = dir, out = []) {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
+/** @param {string} dir */
+function listFiles(dir) {
+  const out = [];
+  for (const p of walkFiles(dir, (e) => !e.name.startsWith('.') && e.name !== 'node_modules')) {
     if (out.length >= FILE_WALK_LIMIT) break;
-    if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-    const p = join(dir, e.name);
-    if (e.isDirectory()) listFiles(p, base, out);
-    else if (e.isFile()) out.push({ path: relative(base, p).split('\\').join('/'), size: statSync(p).size });
+    out.push({ path: relative(dir, p).split('\\').join('/'), size: statSync(p).size });
   }
   return out;
 }

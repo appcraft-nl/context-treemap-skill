@@ -1,5 +1,23 @@
-// Numbers, names and nodes for the model.
+// Numbers, names and nodes for the model, and walking a folder.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+/** @import { Dirent } from 'node:fs' */
 /** @import { Block, GroupedRow, TreeNode } from './types.js' */
+// The files under `dir`, depth first in directory order. `keep` sees every entry, folders included: a folder it drops is
+// not entered.
+/**
+ * @param {string} dir
+ * @param {(e: Dirent) => boolean} [keep]
+ * @returns {Generator<string>}
+ */
+export function* walkFiles(dir, keep = () => true) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!keep(e)) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) yield* walkFiles(p, keep);
+    else if (e.isFile()) yield p;
+  }
+}
 // "17.7k" / "~1,234" / "2.1m" -> number
 /**
  * @param {string | number} s

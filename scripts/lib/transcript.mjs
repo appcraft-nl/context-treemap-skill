@@ -1,6 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { walkFiles } from './util.mjs';
 /** @import { Block, Entry, Tx } from './types.js' */
 
 // Transcripts: finding the session's, reading them as JSONL, following /clear, and what their entries hold.
@@ -14,15 +15,7 @@ export const projectDir = (cwd) => join(projectsRoot, cwd.replace(/[^a-zA-Z0-9]/
  * @param {string} dir
  * @returns {string[]}
  */
-export function jsonlFiles(dir) {
-  const out = [];
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) out.push(...jsonlFiles(p));
-    else if (e.name.endsWith('.jsonl')) out.push(p);
-  }
-  return out;
-}
+export const jsonlFiles = (dir) => [...walkFiles(dir, (e) => e.isDirectory() || e.name.endsWith('.jsonl'))];
 /** @returns {string | null} */
 export function sessionTranscript() {
   const id = process.env.CLAUDE_CODE_SESSION_ID;
