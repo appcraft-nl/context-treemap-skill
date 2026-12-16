@@ -138,26 +138,11 @@ Newer Claude Code versions (seen from 2.1.340) write each API request into the s
 ## Files
 
 ```
-.claude-plugin/plugin.json       plugin manifest
-.claude-plugin/marketplace.json  marketplace listing this repository as its only plugin
-SKILL.md                         skill definition (slash command)
-scripts/context-treemap.mjs      the entry: options, the launcher, the static page (no dependencies)
-scripts/lib/transcript.mjs       finding and reading session transcripts, following /clear
-scripts/lib/messages.mjs         the split of a transcript: messages, the first request, later listings
-scripts/lib/context.mjs          running and parsing /context
-scripts/lib/model.mjs            the page model and the Markdown summary
-scripts/lib/skills.mjs           skills on disk
-scripts/lib/history.mjs          past sessions: which tools and skills were used
-scripts/lib/server.mjs           the live server (--serve)
-scripts/lib/instance.mjs         a session's server: state file, saved /context output, starting one
-scripts/lib/content.mjs          what a tile holds, for the live page's content view
-scripts/lib/page.mjs             builds the HTML from scripts/page
-scripts/lib/version.mjs          the script's version: a hash of every file under scripts/
-scripts/lib/util.mjs             numbers, names and nodes
-scripts/page/                    the browser page: index.html, style.css, client.js
-docs/                            screenshots used in this README
-test/golden.test.mjs             golden tests on synthetic fixtures (test/fixtures)
-test/serve.test.mjs              tests of the live server
+.claude-plugin/        plugin manifest and marketplace listing
+SKILL.md               skill definition (slash command)
+scripts/               the script (no dependencies): context-treemap.mjs is the entry, lib/ its modules, page/ the browser page
+docs/                  screenshots used in this README
+test/                  golden tests on synthetic fixtures, and tests of the live server
 ```
 
 The live server restarts by itself when any file under `scripts/` changes, and open pages reload.
