@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { estTok, getOrInsert } from './util.mjs';
-/** @import { Detail, Group, SkillRef } from './types.js' */
+/** @import { Detail, Group, LeafNode, SkillInfo, SkillRef } from './types.js' */
 
 // Skills on disk.
 // A skill is a folder with a SKILL.md: in ~/.claude/skills, <cwd>/.claude/skills (or that of a subdirectory), or an
@@ -114,32 +114,26 @@ function listFiles(dir, base = dir, out = []) {
   return out;
 }
 // What a skill folder holds, read once: its frontmatter (description apart), the size of SKILL.md and its files.
-/** @type {Map<string, Record<string, any>>} */
+/** @type {Map<string, SkillInfo>} */
 const skillInfos = new Map();
 /**
  * @param {SkillDir} dir
- * @returns {Record<string, any>}
+ * @returns {SkillInfo}
  */
-function skillInfo({ dir, source }) {
-  if (!skillInfos.has(dir)) {
-    /** @type {Record<string, any>} */
-    let info = { source, dir };
-    try {
-      const text = readFileSync(join(dir, 'SKILL.md'), 'utf8'), { name, description, ...rest } = frontmatter(text);
-      const files = listFiles(dir);
-      info = { ...info, description: description || undefined, frontmatter: rest, skillTokens: estTok(text),
-        files: files.slice(0, FILES_SHOWN), fileCount: files.length >= FILE_WALK_LIMIT ? FILE_WALK_LIMIT + '+' : files.length };
-    } catch {}
-    skillInfos.set(dir, info);
-  }
-  return /** @type {Record<string, any>} */ (skillInfos.get(dir));
-}
+const skillInfo = ({ dir, source }) => getOrInsert(skillInfos, dir, () => {
+  try {
+    const text = readFileSync(join(dir, 'SKILL.md'), 'utf8'), { name, description, ...rest } = frontmatter(text);
+    const files = listFiles(dir);
+    return { source, dir, description: description || undefined, frontmatter: rest, skillTokens: estTok(text),
+      files: files.slice(0, FILES_SHOWN), fileCount: files.length >= FILE_WALK_LIMIT ? FILE_WALK_LIMIT + '+' : files.length };
+  } catch { return { source, dir }; }
+});
 // Skill details: the listing line from the first request (already in `details`), the skills /context lists, and each
 // one's folder where it is found. Returns name -> details id for any name a skill goes by: /context and past
 // transcripts may drop a plugin prefix the listing has.
 /**
  * @param {Map<string, Detail>} details
- * @param {Group[]} skills /context's skill groups
+ * @param {Group<LeafNode>[]} skills /context's skill groups
  * @returns {SkillRef}
  */
 export function addSkillDetails(details, skills) {
@@ -157,8 +151,8 @@ export function addSkillDetails(details, skills) {
   };
   for (const g of skills) for (const c of g.children) {
     if (c.unlisted) continue;
-    const full = /** @type {string} */ (c.full), ref = refFor(full);
-    if (ref) details.set(ref, { source: g.name, .../** @type {Detail} */ (details.get(ref)) });
+    const full = /** @type {string} */ (c.full), ref = refFor(full), d = ref ? details.get(ref) : undefined;
+    if (ref && d?.kind === 'skill') details.set(ref, { source: g.name, ...d });
     else if (findSkillDir(full)) { details.set('skill:' + full, { kind: 'skill', name: full, source: g.name }); index(full); }
   }
   for (const [k, d] of details) {

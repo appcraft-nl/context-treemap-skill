@@ -375,11 +375,11 @@ function renderDetail() {
   const el = byId('detail'), d = DATA.details[/** @type {string} */ (openRef)];
   if (!d) { el.innerHTML = ''; return; }
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
-  el.innerHTML = head + { skill: skillDetail, server: serverDetail, tool: toolDetail }[d.kind](d);
+  el.innerHTML = head + (d.kind === 'skill' ? skillDetail(d) : d.kind === 'server' ? serverDetail(d) : toolDetail(d));
 }
-/** @param {Detail} d */
+/** @param {ServerDetail} d */
 function serverDetail(d) {
-  const tools = /** @type {string[]} */ (d.tools).map((t) => DATA.details['tool:' + t]);
+  const tools = d.tools.flatMap((t) => { const x = DATA.details['tool:' + t]; return x?.kind === 'tool' ? [x] : []; });
   return '<p class="note">MCP server' + (d.id !== d.name ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
     + (d.instructions != null
       ? '<h4>Instructions · ≈' + fmt(d.tokens) + ' tokens</h4><p class="text">' + esc(d.instructions || '(empty)') + '</p>'
@@ -388,7 +388,7 @@ function serverDetail(d) {
       '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(t.name.slice(('mcp__' + d.id + '__').length)) + '</code><span>'
       + (t.deferred ? (t.loaded ? 'loaded' : 'deferred') : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
 }
-/** @param {Detail} d */
+/** @param {ToolDetail} d */
 function toolDetail(d) {
   const props = Object.entries(d.schema?.properties ?? {}), required = new Set(d.schema?.required ?? []);
   const server = d.server === 'built-in' ? 'Built-in tool' : 'Tool of <span class="link"' + refAttr('server:' + d.server) + '>' + esc(serverLabel(d.server)) + '</span>';
@@ -553,29 +553,29 @@ const editorUrl = (p) => DATA.editor + '://file' + encodeURI(('/' + p.replace(/\
  * @param {string} file
  */
 const inDir = (dir, file) => dir + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + file;
-/** @param {Detail} d */
+/** @param {SkillDetail} d */
 function skillDetail(d) {
   /**
    * @param {string} p
    * @param {string} text
    */
   const open = (p, text) => (DATA.editor ? '<a class="btn" href="' + esc(editorUrl(p)) + '">' + text + '</a>' : '');
-  const fm = Object.entries(d.frontmatter ?? {}), files = /** @type {{ path: string, size: number }[]} */ (d.files ?? []);
-  const description = d.description || d.listing;
+  const fm = Object.entries(d.frontmatter ?? {}), files = d.files ?? [];
+  const description = d.description || d.listing, dir = d.dir, more = parseInt(String(d.fileCount)) - files.length;
   return '<p class="note">Skill' + (d.alias ? ' (' + esc(d.alias) + ')' : '') + (d.source ? ' · ' + esc(d.source) : '')
       + (d.tokens ? ' · ≈' + fmt(d.tokens) + ' tokens in the listing of every session' : '') + '</p>'
     + (description ? '<h4>Description</h4><p class="text">' + esc(description) + '</p>'
-      + (!d.description && /…$/.test(d.listing) ? '<p class="note">Cut short in the listing.</p>' : '') : '')
+      + (!d.description && /…$/.test(description) ? '<p class="note">Cut short in the listing.</p>' : '') : '')
     + (d.skillTokens ? '<h4>When it fires</h4><p class="note">SKILL.md adds ≈' + fmt(d.skillTokens) + ' tokens; other files only when read.</p>' : '')
     + (fm.length ? '<h4>Frontmatter</h4>' + fm.map(([k, v]) => '<div class="kv"><code>' + esc(k) + '</code>' + esc(v) + '</div>').join('') : '')
-    + (d.dir
-      ? '<h4>Folder</h4><p class="path"><code>' + esc(d.dir) + '</code></p><p class="actions">' + open(inDir(d.dir, 'SKILL.md'), 'Open SKILL.md')
-        + open(d.dir, 'Open folder') + '<button class="btn" data-copy="' + esc(d.dir) + '">Copy path</button></p>'
+    + (dir
+      ? '<h4>Folder</h4><p class="path"><code>' + esc(dir) + '</code></p><p class="actions">' + open(inDir(dir, 'SKILL.md'), 'Open SKILL.md')
+        + open(dir, 'Open folder') + '<button class="btn" data-copy="' + esc(dir) + '">Copy path</button></p>'
         + (DATA.editor ? '' : '<p class="note">Run with --editor (vscode, cursor, …) or set $VISUAL for links that open it.</p>')
         + (files.length ? '<h4>Files · ' + d.fileCount + '</h4>' + files.map((f) => '<div class="prop"><code>'
-          + (DATA.editor ? '<a href="' + esc(editorUrl(inDir(d.dir, f.path))) + '">' + esc(f.path) + '</a>' : esc(f.path))
+          + (DATA.editor ? '<a href="' + esc(editorUrl(inDir(dir, f.path))) + '">' + esc(f.path) + '</a>' : esc(f.path))
           + '</code><span>≈' + fmt(Math.ceil(f.size / 4)) + '</span></div>').join('')
-          + (parseInt(d.fileCount) > files.length ? '<p class="note">and ' + (parseInt(d.fileCount) - files.length) + (String(d.fileCount).endsWith('+') ? '+' : '') + ' more</p>' : '') : '')
+          + (more > 0 ? '<p class="note">and ' + more + (String(d.fileCount).endsWith('+') ? '+' : '') + ' more</p>' : '') : '')
       : '<p class="note">No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.</p>');
 }
 // A sidebar category acts like a click on its tile: zoom into it (showing the hidden kind first), else open its details.

@@ -354,7 +354,8 @@ function addDefinitions(entries, start, details) {
     /** @type {[string, ToolDef][]} */
     const defs = [...surfacedDefinitions(a).map((t) => /** @type {[string, ToolDef]} */ (['surfaced', t])), ...loadedDefinitions(a).map((t) => /** @type {[string, ToolDef]} */ (['loaded', t]))];
     for (const [how, t] of defs) {
-      if (details.has('tool:' + t.name) && !details.get('tool:' + t.name)?.deferred) continue;
+      const known = details.get('tool:' + t.name);
+      if (known?.kind === 'tool' && !known.deferred) continue;
       details.set('tool:' + t.name, { kind: 'tool', name: t.name, server: toolGroup(t.name)[0], [how]: true,
         description: t.description, schema: t.input_schema, tokens: estTok(JSON.stringify(t)) });
     }
@@ -370,7 +371,7 @@ function addDefinitions(entries, start, details) {
 function markLoaded(loaded, details) {
   for (const name of loaded.keys()) {
     const d = details.get('tool:' + name);
-    if (d?.deferred) details.set('tool:' + name, { ...d, loaded: true });
+    if (d?.kind === 'tool' && d.deferred) details.set('tool:' + name, { ...d, loaded: true });
   }
   return details;
 }
@@ -384,8 +385,9 @@ function serverDetails(details) {
   for (const t of [...details.values()]) {
     if (t.kind !== 'tool' || !serverRef(t.server)) continue;
     const key = 'server:' + t.server;
-    if (!details.has(key)) details.set(key, { kind: 'server', name: t.server, id: t.server, tools: [] });
-    /** @type {Detail} */ (details.get(key)).tools.push(t.name);
+    let s = details.get(key);
+    if (!s) details.set(key, s = { kind: 'server', name: t.server, id: t.server, tools: [] });
+    if (s.kind === 'server') s.tools.push(t.name);
   }
   return details;
 }
@@ -413,7 +415,7 @@ function splitInstructions(chunk, add, details, servers = new Set()) {
     if (!p.display) { if (text.trim()) add(name, null, { name: 'section heading', value: tokens }); continue; }
     const id = serverId(p.display);
     add(name, null, { name: id, ref: 'server:' + id, value: tokens });
-    details.set('server:' + id, { kind: 'server', name: p.display, id, instructions: p.lines.slice(1).join('\n').trim(), tokens });
+    details.set('server:' + id, { kind: 'server', name: p.display, id, instructions: p.lines.slice(1).join('\n').trim(), tokens, tools: [] });
   }
 }
 // Lines of the deferred tool list ("name" or "name: description"), one leaf and one detail per tool.
@@ -545,6 +547,12 @@ function lateLeaves(attachments, details) {
 // missing only scale down, and leave what they don't explain as "Other at start". Listings sent after the first reply
 // (the exact split filed them under System reminders & attachments, flagged `late`) then move out of Messages into the
 // categories of the same name. Items are filed and moved with the tokens they count for.
+// A listing filed under System reminders & attachments (see lateItems), counted and with the attachment it came from.
+/**
+ * @param {Item} x
+ * @returns {x is SplitItem & { late: string, v: number, attachment: Attachment }}
+ */
+const isLate = (x) => 'late' in x && !!x.late;
 /**
  * @param {ExactSplit} live
  * @param {FirstRequest} req
@@ -565,10 +573,10 @@ function fitStart(live, req) {
   /** @type {Map<string, { value: number, leaves: GroupedRow[], late?: boolean }>} */
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
   for (const p of parts) for (const x of p.items) { x.v = x.w * k; fileItem(filed, 'start:' + p.name, x); }
-  const reminders = filed.get('bucket:' + REMINDERS) ?? [], late = reminders.filter((x) => x.late);
+  const reminders = filed.get('bucket:' + REMINDERS) ?? [], late = reminders.filter(isLate);
   /** @type {Map<string, number>} */
   const values = new Map();
-  filed.set('bucket:' + REMINDERS, reminders.filter((x) => !x.late));
+  filed.set('bucket:' + REMINDERS, reminders.filter((x) => !isLate(x)));
   for (const x of late) { values.set(x.late, (values.get(x.late) ?? 0) + x.v); fileItem(filed, 'start:' + x.late, x); }
   const rest = Math.round(live.baseline - est * k);
   const leavesOf = lateLeaves(late.map((x) => x.attachment), details);

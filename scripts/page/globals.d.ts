@@ -4,6 +4,9 @@ import type * as Model from '../lib/types';
 declare global {
   type Data = Model.Data;
   type Detail = Model.Detail;
+  type ToolDetail = Model.ToolDetail;
+  type ServerDetail = Model.ServerDetail;
+  type SkillDetail = Model.SkillDetail;
   type Row = Model.Row;
   type NodeBase = Model.NodeBase;
   type CategoryNode = Model.CategoryNode;

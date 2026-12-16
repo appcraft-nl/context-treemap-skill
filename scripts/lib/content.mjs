@@ -20,21 +20,27 @@ export const tileItems = (live, key) => live.items?.get(key) ?? [];
  * @param {Item[]} items
  * @returns {ContentRow[]}
  */
-export const contentList = (items) => items.map((x, i) => ({ i, time: x.time, summary: summaryOf(x), tokens: tokensOf(x), ...(x.res?.is_error && { error: true }) }));
+export const contentList = (items) => items.map((x, i) => ({ i, time: x.time, summary: summaryOf(x), tokens: tokensOf(x), ...(isError(x) && { error: true }) }));
+// A call (Item) has an input; a start text (StartItem) its text; any other item is a SplitItem.
+/**
+ * @param {Item} x
+ * @returns {boolean}
+ */
+const isError = (x) => 'input' in x && !!x.res?.is_error;
 /**
  * @param {Item} x
  * @returns {number}
  */
-const tokensOf = (x) => (x.use ? Math.round(x.input) + (x.res ? Math.round(x.result) : 0) : Math.round(x.v ?? 0));
+const tokensOf = (x) => ('input' in x ? Math.round(x.input) + (x.res ? Math.round(x.result) : 0) : Math.round(x.v ?? 0));
 /**
  * @param {Item} x
  * @returns {string}
  */
 function summaryOf(x) {
-  if (x.use) return callSummary(x.use.input ?? {});
+  if ('input' in x) return callSummary(x.use?.input ?? {});
+  if ('text' in x) return x.text?.name ?? firstLine(startText(x.text)); // a tool schema by its name
   if (x.attachment) return (x.attachment.type ?? 'attachment') + ' · ' + firstLine(x.attachment.content ?? x.attachment.text ?? '');
-  if (x.block) return firstLine(blockView(x.block)[1]);
-  return x.text?.name ?? firstLine(startText(x.text)); // a tool schema by its name
+  return x.block ? firstLine(blockView(x.block)[1]) : '';
 }
 // One item in full: { time, summary, error?, sections: [{ label, tokens, text, cut? } or { label, tokens, input }] }.
 // A text past MAX_CHARS is cut, as a page can't show megabytes in one block anyway.
@@ -54,14 +60,14 @@ export function contentItem(x) {
     ...(text.length > MAX_CHARS ? { text: text.slice(0, MAX_CHARS), cut: text.length - MAX_CHARS } : { text }) });
   /** @type {ContentSection[]} */
   let sections;
-  if (x.use) {
-    sections = [{ label: 'Input', tokens: Math.round(x.input), input: x.use.input ?? {} }];
+  if ('input' in x) {
+    sections = [{ label: 'Input', tokens: Math.round(x.input), input: x.use?.input ?? {} }];
     if (x.res) sections.push(section('Result', x.result, resultText(x.res.content)));
   } else {
-    const [label, text] = x.attachment ? attachmentView(x.attachment) : x.block ? blockView(x.block) : ['Text', startText(x.text)];
+    const [label, text] = 'text' in x ? ['Text', startText(x.text)] : x.attachment ? attachmentView(x.attachment) : blockView(x.block ?? { type: 'text' });
     sections = [section(label, x.v, text)];
   }
-  return { time: x.time, summary: summaryOf(x), sections, ...(x.res?.is_error && { error: true }) };
+  return { time: x.time, summary: summaryOf(x), sections, ...(isError(x) && { error: true }) };
 }
 /**
  * @param {Attachment} a

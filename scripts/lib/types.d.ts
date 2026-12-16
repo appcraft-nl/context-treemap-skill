@@ -96,10 +96,48 @@ export interface Ctx {
 
 // ---------- the session ----------
 /** What a click on a tile or row shows: a tool, an MCP server or a skill. */
-export interface Detail { kind: 'tool' | 'server' | 'skill'; name: string; [field: string]: any }
+export type Detail = ToolDetail | ServerDetail | SkillDetail;
+/** A tool: with its schema and size when a request or a definition sent it in full; `deferred` when only its name
+ * (and perhaps a description line) is in context, `loaded` once ToolSearch loaded it, `surfaced` when it became
+ * available during the session. `server` is its group: a server id, built-in or skills. */
+export type ToolDetail = ToolDetailBase & ({ deferred?: undefined; tokens: number } | { deferred: true; tokens?: undefined });
+interface ToolDetailBase {
+  kind: 'tool';
+  name: string;
+  server: string;
+  description?: string;
+  schema?: JsonSchema;
+  loaded?: boolean;
+  surfaced?: boolean;
+}
+export interface JsonSchema { type?: string; properties?: Record<string, JsonSchema>; required?: string[]; anyOf?: unknown[]; enum?: unknown[]; [field: string]: unknown }
+/** An MCP server: its display name, the id in its tool names, its tools' full names, and its instructions if it sent any. */
+export type ServerDetail = { kind: 'server'; name: string; id: string; tools: string[] }
+  & ({ instructions: string; tokens: number } | { instructions?: undefined; tokens?: undefined });
+/** A skill: its listing line from the first request (`from`: the skills folder it names), the /context group it is
+ * listed under (`source`), and what its folder holds where one is found (SkillInfo). */
+export interface SkillDetail extends Partial<SkillInfo> {
+  kind: 'skill';
+  name: string;
+  alias?: string;
+  listing?: string;
+  from?: string;
+  tokens?: number;
+}
+/** What a skill folder holds (skillInfo): where it was found, its frontmatter (description apart), the size of SKILL.md
+ * and its first files; `fileCount` is "200+" past the walk's limit. */
+export interface SkillInfo {
+  source: string;
+  dir: string;
+  description?: string;
+  frontmatter?: Record<string, string>;
+  skillTokens?: number;
+  files?: { path: string; size: number }[];
+  fileCount?: number | string;
+}
 /** Something the split filed under a tile: a message, block, attachment or tool call (SplitItem, StartItem, Call), with
  * the tokens it counted. */
-export interface Item { time?: string; [field: string]: any }
+export type Item = SplitItem | StartItem | Call;
 /** A row of the live page's content list (/content, contentList in content.mjs). */
 export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */

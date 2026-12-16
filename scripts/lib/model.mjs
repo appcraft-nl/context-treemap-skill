@@ -32,7 +32,7 @@ function mcpSplit(live, { mcp, toolSize }) {
   const known = [...live.details.values()].filter((d) => d.kind === 'tool' && d.name.startsWith('mcp__'));
   if (!known.length) return null;
   /** @param {string} full */
-  const isLoaded = (full) => { const d = live.details.get('tool:' + full); return live.loaded.has(full) || !!d && (!d.deferred || !!d.loaded); };
+  const isLoaded = (full) => { const d = live.details.get('tool:' + full); return live.loaded.has(full) || d?.kind === 'tool' && (!d.deferred || !!d.loaded); };
   /** @type {Map<string, McpServer>} */
   const servers = new Map();
   /**
