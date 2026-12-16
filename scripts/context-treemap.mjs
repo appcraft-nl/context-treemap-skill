@@ -32,7 +32,7 @@ import { buildData, summary } from './lib/model.mjs';
 import { page } from './lib/page.mjs';
 import { serve } from './lib/server.mjs';
 import { isContextOutput, readTranscript, sessionTranscript } from './lib/transcript.mjs';
-import { sourceHash, sourceStamp } from './lib/version.mjs';
+import { sourceVersion } from './lib/version.mjs';
 /** @import { Entry, Live, Tx } from './lib/types.js' */
 
 // ---------- options ----------
@@ -53,10 +53,14 @@ const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FL
 const isServer = process.env[SERVER_ENV] === '1';
 const statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'), contextPath = besideState(statePath, '.context.json');
 const scriptPath = fileURLToPath(import.meta.url), scriptDir = dirname(scriptPath), argv = [scriptPath, ...args];
-const buildStamp = sourceStamp(scriptDir), build = sourceHash(scriptDir); // this script's version (all its files); the
-// stamp first, so a change in between shows as a change of stamp
+// This script's version (all its files), read on first use: only the launcher and the server need it, so a static page
+// reads no source. A server reads it at once, as close as it gets to the code it loaded.
+/** @type {{ stamp: string | null, hash: string } | undefined} */
+let scriptVersion;
+const version = () => (scriptVersion ??= sourceVersion(scriptDir));
+if (isServer) version();
 // The server's key: a running server with another (another version or arguments) is replaced.
-const key = JSON.stringify([build, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
+const serverKey = () => JSON.stringify([version().hash, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
 /**
  * @param {string} msg
  * @returns {never}
@@ -110,7 +114,7 @@ async function launchServer() {
   // A server handing over to a changed script: wait for the new one, which a run of the same script can reuse.
   for (const end = Date.now() + 60e3; running?.handingOver && Date.now() < end; running = readState(statePath))
     await new Promise((r) => setTimeout(r, 100));
-  if (running?.key === key) { // 409: a new server would read a newer snapshot (snapshotDrift)
+  if (running?.key === serverKey()) { // 409: a new server would read a newer snapshot (snapshotDrift)
     const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
     if (text != null) { report(running.url, text, []); return true; }
   }
@@ -178,7 +182,7 @@ const inputs = {
 };
 
 // A server always reads its session's transcript, so `live` is set.
-if (isServer) await serve({ live: /** @type {Live} */ (live), md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } });
+if (isServer) await serve({ live: /** @type {Live} */ (live), md, inputs, statePath, key: serverKey(), argv, version: { dir: scriptDir, ...version() } });
 else {
   const { data, warnings } = buildData(live, inputs);
   writeFileSync(outPath, page(data, null));
