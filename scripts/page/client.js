@@ -1,33 +1,66 @@
 // The treemap page. page() in context-treemap.mjs inlines this script after a prelude that defines DATA, LIVE and
 // BUILD, and the helpers the page shares with the script: estTok, serverLabel, rowSize, rowTools and rowTitle.
+// An element of index.html, which has every id the script asks for.
+/**
+ * @param {string} id
+ * @returns {HTMLElement}
+ */
+const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+/** @param {number} n */
 const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/** @param {unknown} s */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => /** @type {Record<string, string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/** @type {Record<string, number>} */
 const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
   'MCP server instructions':35, 'Custom agents':280, 'Memory files':130, 'Skills':55, 'Messages':330, 'Free space':0, 'Autocompact buffer':0,
   'Tools loaded this session':18, 'Other at start':250, 'Tool schemas at start':190, 'Deferred tool names':24, 'Agent listing':280,
   'Environment & session':250, 'Compaction summary':300 };
+/**
+ * @param {string} name
+ * @param {number} i
+ */
 const hueFor = (name, i) => HUES[name] ?? (i * 47) % 360;
 
 // ---------- tree ----------
 /** @returns {PageNode} */
 function buildTree() {
-  const withDeferred = /** @type {HTMLInputElement} */ (document.getElementById('deferred')).checked;
-  const withFree = /** @type {HTMLInputElement} */ (document.getElementById('free')).checked;
-  const kids = structuredClone(DATA.nodes).filter((n) => (withDeferred || !n.deferred) && (withFree || !n.empty));
+  const withDeferred = /** @type {HTMLInputElement} */ (byId('deferred')).checked;
+  const withFree = /** @type {HTMLInputElement} */ (byId('free')).checked;
+  const kids = /** @type {PageNode[]} */ (structuredClone(DATA.nodes)).filter((n) => (withDeferred || !n.deferred) && (withFree || !n.empty));
   /** @type {PageNode} */
-  const root = { name: 'context', children: kids };
+  const root = { name: 'context', value: 0, depth: 0, children: kids }; // sumOf sets the value
+  /**
+   * @param {PageNode} node
+   * @returns {number}
+   */
   const sumOf = (node) => node.children ? (node.value = node.children.reduce((s, c) => s + sumOf(c), 0)) : node.value;
   sumOf(root);
   (function prune(n) { if (n.children) { n.children = n.children.filter((c) => c.value > 0); n.children.forEach(prune); } })(root);
-  root.children.forEach((c, i) => { c.faded = !!c.deferred; const h = hueFor(c.name, i); (function paint(n, d, hue) { n.hue = hue; n.depth = d; n.children?.forEach((k, j) => { k.parent = n; k.faded = n.faded || k.deferred; paint(k, d + 1, d === 1 && k.children ? hue + ((j % 6) - 2.5) * 16 : hue); }); })(c, 1, h); c.parent = root; });
-  root.depth = 0;
+  /** @type {PageNode[]} */ (root.children).forEach((c, i) => { c.faded = !!c.deferred; const h = hueFor(c.name, i); (function paint(n, d, hue) { n.hue = hue; n.depth = d; n.children?.forEach((k, j) => { k.parent = n; k.faded = n.faded || k.deferred; paint(k, d + 1, d === 1 && k.children ? hue + ((j % 6) - 2.5) * 16 : hue); }); })(c, 1, h); c.parent = root; });
   return root;
 }
 
 // ---------- squarified layout + cushions (van Wijk & van de Wetering, 1999) ----------
 const H = 0.75, F = 0.75; // ridge height, height falloff per level
+/**
+ * @param {number} x1
+ * @param {number} x2
+ * @param {number} h
+ * @param {number[]} s
+ */
 function addRidge(x1, x2, h, s) { const w = x2 - x1; if (w <= 0) return; s[0] += 4 * h * (x2 + x1) / w; s[1] -= 4 * h / w; }
 
+/**
+ * @param {PageNode} node
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {number[]} sx
+ * @param {number[]} sy
+ * @param {number} height
+ * @param {Leaf[]} out
+ */
 function layout(node, x, y, w, h, sx, sy, height, out) {
   // every node adds a cushion ridge over its rectangle
   sx = sx.slice(); sy = sy.slice();
@@ -58,6 +91,12 @@ function layout(node, x, y, w, h, sx, sy, height, out) {
     i = j;
   }
 }
+/**
+ * @param {PageNode[]} row
+ * @param {number} sum
+ * @param {number} side
+ * @param {number} scale
+ */
 function worst(row, sum, side, scale) {
   let mx = 0, mn = Infinity;
   for (const c of row) { const a = c.value * scale; mx = Math.max(mx, a); mn = Math.min(mn, a); }
@@ -65,15 +104,30 @@ function worst(row, sum, side, scale) {
   return Math.max((s2 * mx) / sum2, sum2 / (s2 * mn));
 }
 
+/**
+ * @param {number} h
+ * @param {number} s
+ * @param {number} l
+ * @returns {number[]}
+ */
 function hsl(h, s, l) { // -> [r,g,b] 0..1
-  s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  s /= 100; l /= 100;
+  /** @param {number} n */
+  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  /** @param {number} n */
   const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
   return [f(0), f(8), f(4)];
 }
 
 // ---------- render ----------
-const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('c')), ctx = canvas.getContext('2d');
-let tree, viewRoot, leaves = [];
+const canvas = /** @type {HTMLCanvasElement} */ (byId('c')), ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+// Set by applyHash before anything else uses them.
+/** @type {PageNode} */
+let tree;
+/** @type {PageNode} */
+let viewRoot;
+/** @type {Leaf[]} */
+let leaves = [];
 const L = (() => { const v = [1, 2, 10], m = Math.hypot(...v); return v.map((x) => x / m); })();
 const Ia = 0.16, Is = 0.84;
 const BUFFER_COLOR = 'hsl(210 60% 55%)';
@@ -87,13 +141,13 @@ function render() {
   const saveDepth = viewRoot.depth; viewRoot.depth = 0; // ridges relative to the zoomed node
   (function rebase(n, d) { n._d = n.depth; n.depth = d; n.children?.forEach((c) => rebase(c, d + 1)); })(viewRoot, 0);
   layout(viewRoot, 0, 0, W, Hh, [0, 0], [0, 0], H, leaves);
-  (function restore(n) { n.depth = n._d; n.children?.forEach(restore); })(viewRoot);
+  (function restore(n) { n.depth = /** @type {number} */ (n._d); n.children?.forEach(restore); })(viewRoot);
   viewRoot.depth = saveDepth;
 
   const img = ctx.createImageData(W, Hh), px = img.data;
   leaves.forEach((lf) => {
     const n = lf.node, sib = n.parent?.children ?? [n], j = sib.indexOf(n);
-    const base = n.empty ? [0.22, 0.24, 0.28] : hsl(n.hue, 62, 46 + ((j * 7) % 18) - 6);
+    const base = n.empty ? [0.22, 0.24, 0.28] : hsl(/** @type {number} */ (n.hue), 62, 46 + ((j * 7) % 18) - 6);
     const fade = n.faded ? 0.3 : 1; // deferred tools are not in the window: shown ghosted
     const x0 = Math.round(lf.x), y0 = Math.round(lf.y), x1 = Math.round(lf.x + lf.w), y1 = Math.round(lf.y + lf.h);
     for (let py = y0; py < y1; py++) {
@@ -127,6 +181,10 @@ function render() {
 }
 
 // The autocompact buffer is reserved, not used: outlined and hatched like the rows not in context, not a cushion.
+/**
+ * @param {Leaf} box
+ * @param {number} dpr
+ */
 function hatch({ x, y, w, h }, dpr) {
   const x0 = Math.round(x), y0 = Math.round(y), wd = Math.round(x + w) - x0, ht = Math.round(y + h) - y0;
   ctx.save();
@@ -141,14 +199,18 @@ function hatch({ x, y, w, h }, dpr) {
 }
 
 // Highlight the box a click would zoom into: outline, light wash and a name tag.
-let baseImage = null, hoverTarget = null;
+/** @type {ImageData | null} */
+let baseImage = null;
+/** @type {PageNode | null} */
+let hoverTarget = null;
+/** @param {PageNode | null} target */
 function drawHover(target) {
   if (target === hoverTarget || !baseImage) return;
   hoverTarget = target;
   ctx.putImageData(baseImage, 0, 0);
   canvas.style.cursor = target ? 'pointer' : 'default';
   if (!target) return;
-  const dpr = window.devicePixelRatio || 1, [x, y, w, h] = target.rect, lw = 2 * dpr;
+  const dpr = window.devicePixelRatio || 1, [x, y, w, h] = /** @type {[number, number, number, number]} */ (target.rect), lw = 2 * dpr;
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
@@ -162,26 +224,42 @@ function drawHover(target) {
   ctx.fillStyle = '#111';
   ctx.fillText(label, x + lw + pad, y + lw + pad);
 }
+/**
+ * @param {string} t
+ * @param {number} maxW
+ */
 function clip(t, maxW) { if (ctx.measureText(t).width <= maxW) return t; while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; }
 
 // ---------- interaction ----------
-const tip = document.getElementById('tip');
+const tip = byId('tip');
+/** @param {MouseEvent} e */
 function leafAt(e) {
   const dpr = window.devicePixelRatio || 1, b = canvas.getBoundingClientRect();
   const x = (e.clientX - b.left) * dpr, y = (e.clientY - b.top) * dpr;
   return leaves.find((l) => x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h);
 }
-function path(n) { const p = []; for (let c = n; c; c = c.parent) p.unshift(c); return p; }
+/**
+ * @param {PageNode} n
+ * @returns {PageNode[]}
+ */
+function path(n) { const p = []; for (let c = /** @type {PageNode | undefined} */ (n); c; c = c.parent) p.unshift(c); return p; }
 // The child of the current view that contains the leaf, if it can be zoomed into.
+/**
+ * @param {Leaf | undefined} lf
+ * @returns {PageNode | null}
+ */
 function zoomTarget(lf) {
   if (!lf) return null;
   const p = path(lf.node), next = p[p.indexOf(viewRoot) + 1];
   return next?.children ? next : null;
 }
 // A node opens the details its ref names, or on the live page the content the server holds for it (which comes first).
-const hasDetail = (n) => !!((LIVE && n?.content) || DATA.details[n?.ref]);
+/** @param {TreeNode | null | undefined} n */
+const hasDetail = (n) => !!((LIVE && n?.content) || DATA.details[/** @type {string} */ (n?.ref)]);
 // A click zooms one level towards the leaf; a leaf that can't zoom further opens its details, if it has any.
+/** @param {Leaf | undefined} lf */
 const clickTarget = (lf) => zoomTarget(lf) ?? (lf && hasDetail(lf.node) ? lf.node : null);
+/** @param {TreeNode} n */
 const openNode = (n) => (LIVE && n.content ? openContent(n.content, n.full || n.name, n.ref) : openDetail(n.ref));
 canvas.addEventListener('mousemove', (e) => {
   const lf = leafAt(e);
@@ -190,7 +268,8 @@ canvas.addEventListener('mousemove', (e) => {
   const n = lf.node, total = tree.value;
   const trail = path(n).slice(1).map((c) => c.name).join(' › ');
   const note = path(n).map((c) => c.note).filter(Boolean)[0];
-  const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(n.result) + ' · inputs ≈' + fmt(n.input) + ' · largest call ≈' + fmt(n.max) : '';
+  const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(/** @type {number} */ (n.result)) + ' · inputs ≈' + fmt(/** @type {number} */ (n.input))
+    + ' · largest call ≈' + fmt(/** @type {number} */ (n.max)) : '';
   tip.innerHTML = '<b>' + esc(n.full || n.name) + '</b>' + (n.calls ? '≈' : '') + fmt(n.value) + ' tokens · ' + (100 * n.value / total).toFixed(1) + '% of view' + callInfo
     + '<br><span>' + esc(trail) + '</span>' + (note ? '<br><span>' + esc(note) + '</span>' : '')
     + (!zoomTarget(lf) && hasDetail(n) ? '<br><span>' + (LIVE && n.content ? 'Click to see what it holds' : 'Click for details') + '</span>' : '');
@@ -203,17 +282,17 @@ canvas.addEventListener('click', (e) => {
   const lf = leafAt(e), target = zoomTarget(lf);
   if (target) go(target);
   const n = target ?? lf?.node;
-  if (hasDetail(n)) openNode(n); // zooming into a server or a start category shows it too
+  if (hasDetail(n)) openNode(/** @type {PageNode} */ (n)); // zooming into a server or a start category shows it too
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
   if (!dlgEl.hidden) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
-  if (view || DATA.details[openRef]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
+  if (view || DATA.details[/** @type {string} */ (openRef)]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
 function crumbs() {
-  const el = document.getElementById('crumbs'); el.innerHTML = '';
+  const el = byId('crumbs'); el.innerHTML = '';
   if (!viewRoot.parent) return; // only once zoomed in: the context bar shows the total
   path(viewRoot).forEach((n, i, a) => {
     const s = document.createElement(i < a.length - 1 ? 'a' : 'span'); s.textContent = n.name + ' (' + fmt(n.value) + ')';
@@ -224,11 +303,11 @@ function crumbs() {
 
 // ---------- header and sidebar ----------
 function panels() {
-  document.getElementById('stat').innerHTML = DATA.header.filter(Boolean)
+  byId('stat').innerHTML = /** @type {string[]} */ (DATA.header.filter(Boolean))
     .map((h) => (DATA.headerNotes?.[h] ? '<span title="' + esc(DATA.headerNotes[h]) + '">' + esc(h) + '</span>' : esc(h))).join(' · ');
   contextBar();
-  const side = document.getElementById('side'), scroll = side.scrollTop;
-  document.getElementById('sections').innerHTML = DATA.sidebar.map((s) => {
+  const side = byId('side'), scroll = side.scrollTop;
+  byId('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
     return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '')
       + s.rows.map((r) => row(r, mx, s.hue, { attrs: s.copyOfNodes ? ' data-cat="' + esc(r.name) + '"' : refAttr(r.ref), off: s.off })).join('');
@@ -238,13 +317,20 @@ function panels() {
 // The whole window as one bar: the categories in context, largest first and in their treemap colors, then the free
 // space left empty and the autocompact buffer hatched like the rows not in context. Deferred categories take no room.
 function contextBar() {
-  const inContext = DATA.nodes.filter((n) => !n.deferred && !n.empty && n.value > 0); // in treemap order, for hueFor
+  const nodes = /** @type {(TreeNode & { value: number })[]} */ (DATA.nodes); // categories, which all have a value
+  const inContext = nodes.filter((n) => !n.deferred && !n.empty && n.value > 0); // in treemap order, for hueFor
   const used = [...inContext].sort((a, b) => b.value - a.value);
-  const empty = (name) => DATA.nodes.find((n) => n.name === name && n.value > 0);
+  /** @param {string} name */
+  const empty = (name) => nodes.find((n) => n.name === name && n.value > 0);
   const free = empty('Free space'), buffer = empty('Autocompact buffer');
   const usedTotal = used.reduce((s, n) => s + n.value, 0), total = usedTotal + (free?.value ?? 0) + (buffer?.value ?? 0);
-  const el = document.getElementById('ctxbar');
+  const el = byId('ctxbar');
   if (!total) { el.innerHTML = ''; return; }
+  /**
+   * @param {{ name: string, value: number } | undefined} n
+   * @param {string} cls
+   * @param {string} [hue]
+   */
   const seg = (n, cls, hue) => n && n.value > 0 ? '<i' + (cls ? ' class="' + cls + '"' : '') + ' style="--w:' + n.value
     + (hue != null ? ';--c:' + hue : '') + '" title="' + esc(n.name + ': ' + fmt(n.value) + ' (' + (100 * n.value / total).toFixed(1) + '%)') + '"></i>' : '';
   const usage = DATA.usage ?? fmt(usedTotal) + ' / ' + fmt(total) + ' (' + Math.round(100 * usedTotal / total) + '%)';
@@ -252,29 +338,45 @@ function contextBar() {
     + '<div class="segs">' + used.map((n) => seg(n, '', 'hsl(' + hueFor(n.name, inContext.indexOf(n)) + ' 62% 46%)')).join('')
     + seg(free, 'free') + seg(buffer, 'off', BUFFER_COLOR) + '</div>';
 }
-const refAttr = (ref) => (DATA.details[ref] ? ' data-ref="' + esc(ref) + '"' : '');
+/** @param {string | undefined} ref */
+const refAttr = (ref) => (DATA.details[/** @type {string} */ (ref)] ? ' data-ref="' + esc(ref) + '"' : '');
 // A sidebar row `r` (see rowSize): name, size and a bar scaled to the section's largest value `mx`. An `off` row is
 // not tokens in context: dimmed, with an outlined, hatched bar. `attrs` go on the row's element.
+/**
+ * @param {number} value
+ * @param {number} mx
+ * @param {number | undefined} hue
+ */
 const bar = (value, mx, hue) => '<div class="bar"><i style="width:' + (100 * value / mx) + '%;--c:hsl(' + hue + ' 60% 55%)"></i></div>';
+/**
+ * @param {Row} r
+ * @param {number} mx
+ * @param {number | undefined} hue
+ * @param {{ attrs?: string, off?: boolean }} [opts]
+ */
 const row = (r, mx, hue, { attrs = '', off = false } = {}) => '<div class="row' + (off ? ' off' : '') + '"' + attrs
   + '><span class="n" title="' + esc(rowTitle(r)) + '">' + esc(r.name) + '</span><span class="v">' + esc(rowSize(r)) + '</span>' + bar(r.value, mx, hue) + '</div>';
 
 // ---------- details: what a tool, MCP server or skill is made of ----------
+/** @type {string | null | undefined} */
 let openRef = null;
+/** @param {unknown} v */
 const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
+/** @param {string | null | undefined} ref */
 function openDetail(ref) {
   openRef = ref; view = null; renderDetail();
-  if (ref) document.getElementById('side').scrollTop = 0;
+  if (ref) byId('side').scrollTop = 0;
 }
 function renderDetail() {
   if (view) return renderContent();
-  const el = document.getElementById('detail'), d = DATA.details[openRef];
+  const el = byId('detail'), d = DATA.details[/** @type {string} */ (openRef)];
   if (!d) { el.innerHTML = ''; return; }
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
   el.innerHTML = head + { skill: skillDetail, server: serverDetail, tool: toolDetail }[d.kind](d);
 }
+/** @param {Detail} d */
 function serverDetail(d) {
-  const tools = d.tools.map((t) => DATA.details['tool:' + t]);
+  const tools = /** @type {string[]} */ (d.tools).map((t) => DATA.details['tool:' + t]);
   return '<p class="note">MCP server' + (d.id !== d.name ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
     + (d.instructions != null
       ? '<h4>Instructions · ≈' + fmt(d.tokens) + ' tokens</h4><p class="text">' + esc(d.instructions || '(empty)') + '</p>'
@@ -283,6 +385,7 @@ function serverDetail(d) {
       '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(t.name.slice(('mcp__' + d.id + '__').length)) + '</code><span>'
       + (t.deferred ? (t.loaded ? 'loaded' : 'deferred') : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
 }
+/** @param {Detail} d */
 function toolDetail(d) {
   const props = Object.entries(d.schema?.properties ?? {}), required = new Set(d.schema?.required ?? []);
   const server = d.server === 'built-in' ? 'Built-in tool' : 'Tool of <span class="link"' + refAttr('server:' + d.server) + '>' + esc(serverLabel(d.server)) + '</span>';
@@ -302,19 +405,35 @@ function toolDetail(d) {
 // The open tile, replaced whole when another one opens: { key, title, ref, list (rows, or null), status (a STATUS key
 // or null), raw (the list as last received), sel (index of the selected item), cache (item fetches by index:size),
 // shown (the index:size on screen, also what a pending fetch checks it is still wanted), seq (list fetches) }.
+/** @type {ContentView | null} */
 let view = null;
 const STATUS = { loading: 'Loading…', error: 'Could not reach the live server.', empty: 'Nothing in the transcript for this tile.' };
 const ITEM_HUE = 330;
+/**
+ * @param {string} k
+ * @param {string | number | null} [v]
+ */
 const store = (k, v) => { // the page's settings in localStorage: read with one argument, remove with null
-  try { k = 'context-treemap:' + k; if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {}
+  try { k = 'context-treemap:' + k; if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch {}
 };
+/**
+ * @param {string} key
+ * @param {number | null} [item]
+ */
 const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '');
+/** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+/** @param {ContentRow[]} list */
 const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's') + ' · ≈' + fmt(list.reduce((s, x) => s + x.tokens, 0)) + ' tokens';
+/**
+ * @param {string} key
+ * @param {string} title
+ * @param {string | undefined} ref
+ */
 function openContent(key, title, ref) {
   if (view?.key !== key) view = { key, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), shown: null, seq: 0 };
   Object.assign(view, { title, ref }); openRef = null;
-  renderContent(); document.getElementById('side').scrollTop = 0;
+  renderContent(); byId('side').scrollTop = 0;
   openDialog();
   refreshContent();
 }
@@ -323,54 +442,57 @@ async function refreshContent() {
   const v = view;
   if (!v) return;
   const seq = ++v.seq;
+  /** @type {string | null} */
   let raw = null;
   try { const r = await fetch(contentUrl(v.key)); if (r.ok || r.status === 404) raw = await r.text(); } catch {}
   if (v !== view || seq !== v.seq || (raw === v.raw && raw != null)) return;
   v.raw = raw; v.list = raw != null ? JSON.parse(raw) : null;
   v.status = raw == null ? 'error' : v.list ? null : 'empty';
-  const side = document.getElementById('side'), scroll = side.scrollTop;
+  const side = byId('side'), scroll = side.scrollTop;
   renderContent(); side.scrollTop = scroll;
   if (!dlgEl.hidden) renderDialog();
 }
 function renderContent() { // the sidebar summary
-  const v = view, el = document.getElementById('detail');
+  const v = /** @type {ContentView} */ (view), el = byId('detail');
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(v.title) + '</h3>'
-    + (DATA.details[v.ref] ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
+    + (DATA.details[/** @type {string} */ (v.ref)] ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
   if (v.status) { el.innerHTML = head + '<p class="note">' + STATUS[v.status] + '</p>'; return; }
-  const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
+  const list = /** @type {ContentRow[]} */ (v.list), top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
   el.innerHTML = head + '<p class="note">' + countLine(list) + ', as the tile counts them</p>'
     + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
     + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row({ name: x.summary || '#' + (x.i + 1), title: x.summary, value: x.tokens }, mx, ITEM_HUE, { attrs: ' data-item="' + x.i + '"' })).join('') : '');
 }
 
 // ---------- the dialog ----------
-const dlgEl = document.getElementById('dlg'), dsort = /** @type {HTMLSelectElement} */ (document.getElementById('dsort'));
-const dwrap = /** @type {HTMLInputElement} */ (document.getElementById('dwrap'));
+const dlgEl = byId('dlg'), dsort = /** @type {HTMLSelectElement} */ (byId('dsort'));
+const dwrap = /** @type {HTMLInputElement} */ (byId('dwrap'));
 dsort.value = store('sort') === 'size' ? 'size' : 'time';
 dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // wrapped unless turned off
 dsort.onchange = () => { store('sort', dsort.value); renderDialog(true); };
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
-document.getElementById('dclose').onclick = () => closeDialog();
+byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
-document.getElementById('dlist').addEventListener('click', (e) => {
+byId('dlist').addEventListener('click', (e) => {
   const r = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-item]'));
   if (r) select(Number(r.dataset.item));
 });
 const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : view.list) : []);
+/** @param {number} [item] */
 function openDialog(item) {
-  if (item != null) view.sel = item;
+  if (item != null) /** @type {ContentView} */ (view).sel = item;
   dlgEl.hidden = false; tip.style.display = 'none';
   renderDialog(true);
 }
 function closeDialog() { dlgEl.hidden = true; }
 // Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
+/** @param {boolean} [reveal] */
 function renderDialog(reveal) {
-  const v = view, list = document.getElementById('dlist');
-  document.getElementById('dtitle').textContent = v.title;
-  document.getElementById('dnote').textContent = v.status ? STATUS[v.status] : countLine(v.list);
-  if (v.status) { list.innerHTML = ''; document.getElementById('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
+  const v = /** @type {ContentView} */ (view), list = byId('dlist');
+  byId('dtitle').textContent = /** @type {string} */ (v.title);
+  byId('dnote').textContent = v.status ? STATUS[v.status] : countLine(/** @type {ContentRow[]} */ (v.list));
+  if (v.status) { list.innerHTML = ''; byId('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
   const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
-  if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
+  if (v.sel == null || !(/** @type {ContentRow[]} */ (v.list))[v.sel]) v.sel = items[0].i;
   const scroll = list.scrollTop;
   list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
     + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
@@ -380,15 +502,17 @@ function renderDialog(reveal) {
   if (reveal) list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   loadItem();
 }
+/** @param {number} i */
 function select(i) {
-  view.sel = i;
+  /** @type {ContentView} */ (view).sel = i;
   for (const r of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#dlist .item'))) r.classList.toggle('sel', Number(r.dataset.item) === i);
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
   loadItem();
 }
 // Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched again.
 async function loadItem() {
-  const v = view, size = v.list[v.sel].tokens, id = v.sel + ':' + size, el = document.getElementById('dview');
+  const v = /** @type {ContentView} */ (view), size = /** @type {ContentRow[]} */ (v.list)[/** @type {number} */ (v.sel)].tokens;
+  const id = v.sel + ':' + size, el = byId('dview');
   if (v.shown === id) return;
   v.shown = id;
   if (!v.cache.has(id)) {
@@ -399,30 +523,41 @@ async function loadItem() {
     if (!item) { el.innerHTML = '<p class="note">Could not load this item.</p>'; v.shown = null; return; }
     v.cache.set(id, item);
   }
-  const item = v.cache.get(id);
-  el.innerHTML = '<p class="sum">#' + (v.sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+  const item = /** @type {ContentItem} */ (v.cache.get(id));
+  el.innerHTML = '<p class="sum">#' + (/** @type {number} */ (v.sel) + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
       ? '<div class="kv">' + (Object.entries(x.input).map(([k, val]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof val === 'string' ? val : JSON.stringify(val, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
       : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
   el.scrollTop = 0;
 }
+/** @param {KeyboardEvent} e */
 function dialogKey(e) {
   if (e.key === 'Escape') { e.preventDefault(); return closeDialog(); }
-  if (e.target.closest?.('select, input')) return;
-  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (/** @type {Element} */ (e.target).closest?.('select, input')) return;
+  const step = /** @type {Record<string, number>} */ ({ ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 })[e.key];
   if (!step || !view?.list) return;
   e.preventDefault();
-  const items = ordered(), at = items.findIndex((x) => x.i === view.sel);
+  const items = ordered(), at = items.findIndex((x) => x.i === /** @type {ContentView} */ (view).sel);
   const next = items[Math.max(0, Math.min(items.length - 1, at + step))];
   if (next) select(next.i);
 }
 
 // A link that opens a local file or folder in the editor (DATA.editor is its URL scheme, e.g. vscode://file/<path>).
+/** @param {string} p */
 const editorUrl = (p) => DATA.editor + '://file' + encodeURI(('/' + p.replace(/\\/g, '/')).replace(/^\/+/, '/')).replace(/[?#]/g, encodeURIComponent);
+/**
+ * @param {string} dir
+ * @param {string} file
+ */
 const inDir = (dir, file) => dir + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + file;
+/** @param {Detail} d */
 function skillDetail(d) {
+  /**
+   * @param {string} p
+   * @param {string} text
+   */
   const open = (p, text) => (DATA.editor ? '<a class="btn" href="' + esc(editorUrl(p)) + '">' + text + '</a>' : '');
-  const fm = Object.entries(d.frontmatter ?? {}), files = d.files ?? [];
+  const fm = Object.entries(d.frontmatter ?? {}), files = /** @type {{ path: string, size: number }[]} */ (d.files ?? []);
   const description = d.description || d.listing;
   return '<p class="note">Skill' + (d.alias ? ' (' + esc(d.alias) + ')' : '') + (d.source ? ' · ' + esc(d.source) : '')
       + (d.tokens ? ' · ≈' + fmt(d.tokens) + ' tokens in the listing of every session' : '') + '</p>'
@@ -441,53 +576,61 @@ function skillDetail(d) {
       : '<p class="note">No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.</p>');
 }
 // A sidebar category acts like a click on its tile: zoom into it (showing the hidden kind first), else open its details.
+/** @param {string} name */
 function openCategory(name) {
   const src = DATA.nodes.find((n) => n.name === name);
   if (!src) return;
   for (const [id, hidden] of /** @type {[string, boolean][]} */ ([['deferred', src.deferred], ['free', src.empty]])) {
-    const box = /** @type {HTMLInputElement} */ (document.getElementById(id));
+    const box = /** @type {HTMLInputElement} */ (byId(id));
     if (hidden && !box.checked) { box.checked = true; retoggle(); }
   }
-  const node = tree.children.find((c) => c.name === name);
+  const node = tree.children?.find((c) => c.name === name);
   if (node?.children) go(node);
   if (src && hasDetail(src)) openNode(src);
 }
-document.getElementById('side').addEventListener('click', (e) => {
+byId('side').addEventListener('click', (e) => {
   /** @param {string} selector */
   const at = (selector) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(selector));
   if (at('.close')) return openDetail(null);
   const copy = at('[data-copy]');
   if (copy) { // the clipboard API needs a secure context; else select the path for a manual copy
-    const select = () => getSelection().selectAllChildren(copy.closest('#detail').querySelector('.path code'));
-    if (navigator.clipboard) navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, select); else select();
+    const select = () => {
+      const path = /** @type {Element} */ (copy.closest('#detail')).querySelector('.path code');
+      /** @type {Selection} */ (getSelection()).selectAllChildren(/** @type {Element} */ (path));
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(/** @type {string} */ (copy.dataset.copy)).then(() => { copy.textContent = 'Copied'; }, select); else select();
     return;
   }
   if (at('[data-dialog]')) return openDialog();
   const item = at('[data-item]');
   if (item) return openDialog(Number(item.dataset.item));
   const cat = at('[data-cat]');
-  if (cat) return openCategory(cat.dataset.cat);
+  if (cat) return openCategory(/** @type {string} */ (cat.dataset.cat));
   const r = at('[data-ref]');
   if (r) openDetail(r.dataset.ref);
 });
 // ---------- the sidebar's width: drag the grip, double-click it to reset; kept across reloads ----------
-const grip = document.getElementById('grip');
-let rt; const scheduleRender = (ms) => { clearTimeout(rt); rt = setTimeout(render, ms); };
+const grip = byId('grip');
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let rt;
+/** @param {number} ms */
+const scheduleRender = (ms) => { clearTimeout(rt); rt = setTimeout(render, ms); };
+/** @param {number | null} w */
 const setSide = (w) => {
   if (w == null) { document.body.style.removeProperty('--side'); return; }
   document.body.style.setProperty('--side', Math.round(Math.max(200, Math.min(w, innerWidth - 240))) + 'px');
 };
-{ const w = parseFloat(store('side')); if (w) setSide(w); }
+{ const w = parseFloat(store('side') ?? ''); if (w) setSide(w); }
 grip.addEventListener('pointerdown', (e) => {
   e.preventDefault(); grip.setPointerCapture(e.pointerId);
   grip.classList.add('drag'); document.body.classList.add('resizing');
 });
 grip.addEventListener('pointermove', (e) => {
   if (!grip.hasPointerCapture(e.pointerId)) return;
-  setSide(e.clientX - document.getElementById('side').getBoundingClientRect().left);
+  setSide(e.clientX - byId('side').getBoundingClientRect().left);
   scheduleRender(30);
 });
-const endDrag = () => { grip.classList.remove('drag'); document.body.classList.remove('resizing'); store('side', document.getElementById('side').offsetWidth); };
+const endDrag = () => { grip.classList.remove('drag'); document.body.classList.remove('resizing'); store('side', byId('side').offsetWidth); };
 grip.addEventListener('lostpointercapture', endDrag);
 grip.addEventListener('dblclick', () => {
   setSide(null); store('side', null); scheduleRender(30);
@@ -498,13 +641,20 @@ renderDetail();
 
 // ---------- browser history: the URL hash holds the zoom path ----------
 // (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
+/** @param {PageNode} n */
 const names = (n) => path(n).slice(1).map((c) => c.name);
+/** @param {string[]} p */
 const hashFor = (p) => (p.length ? '#' + new URLSearchParams({ path: p.join('>') }) : '#');
+/**
+ * @param {string[]} p
+ * @returns {PageNode}
+ */
 function resolve(p) { // deepest node along the named path that still exists
   let n = tree;
   for (const name of p) { const c = n.children?.find((k) => k.name === name && k.children); if (!c) break; n = c; }
   return n;
 }
+/** @param {PageNode} node */
 function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
 function applyHash() {
   const q = new URLSearchParams(location.hash.slice(1));
@@ -520,13 +670,14 @@ const retoggle = () => {
   const h = hashFor(names(viewRoot));
   if ((location.hash || '#') !== h) location.replace(h);
 };
-for (const id of ['deferred', 'free']) document.getElementById(id).onchange = retoggle;
+for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
 addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
 // ---------- live updates: the server pushes the whole model on every change; the zoom path stays ----------
 if (LIVE) {
-  const live = document.getElementById('live'), label = live.querySelector('span'), events = new EventSource('/events');
+  const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span')), events = new EventSource('/events');
+  /** @param {boolean} on */
   const connected = (on) => { live.classList.toggle('on', on); label.textContent = on ? 'live' : 'reconnecting'; };
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
