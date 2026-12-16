@@ -1,6 +1,7 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
 import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
-import { byGroup, estTok, getOrInsert, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
+import { estTok } from './shared.mjs';
+import { byGroup, getOrInsert, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
 /** @import { AddLeaf, Attachment, Call, CallStats, Detail, Entry, EntryItem, EstimatedLive, ExactLive, FirstRequest, GroupedRow, Item, LateAttachment, Live, Split, SplitItem, StartInfo, StartPart, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
 
 // ---------- the session's messages ----------

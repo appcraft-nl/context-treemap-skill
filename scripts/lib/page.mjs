@@ -1,9 +1,8 @@
-// The HTML page: page/'s files, with the page model and the helpers the page shares with the script written ahead of
-// client.js, as their source.
+// The HTML page: page/'s files, with the page model and the helpers the page shares with the script (every export of
+// shared.mjs) written ahead of client.js, as their source.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { rowSize, rowTitle, rowTools } from './model.mjs';
-import { estTok, serverLabel } from './util.mjs';
+import * as shared from './shared.mjs';
 /** @import { Data } from './types.js' */
 
 // Read on first use. They are part of the script's version (version.mjs), so a change to them starts a new server.
@@ -23,9 +22,7 @@ export function page(data, build) {
     `let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`,
     `const LIVE = ${build != null};`,
     `const BUILD = ${JSON.stringify(build)}; // the script version, to reload when the server runs another`,
-    `const estTok = ${estTok}; // the script's own ≈ chars/4 estimate`,
-    `const serverLabel = ${serverLabel};`,
-    `const rowSize = ${rowSize}, rowTools = ${rowTools}, rowTitle = ${rowTitle};`,
+    ...Object.entries(shared).map(([name, f]) => `const ${name} = ${f};`),
   ].join('\n');
   return files['index.html']
     .replace('<link rel="stylesheet" href="style.css">', () => '<style>\n' + files['style.css'] + '</style>')

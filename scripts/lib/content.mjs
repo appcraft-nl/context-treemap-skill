@@ -1,7 +1,7 @@
 // What a tile holds, for the live page's content view (/content).
 import { basename, dirname } from 'node:path';
 import { LATE_ATTACHMENTS } from './messages.mjs';
-import { fmt } from './util.mjs';
+import { fmt } from './shared.mjs';
 /** @import { Attachment, Block, ContentItem, ContentRow, ContentSection, Item, Live } from './types.js' */
 
 // ---------- what a tile holds (--serve) ----------

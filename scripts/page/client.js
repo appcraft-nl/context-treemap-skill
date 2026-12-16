@@ -1,13 +1,11 @@
 // The treemap page. page() in context-treemap.mjs inlines this script after a prelude that defines DATA, LIVE and
-// BUILD, and the helpers the page shares with the script: estTok, serverLabel, rowSize, rowTools and rowTitle.
+// BUILD, and the helpers the page shares with the script: every export of lib/shared.mjs (fmt, estTok, rowSize, …).
 // An element of index.html, which has every id the script asks for.
 /**
  * @param {string} id
  * @returns {HTMLElement}
  */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
-/** @param {number} n */
-const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
 /** @param {unknown} s */
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => /** @type {Record<string, string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 /** @type {Record<string, number>} */

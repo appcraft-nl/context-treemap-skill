@@ -1,19 +1,5 @@
-// Numbers, names and nodes, shared by the model and (as source, see page()) the browser page.
-// Tokens are estimated as ≈ chars/4 for text and ~1.5k per image wherever the API's own counts aren't available.
+// Numbers, names and nodes for the model.
 /** @import { Block, GroupedRow, TreeNode } from './types.js' */
-/**
- * @param {any} c a string, a content block or an array of them
- * @returns {number}
- */
-export const estTok = (c) => {
-  if (c == null) return 0;
-  if (typeof c === 'string') return Math.ceil(c.length / 4);
-  if (Array.isArray(c)) return c.reduce((s, b) => s + estTok(b), 0);
-  if (c.type === 'text') return estTok(c.text);
-  if (c.type === 'image') return 1500;
-  if (c.type === 'tool_reference') return 0;
-  return Math.ceil(JSON.stringify(c).length / 4);
-};
 // "17.7k" / "~1,234" / "2.1m" -> number
 /**
  * @param {string | number} s
@@ -23,11 +9,6 @@ export const num = (s) => {
   const m = String(s).replace(/[~,\s]/g, '').match(/^([\d.]+)([km]?)/i);
   return m ? Math.round(parseFloat(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] ?? 1)) : 0;
 };
-/**
- * @param {number} n
- * @returns {string}
- */
-export const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(Math.round(n)));
 /**
  * @param {any[]} xs
  * @param {(x: any) => number} [f] the number of each (default: its value)
@@ -55,11 +36,6 @@ export const byValue = (a, b) => /** @type {number} */ (b.value) - /** @type {nu
  * @returns {number}
  */
 export const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : n.value), 0);
-/**
- * @param {string} name
- * @returns {string}
- */
-export const serverLabel = (name) => name.replace(/^claude_ai_/, 'claude.ai › ');
 // Scale the leaves under `nodes` so they add up to `total`: a tile then always matches the category total it stands for.
 /**
  * @template {TreeNode} T

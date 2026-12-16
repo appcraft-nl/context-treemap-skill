@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
-import { estTok, getOrInsert } from './util.mjs';
+import { estTok } from './shared.mjs';
+import { getOrInsert } from './util.mjs';
 /** @import { Detail, Group, LeafNode, SkillInfo, SkillRef } from './types.js' */
 
 // Skills on disk.

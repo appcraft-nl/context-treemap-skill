@@ -4,7 +4,8 @@ import { listedTools } from './context.mjs';
 import { LATE_NOTE, START_NOTES, START_VERIFIED_ON } from './messages.mjs';
 import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
-import { byGroup, byValue, estTok, fmt, getOrInsert, scaleTo, serverLabel, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
+import { estTok, fmt, rowSize, rowTitle, serverLabel } from './shared.mjs';
+import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
 /** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
@@ -129,30 +130,6 @@ function findUnused(history, servers, { skills, tables, mcp }) {
  * @returns {Row}
  */
 const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value, ref: serverRef(name), tools });
-// A sidebar row's size and hover text, as the page and the summary show them, from its flags: `estimatedTools`, the number
-// of tools sized from their definitions because /context did not list them; `unsized`, the number of tools of unknown
-// size, not in `value`; `ifLoaded`, a deferred size (what loading every tool would cost). `tools` is a server row's
-// tool count. The page gets these functions as they are.
-/**
- * @param {Omit<Row, 'name'>} r
- * @returns {string}
- */
-export const rowSize = (r) => (r.unsized && r.unsized === r.tools ? 'unknown'
-  : (r.estimatedTools ? '≈' : r.unsized ? '≥' : '') + fmt(r.value) + (r.ifLoaded ? ' if loaded' : ''));
-/**
- * @param {Row} r
- * @param {number} n
- * @returns {string}
- */
-export const rowTools = (r, n) => (!r.tools ? 'this tool' : n === r.tools ? 'this server' : n + ' of its tools');
-/**
- * @param {Row} r
- * @returns {string}
- */
-export const rowTitle = (r) => (r.title || r.name)
-  + (r.estimatedTools ? ': estimated, because /context did not list ' + rowTools(r, r.estimatedTools) : '')
-  + (!r.unsized ? '' : r.unsized === r.tools ? ': size unknown, because /context did not list this server'
-    : ': /context gave no size for ' + rowTools(r, r.unsized));
 const NOTES = {
   loaded: 'Tools whose full schema is in context.',
   loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',

@@ -1,5 +1,6 @@
 // What page() (lib/page.mjs) writes ahead of client.js: the page model and the helpers the page shares with the script.
 import type * as Model from '../lib/types';
+import type * as Shared from '../lib/shared.mjs';
 
 declare global {
   type Data = Model.Data;
@@ -48,9 +49,11 @@ declare global {
   const LIVE: boolean;
   /** The script version of a live page, null for a static one. */
   const BUILD: string | null;
-  const estTok: (c: unknown) => number;
-  const serverLabel: (name: string) => string;
-  const rowSize: (r: Omit<Row, 'name'>) => string;
-  const rowTools: (r: Row, n: number) => string;
-  const rowTitle: (r: Row) => string;
+  // The exports of lib/shared.mjs, which page() writes as they are.
+  const estTok: typeof Shared.estTok;
+  const fmt: typeof Shared.fmt;
+  const serverLabel: typeof Shared.serverLabel;
+  const rowSize: typeof Shared.rowSize;
+  const rowTools: typeof Shared.rowTools;
+  const rowTitle: typeof Shared.rowTitle;
 }
