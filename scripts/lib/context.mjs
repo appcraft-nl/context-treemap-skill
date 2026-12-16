@@ -2,17 +2,23 @@
 import { exec, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { byGroup, num } from './util.mjs';
+/** @import { Category, Ctx, McpModel, McpServer, McpTool, Table, TreeNode } from './types.js' */
 
 // The output of `claude -p /context`, a promise.
+/** @returns {Promise<string>} */
 export function runContext() {
   const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
   // On Windows an npm-installed `claude` is a .cmd shim, which only starts through a shell.
   // A single command string avoids Node's DEP0190 warning for args combined with `shell`.
   return (process.platform === 'win32' ? promisify(exec)('claude -p /context', opts) : promisify(execFile)('claude', ['-p', '/context'], opts))
-    .then((r) => r.stdout);
+    .then((r) => /** @type {string} */ (r.stdout)); // a string: the options give an encoding
 }
 // Markdown -> { meta: { Model, Tokens, … }, tables: { [section]: { headers, rows, more } } }.
 // Interactive /context cuts long tables short with an "and N more" row; it becomes `more: { count, value }`.
+/**
+ * @param {string} text
+ * @returns {{ meta: Record<string, string>, tables: Record<string, Table> }}
+ */
 function parseContext(text) {
   const tables = {}, meta = {};
   let section = null;
@@ -36,6 +42,10 @@ function parseContext(text) {
 }
 // The model of a /context output: { meta, tables, categories, windowSize, skills, memory, agents, mcp, toolSize,
 // loadedTools }; null when the text has no category table.
+/**
+ * @param {string} text
+ * @returns {Ctx | null}
+ */
 export function contextModel(text) {
   const { meta, tables } = parseContext(text);
   if (!tables['Estimated usage by category']) return null;
@@ -53,6 +63,13 @@ export function contextModel(text) {
 }
 
 // A detail table as groups of leaves; the "and N more" remainder becomes one more leaf, flagged `unlisted`.
+/**
+ * @param {Table | undefined} table
+ * @param {string} groupKey
+ * @param {string} nameKey
+ * @param {(name: string) => string} [label]
+ * @returns {TreeNode[]}
+ */
 function grouped(table, groupKey, nameKey, label = (s) => s) {
   if (!table) return [];
   const groups = byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[table.tokens]) })));
@@ -66,6 +83,11 @@ function grouped(table, groupKey, nameKey, label = (s) => s) {
 //   server"), so `deferred.tools` is empty and `count`/`value` come from that table;
 // - `claude -p /context` lists every tool in one table (`listsAll`) and can't say which are loaded; with deferral on,
 //   almost all are deferred (its loaded MCP total is usually tiny), so they are all treated as deferred (`guessed`).
+/**
+ * @param {Record<string, Table>} tables
+ * @param {Category[]} categories
+ * @returns {McpModel}
+ */
 function mcpModel(tables, categories) {
   const toolsTable = tables['MCP Tools'], deferredTable = tables['Other MCP tools, by server'];
   const listsAll = !deferredTable, guessed = listsAll && categories.some((c) => c.name === 'MCP tools (deferred)' && c.value > 0);
@@ -85,4 +107,8 @@ function mcpModel(tables, categories) {
     moreTools: toolsTable?.more ?? null, moreServers: deferredTable?.more ?? null,
   };
 }
+/**
+ * @param {McpServer} s
+ * @returns {McpTool[]}
+ */
 export function listedTools(s) { return [...s.loaded, ...s.deferred.tools]; } // every tool /context names, with its schema size

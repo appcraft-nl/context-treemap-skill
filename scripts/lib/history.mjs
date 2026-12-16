@@ -2,9 +2,15 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { contentOf, jsonlFiles, projectDir, projectsRoot } from './transcript.mjs';
 import { skillOf, toolGroup } from './util.mjs';
+/** @import { History } from './types.js' */
 
 // Past sessions: which tools, skills and slash commands the transcripts used.
 // `scope`: project, all or none; `days`: only transcripts from the last n days (0: all).
+/**
+ * @param {string} scope
+ * @param {number} days
+ * @returns {History | null}
+ */
 export function scanHistory(scope, days) {
   if (scope === 'none' || !existsSync(projectsRoot)) return null;
   const dirs = scope === 'all' ? readdirSync(projectsRoot).map((d) => join(projectsRoot, d)) : [projectDir(process.cwd())];

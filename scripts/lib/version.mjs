@@ -4,6 +4,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 // The files under `dir`, sorted, without dotfiles (.DS_Store and the like).
+/**
+ * @param {string} dir
+ * @param {string[]} [out]
+ * @returns {string[]}
+ */
 function sourceFiles(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name.startsWith('.')) continue;
@@ -14,10 +19,18 @@ function sourceFiles(dir, out = []) {
   return out.sort();
 }
 // Cheap: each file's path, size and mtime; null while a file is missing (mid-save or mid-pull).
+/**
+ * @param {string} dir
+ * @returns {string | null}
+ */
 export function sourceStamp(dir) {
   try { return sourceFiles(dir).map((p) => { const s = statSync(p); return relative(dir, p) + ':' + s.size + ':' + s.mtimeMs; }).join('|'); } catch { return null; }
 }
 // The content hash of every file, with its path: what pages and servers compare.
+/**
+ * @param {string} dir
+ * @returns {string}
+ */
 export function sourceHash(dir) {
   const h = createHash('sha1');
   for (const p of sourceFiles(dir)) h.update(relative(dir, p) + '\0').update(readFileSync(p)).update('\0');

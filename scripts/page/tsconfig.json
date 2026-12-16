@@ -1,0 +1,15 @@
+{
+  // The browser page: a classic script that page() (lib/page.mjs) inlines after a prelude, declared in globals.d.ts.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "module": "preserve",
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": [],
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["client.js", "globals.d.ts"]
+}

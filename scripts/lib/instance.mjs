@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+/** @import { Ready, ServerState } from './types.js' */
 
 // `--serve` starts this script again as a detached server (marked by SERVER_ENV) and waits only until it is listening:
 // the server does all the work once, sends back its URL and summary, and keeps running after this process returns.
@@ -18,16 +19,39 @@ import { basename, join } from 'node:path';
 // FOLLOW_ENV: the transcript the server that handed over was showing (after /clear, not this session's).
 export const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT', RECHECK_ENV = 'CONTEXT_TREEMAP_RECHECK_MS';
 export const FOLLOW_ENV = 'CONTEXT_TREEMAP_FOLLOW';
+/**
+ * @param {string} id
+ * @returns {string}
+ */
 export const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
+/**
+ * @param {string} transcript
+ * @returns {string}
+ */
 export const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
 // Next to the state file: the server's `claude -p /context` output.
+/**
+ * @param {string} statePath
+ * @returns {string}
+ */
 export const contextPathOf = (statePath) => statePath.replace(/\.json$/, '.context.json');
 // The server whose state file is at `path`, if it is still running, else null.
+/**
+ * @param {string} path
+ * @returns {ServerState | null}
+ */
 export function readState(path) {
   try { const s = JSON.parse(readFileSync(path, 'utf8')); process.kill(s.pid, 0); return s; } catch { return null; }
 }
 // Starts the script (`argv`: its path and arguments) as a detached server on `port` (0: any) with its output to `out`;
 // resolves its ready message, or null if it did not start. The promise carries the process as `child`.
+/**
+ * @param {string[]} argv
+ * @param {number | string} port
+ * @param {number | 'inherit'} out a file descriptor, or inherit this process's
+ * @param {Record<string, string>} [env]
+ * @returns {Promise<Ready | null> & { child: import('node:child_process').ChildProcess }}
+ */
 export function startServer(argv, port, out, env = {}) {
   const child = spawn(process.execPath, argv, {
     detached: true, windowsHide: true, stdio: ['ignore', out, out, 'ipc'], env: { ...process.env, [SERVER_ENV]: '1', [PORT_ENV]: String(port), ...env },

@@ -149,6 +149,8 @@ The live server restarts by itself when any file under `scripts/` changes, and o
 
 ## Development
 
+The script runs as plain JavaScript and needs no install. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the JSDoc types in `scripts/` (shared shapes in `scripts/lib/types.d.ts`; the browser page has its own config in `scripts/page`). It starts without `strict`, to be tightened module by module.
+
 `npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.mjs.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests never read your real `~/.claude` or run `claude`.
 
 The tests can't tell whether a new Claude Code release still matches the start split. After an update, run the skill in a real session. If there's no "Check the start split" warning and *Environment & session* looks plausible, bump `START_VERIFIED_ON` in `scripts/lib/messages.mjs`. If there is a warning, look at the session's first `api-request` and the system message it sent, then add any new heading to its section's `openers` in `START_SECTIONS` (keep the old ones), or map a new attachment type in `LATE_ATTACHMENTS`.

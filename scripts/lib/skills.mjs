@@ -2,13 +2,22 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { estTok } from './util.mjs';
+/** @import { Detail, TreeNode } from './types.js' */
 
 // Skills on disk.
 // A skill is a folder with a SKILL.md: in ~/.claude/skills, <cwd>/.claude/skills (or that of a subdirectory), or an
 // installed plugin (its skills/ folder, or a SKILL.md at its root), where the skill's name is "<plugin>:<folder>".
 const claudeDir = join(homedir(), '.claude');
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 export const bareSkill = (name) => name.slice(name.lastIndexOf(':') + 1);
 // SKILL.md frontmatter as strings: enough YAML for `key: value`, quoted values, folded blocks and lists.
+/**
+ * @param {string} text
+ * @returns {Record<string, string>}
+ */
 function frontmatter(text) {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/), out = {};
   let key = null;
@@ -21,6 +30,7 @@ function frontmatter(text) {
   return out;
 }
 // Plugins installed for this project, else for the user: [{ name, path }].
+/** @returns {{ name: string, path: string }[]} */
 function installedPlugins() {
   let plugins;
   try { plugins = JSON.parse(readFileSync(join(claudeDir, 'plugins', 'installed_plugins.json'), 'utf8')).plugins ?? {}; } catch { return []; }
@@ -30,7 +40,12 @@ function installedPlugins() {
     return e ? [{ name: key.split('@')[0], path: e.installPath }] : [];
   });
 }
+/** @type {Map<string, SkillDir> | undefined} */
 let skillDirs; // skill name -> { dir, source }, read on first use; the first place a name is found wins
+/**
+ * @typedef {{ dir: string, source: string }} SkillDir
+ * @returns {Map<string, SkillDir>}
+ */
 function localSkillDirs() {
   if (skillDirs) return skillDirs;
   skillDirs = new Map();
@@ -46,6 +61,11 @@ function localSkillDirs() {
 }
 // The folder of a skill by the name it goes by; a name without a plugin prefix matches a single plugin skill.
 // `from`: the skills folder its listing line names, for a skill of a subdirectory ("… (from apps/web/.claude/skills — …)").
+/**
+ * @param {string} name
+ * @param {string} [from]
+ * @returns {SkillDir | null}
+ */
 function findSkillDir(name, from) {
   const inSubdir = (sub, folder) => {
     const dir = join(process.cwd(), sub, '.claude', 'skills', folder);
@@ -62,6 +82,11 @@ function findSkillDir(name, from) {
   return hits.length === 1 ? hits[0][1] : null;
 }
 const FILE_WALK_LIMIT = 200, FILES_SHOWN = 30; // a plugin skill at its plugin's root walks the whole plugin
+/**
+ * @param {string} dir
+ * @param {string} [base]
+ * @param {{ path: string, size: number }[]} [out]
+ */
 function listFiles(dir, base = dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (out.length >= FILE_WALK_LIMIT) break;
@@ -74,6 +99,10 @@ function listFiles(dir, base = dir, out = []) {
 }
 // What a skill folder holds, read once: its frontmatter (description apart), the size of SKILL.md and its files.
 const skillInfos = new Map();
+/**
+ * @param {SkillDir} dir
+ * @returns {Record<string, any>}
+ */
 function skillInfo({ dir, source }) {
   if (!skillInfos.has(dir)) {
     let info = { source, dir };
@@ -90,6 +119,11 @@ function skillInfo({ dir, source }) {
 // Skill details: the listing line from the first request (already in `details`), the skills /context lists, and each
 // one's folder where it is found. Returns name -> details id for any name a skill goes by: /context and past
 // transcripts may drop a plugin prefix the listing has.
+/**
+ * @param {Map<string, Detail>} details
+ * @param {TreeNode[]} skills /context's skill groups
+ * @returns {(name: string | undefined) => string | undefined}
+ */
 export function addSkillDetails(details, skills) {
   const byBare = new Map(); // bare name -> the full names of skills with details
   const index = (name) => { const b = bareSkill(name); (byBare.get(b) ?? byBare.set(b, []).get(b)).push(name); };

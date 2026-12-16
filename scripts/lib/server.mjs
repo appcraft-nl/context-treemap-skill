@@ -152,7 +152,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
     process.exit(0);
   }
   // The port of the server this one replaced, if it is still free, so the open page's event stream reconnects.
-  const listen = (p) => new Promise((r, j) => server.once('error', j).listen(p, '127.0.0.1', () => { server.off('error', j); r(); }));
+  const listen = (p) => /** @type {Promise<void>} */ (new Promise((r, j) => server.once('error', j).listen(p, '127.0.0.1', () => { server.off('error', j); r(); })));
   // The server it replaced may hold it for a moment after its SIGTERM; when it is taken for longer, any free port.
   const wanted = Number(process.env[PORT_ENV]) || 0;
   for (const end = Date.now() + 3000; ;) {
@@ -162,7 +162,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
     if (e.code !== 'EADDRINUSE' || Date.now() > end) { await listen(0); break; }
     await new Promise((r) => setTimeout(r, 50));
   }
-  port = server.address().port;
+  port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
   const url = 'http://127.0.0.1:' + port + '/';
   setInterval(() => { update(); checkScript(); }, POLL_MS);
   setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();

@@ -1,6 +1,7 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
 import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
 import { byGroup, estTok, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
+/** @import { Entry, Live, TreeNode } from './types.js' */
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its
@@ -397,6 +398,7 @@ function fitStart(live, req) {
   live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
   live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
+  /** @type {Map<string, { value: number, leaves: TreeNode[], late?: boolean }>} */
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
   for (const p of parts) for (const x of p.items) { x.v = x.w * k; fileItem(filed, 'start:' + p.name, x); }
   const reminders = filed.get('bucket:' + REMINDERS) ?? [], late = reminders.filter((x) => x.late), values = new Map();
@@ -421,9 +423,13 @@ function fitStart(live, req) {
   if (rest > 0) live.start.push({ name: 'Other at start', value: rest });
 }
 
+/**
+ * @param {Entry[]} entries
+ * @returns {Live}
+ */
 export function liveSession(entries) {
   const start = contextStart(entries);
-  const split = exactSplit(entries, start) ?? estimateSplit(entries, start);
+  const split = /** @type {Live} */ (exactSplit(entries, start) ?? estimateSplit(entries, start));
   const req = split.exact ? firstRequest(entries, start) : null;
   if (req) fitStart(split, req);
   split.details = serverDetails(markLoaded(split.loaded, addDefinitions(entries, start, split.details ?? new Map())));

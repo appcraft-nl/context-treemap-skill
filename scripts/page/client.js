@@ -9,9 +9,12 @@ const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)
 const hueFor = (name, i) => HUES[name] ?? (i * 47) % 360;
 
 // ---------- tree ----------
+/** @returns {PageNode} */
 function buildTree() {
-  const withDeferred = document.getElementById('deferred').checked, withFree = document.getElementById('free').checked;
+  const withDeferred = /** @type {HTMLInputElement} */ (document.getElementById('deferred')).checked;
+  const withFree = /** @type {HTMLInputElement} */ (document.getElementById('free')).checked;
   const kids = structuredClone(DATA.nodes).filter((n) => (withDeferred || !n.deferred) && (withFree || !n.empty));
+  /** @type {PageNode} */
   const root = { name: 'context', children: kids };
   const sumOf = (node) => node.children ? (node.value = node.children.reduce((s, c) => s + sumOf(c), 0)) : node.value;
   sumOf(root);
@@ -69,7 +72,7 @@ function hsl(h, s, l) { // -> [r,g,b] 0..1
 }
 
 // ---------- render ----------
-const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('c')), ctx = canvas.getContext('2d');
 let tree, viewRoot, leaves = [];
 const L = (() => { const v = [1, 2, 10], m = Math.hypot(...v); return v.map((x) => x / m); })();
 const Ia = 0.16, Is = 0.84;
@@ -341,14 +344,18 @@ function renderContent() { // the sidebar summary
 }
 
 // ---------- the dialog ----------
-const dlgEl = document.getElementById('dlg'), dsort = document.getElementById('dsort'), dwrap = document.getElementById('dwrap');
+const dlgEl = document.getElementById('dlg'), dsort = /** @type {HTMLSelectElement} */ (document.getElementById('dsort'));
+const dwrap = /** @type {HTMLInputElement} */ (document.getElementById('dwrap'));
 dsort.value = store('sort') === 'size' ? 'size' : 'time';
 dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // wrapped unless turned off
 dsort.onchange = () => { store('sort', dsort.value); renderDialog(true); };
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
 document.getElementById('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
-document.getElementById('dlist').addEventListener('click', (e) => { const r = e.target.closest('[data-item]'); if (r) select(Number(r.dataset.item)); });
+document.getElementById('dlist').addEventListener('click', (e) => {
+  const r = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-item]'));
+  if (r) select(Number(r.dataset.item));
+});
 const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : view.list) : []);
 function openDialog(item) {
   if (item != null) view.sel = item;
@@ -375,7 +382,7 @@ function renderDialog(reveal) {
 }
 function select(i) {
   view.sel = i;
-  for (const r of document.querySelectorAll('#dlist .item')) r.classList.toggle('sel', Number(r.dataset.item) === i);
+  for (const r of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#dlist .item'))) r.classList.toggle('sel', Number(r.dataset.item) === i);
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
   loadItem();
 }
@@ -437,8 +444,8 @@ function skillDetail(d) {
 function openCategory(name) {
   const src = DATA.nodes.find((n) => n.name === name);
   if (!src) return;
-  for (const [id, hidden] of [['deferred', src.deferred], ['free', src.empty]]) {
-    const box = document.getElementById(id);
+  for (const [id, hidden] of /** @type {[string, boolean][]} */ ([['deferred', src.deferred], ['free', src.empty]])) {
+    const box = /** @type {HTMLInputElement} */ (document.getElementById(id));
     if (hidden && !box.checked) { box.checked = true; retoggle(); }
   }
   const node = tree.children.find((c) => c.name === name);
@@ -446,19 +453,21 @@ function openCategory(name) {
   if (src && hasDetail(src)) openNode(src);
 }
 document.getElementById('side').addEventListener('click', (e) => {
-  if (e.target.closest('.close')) return openDetail(null);
-  const copy = e.target.closest('[data-copy]');
+  /** @param {string} selector */
+  const at = (selector) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(selector));
+  if (at('.close')) return openDetail(null);
+  const copy = at('[data-copy]');
   if (copy) { // the clipboard API needs a secure context; else select the path for a manual copy
     const select = () => getSelection().selectAllChildren(copy.closest('#detail').querySelector('.path code'));
     if (navigator.clipboard) navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, select); else select();
     return;
   }
-  if (e.target.closest('[data-dialog]')) return openDialog();
-  const item = e.target.closest('[data-item]');
+  if (at('[data-dialog]')) return openDialog();
+  const item = at('[data-item]');
   if (item) return openDialog(Number(item.dataset.item));
-  const cat = e.target.closest('[data-cat]');
+  const cat = at('[data-cat]');
   if (cat) return openCategory(cat.dataset.cat);
-  const r = e.target.closest('[data-ref]');
+  const r = at('[data-ref]');
   if (r) openDetail(r.dataset.ref);
 });
 // ---------- the sidebar's width: drag the grip, double-click it to reset; kept across reloads ----------
