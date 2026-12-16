@@ -15,8 +15,8 @@ The entry stays `scripts/context-treemap.mjs`. After every phase: golden snapsho
 - [x] Test: editing `page/client.js` hands over too
 
 ## Phase 3: explicit state
-- [ ] One state object replaces the module-level mutables (args, tx, live, statePath, fresh, what loadContext sets)
-- [ ] `lib/context.mjs`, `lib/messages.mjs`, `lib/content.mjs`, `lib/model.mjs` (+ findUnused)
+- [x] `inputs` ({ ctx, tx, history, fresh, freshFlag, sessionFile, editor }) replaces what loadContext set; model functions take what they read. tx, live, md, fresh and statePath stay with the server (phase 4)
+- [x] `lib/context.mjs`, `lib/messages.mjs`, `lib/content.mjs`, `lib/model.mjs` (+ findUnused, summary), `lib/page.mjs`
 
 ## Phase 4: server and entry
 - [ ] `lib/server.mjs`: serve()

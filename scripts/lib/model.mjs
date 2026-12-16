@@ -1,0 +1,366 @@
+// The page model: MCP accounting, the treemap nodes, the sidebar sections and the header, built from the /context model
+// and the session (`live`); and the same numbers as Markdown for Claude (summary).
+import { listedTools } from './context.mjs';
+import { LATE_NOTE, START_NOTES, START_VERIFIED_ON } from './messages.mjs';
+import { addSkillDetails, bareSkill } from './skills.mjs';
+import { isContextOutput } from './transcript.mjs';
+import { byGroup, byValue, estTok, fmt, scaleTo, serverLabel, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
+
+// The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
+// servers whose sizes mcpSplit estimates from the definitions.
+export const missingServers = (live, inputs) => (inputs.fresh && mcpSplit(live, inputs.ctx)?.filter((s) => s.loaded.some((t) => t.estimated)).map((s) => s.name)) || [];
+
+// The MCP servers with their tools sorted into loaded and deferred as the session has them now, in the shape of
+// `mcp.servers`, or null when /context already says so (interactive) or the transcript can't (no recorded first request).
+// A tool is loaded when the first request sent its full schema, or it became available or ToolSearch loaded it since.
+// Sizes come from /context; a tool it doesn't list (its server wasn't connected for `claude -p`) is sized from its
+// definition if loaded (`estimated`), else counted by name only, in `deferred.unsized`. A tool /context lists that the
+// request doesn't name stays deferred.
+function mcpSplit(live, { mcp, toolSize }) {
+  if (!mcp.guessed || !live?.details) return null;
+  const known = [...live.details.values()].filter((d) => d.kind === 'tool' && d.name.startsWith('mcp__'));
+  if (!known.length) return null;
+  const isLoaded = (full) => { const d = live.details.get('tool:' + full); return live.loaded.has(full) || !!d && (!d.deferred || !!d.loaded); };
+  const servers = new Map();
+  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name);
+  const place = (s, tool) => {
+    if (isLoaded(tool.full)) s.loaded.push(tool);
+    else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
+  };
+  for (const s of mcp.servers) for (const tool of listedTools(s)) place(server(s.name), tool);
+  // A definition's ≈ chars/4 undercounts schemas: correct it by how /context's sizes compare with that estimate for the
+  // tools it did size.
+  const pairs = known.filter((d) => toolSize.has(d.name) && d.tokens);
+  const ratio = sum(pairs, (d) => toolSize.get(d.name)) / sum(pairs, (d) => d.tokens) || 1;
+  for (const d of known) {
+    if (toolSize.has(d.name)) continue;
+    const [group, name] = toolGroup(d.name);
+    const tool = { name, full: d.name, ref: 'tool:' + d.name };
+    if (isLoaded(d.name)) place(server(group), { ...tool, value: Math.round((d.tokens ?? 0) * ratio), estimated: true });
+    else { const def = server(group).deferred; def.unsized.push(d.name); def.count++; }
+  }
+  return [...servers.values()];
+}
+
+// A server's cost if all its tools were loaded, as far as /context sized them.
+const fullCost = (s) => (!s.unsized ? fmt(s.full) + ' if all its tools were loaded'
+  : s.unsized === s.deferred && !s.loaded ? 'size with all its tools loaded unknown, because /context did not list this server'
+  : 'at least ' + fmt(s.full) + ' if all its tools were loaded (/context gave no size for ' + s.unsized + ' of them)');
+
+// What each MCP server costs every session, as opposed to what its full schemas would cost if loaded.
+// A deferred tool is in context only as its name (mcp__server__tool) until ToolSearch loads it.
+// Server instructions are always in context too, but /context reports them only as one total.
+function serverCosts(servers) {
+  const nameTok = (full) => estTok(full) + 1;
+  const AVG_TOOL_NAME = 20; // chars after "mcp__server__", for the deferred tools interactive /context only counts
+  return servers.map((s) => ({
+    name: s.name, loaded: s.loaded.length, deferred: s.deferred.count,
+    value: sum(s.loaded) + sum(s.deferred.tools, (t) => nameTok(t.full)) + sum(s.deferred.unsized, nameTok)
+      + (s.deferred.count - s.deferred.tools.length - s.deferred.unsized.length) * nameTok('mcp__' + s.name + '__' + 'x'.repeat(AVG_TOOL_NAME)),
+    full: sum(s.loaded) + s.deferred.value,
+    unsized: s.deferred.unsized.length, // deferred tools of unknown size, not in `full`
+  }));
+}
+
+// Skills and MCP servers in context now that the scanned transcripts never used.
+// Skill names differ by where they appear ("docs" in /context, "anthropic-skills:docs" in a call), so match on the part after the last colon.
+function findUnused(history, servers, { skills, tables, mcp }) {
+  const listed = skills.flatMap((g) => g.children.filter((c) => !c.unlisted).map((c) => ({ ...c, source: g.name })));
+  const isSkill = new Set(listed.map((c) => bareSkill(c.name)));
+  const fired = new Map(); // bare skill name -> times invoked (Skill tool + slash command)
+  const add = (name, n) => fired.set(bareSkill(name), (fired.get(bareSkill(name)) ?? 0) + n);
+  for (const [name, n] of history.skillCalls) add(name, n);
+  for (const [name, n] of history.commands) if (isSkill.has(bareSkill(name))) add(name, n);
+  return {
+    fired: [...fired].map(([name, uses]) => ({ name, uses })),
+    skills: listed.filter((c) => !fired.has(bareSkill(c.name))),
+    servers: serverCosts(servers).filter((s) => !history.groups.has(s.name)),
+    unlistedSkills: tables['Skills']?.more?.count ?? 0,
+    unlistedServers: mcp.moreServers?.count ?? 0,
+  };
+}
+// ---------- the page model ----------
+const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value, ref: serverRef(name), tools });
+// A sidebar row's size and hover text, as the page and the summary show them, from its flags: `estimated`, the number
+// of tools sized from their definitions because /context did not list them; `unsized`, the number of tools of unknown
+// size, not in `value`; `ifLoaded`, a deferred size (what loading every tool would cost). `tools` is a server row's
+// tool count. The page gets these functions as they are.
+export const rowSize = (r) => (r.unsized && r.unsized === r.tools ? 'unknown'
+  : (r.estimated ? '≈' : r.unsized ? '≥' : '') + fmt(r.value) + (r.ifLoaded ? ' if loaded' : ''));
+export const rowTools = (r, n) => (!r.tools ? 'this tool' : n === r.tools ? 'this server' : n + ' of its tools');
+export const rowTitle = (r) => (r.title || r.name)
+  + (r.estimated ? ': estimated, because /context did not list ' + rowTools(r, r.estimated) : '')
+  + (!r.unsized ? '' : r.unsized === r.tools ? ': size unknown, because /context did not list this server'
+    : ': /context gave no size for ' + rowTools(r, r.unsized));
+const NOTES = {
+  loaded: 'Tools whose full schema is in context.',
+  loadedUnknown: 'Tools whose full schema is in context. This /context output does not list them; enable "deferred tool schemas" for per-tool sizes.',
+  deferred: 'Only tool names are in context. Sizes are what each server would cost if all its tools were loaded.',
+  messagesExact: "This conversation since its first reply. Totals per reply and per step are the API's own token counts; only the split within a step is estimated.",
+  messagesEstimated: 'This conversation now, since the last compaction. Estimated from the transcript (≈ chars/4).',
+  toolsLoadedExact: 'Full definitions of tools that ToolSearch loaded (what the context grew by beyond the text that arrived with them) or that became available during the session.',
+  toolsLoadedEstimated: 'Full definitions of tools that ToolSearch loaded, sized from /context, or that became available during the session.',
+  startSplit: 'How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate.',
+  atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
+  atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
+};
+
+// The categories as they stand now. With exact figures, the first reply's context is the baseline and /context's fixed
+// categories are fitted inside it, with what they don't explain as "Other at start"; Messages and the tools loaded since
+// add up exactly to the last reply's context. Deferred categories are not part of the window total, and the
+// autocompact buffer is reserved, not used.
+function liveCategories(live, { ctx, tx }) {
+  const { categories, mcp, toolSize, loadedTools, windowSize } = ctx;
+  const loaded = [...live.loaded].map(([full, l]) => ({ full, at: l.at, value: Math.round(l.value ?? toolSize.get(full) ?? 0) })).filter((t) => t.value);
+  // "Tools loaded this session" holds everything ToolSearch loaded since the last compaction, whenever /context ran.
+  // A /context run in this session already counts the tools loaded before it under MCP tools, so they are taken out
+  // there: they were not in context at the first reply, so leaving them in would inflate the fixed categories past the
+  // baseline (shrinking "Other at start") and count them twice.
+  const counted = new Set(loaded.filter((t) => t.at < tx.snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
+  const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
+  const cats = categories.map((c) => {
+    if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => toolSize.get(f)));
+    // Loaded tools are in context now, so they leave the deferred ones, each with its share of the category (the tiles
+    // are scaled to the category's total, so the others keep their size).
+    if (c.name === 'MCP tools (deferred)') {
+      const listed = mcp.servers.flatMap((s) => s.deferred.tools), gone = sum(listed.filter((t) => live.loaded.has(t.full)));
+      const all = sum(mcp.servers, (s) => s.deferred.value);
+      return gone ? less(c, Math.round((c.value * gone) / all)) : c;
+    }
+    return c;
+  });
+  const isFixed = (c) => !outOfContext(c.name) && c.name !== 'Messages';
+  const fixed = sum(cats.filter(isFixed)), loadedTotal = sum(loaded);
+  const parts = messageParts(live), msgs = sumLeaves(parts);
+  const k = live.exact && fixed > live.baseline ? live.baseline / fixed : 1; // fixed parts can't exceed the baseline
+  const atStart = live.exact ? Math.max(0, live.baseline - fixed) : 0;
+  const used = live.exact ? live.total : fixed + loadedTotal + msgs;
+  const out = [];
+  if (live.start) { // the recorded first request replaces /context's fixed categories and "Other at start"
+    for (const c of cats) {
+      if (isFixed(c)) { if (!out.includes(live.start[0])) out.push(...live.start); continue; }
+      if (c.name === 'Messages') {
+        if (!out.includes(live.start[0])) out.push(...live.start);
+        out.push({ ...c, value: msgs, parts });
+        if (loadedTotal) out.push({ name: 'Tools loaded this session', value: loadedTotal, loaded });
+      } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - live.total - categoryValue(ctx, 'Autocompact buffer')) });
+      else out.push(c);
+    }
+    return { cats: out, used: live.total, counted: new Set(), warnings: startWarnings(live, ctx) };
+  }
+  for (const c of cats) {
+    if (c.name === 'Messages') {
+      if (atStart) out.push({ name: 'Other at start', value: atStart });
+      out.push({ ...c, value: msgs, parts });
+      if (loadedTotal) out.push({ name: 'Tools loaded this session', value: loadedTotal, loaded });
+    } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - used - categoryValue(ctx, 'Autocompact buffer')) });
+    else out.push(isFixed(c) && k !== 1 ? { ...c, value: Math.round(c.value * k) } : c);
+  }
+  return { cats: out, used, counted };
+}
+// The start split finds sections by their opening lines, which Claude Code may reword in any release; the total stays
+// exact, but a renamed section's text lands in Environment & session. Flag the two signs of that.
+function startWarnings(live, ctx) {
+  const names = new Set(live.start.map((p) => p.name)), total = sum(live.start), version = live.startInfo.version;
+  const cc = version ? 'Claude Code ' + version : 'this Claude Code version';
+  const verified = ' (the split was last verified on Claude Code ' + START_VERIFIED_ON
+    + (version && version !== START_VERIFIED_ON ? '; this session is ' + version : '') + ').';
+  const expected = [
+    ['Skills', categoryValue(ctx, 'Skills') > 0],
+    ['MCP server instructions', categoryValue(ctx, 'MCP server instructions') > 0],
+    ['Deferred tool names', ctx.categories.some((c) => /\(deferred\)/i.test(c.name) && c.value > 0)],
+    ['Agent listing', live.startInfo.agentTool],
+  ];
+  const missing = expected.filter(([name, expect]) => expect && !names.has(name)).map(([name]) => name);
+  const warnings = [];
+  if (missing.length) warnings.push('The first request has no ' + missing.map((n) => '"' + n + '"').join(', ')
+    + ' section, though this session should have one. ' + cc
+    + ' may have reworded its heading, so that text is probably counted under Environment & session' + verified);
+  const env = live.start.find((p) => p.name === 'Environment & session')?.value ?? 0;
+  if (total && env / total > 0.25) warnings.push('Environment & session is ' + Math.round(100 * env / total) + '% of the start, more than usual. '
+    + cc + ' may have reworded a section heading, so text from another section may be counted here' + verified);
+  return warnings;
+}
+// A bucket or tool leaf names the content the live page can show for it (see tileItems); the static page ignores it.
+function messageParts(live) {
+  const tools = live.tools.map((g) => (g.children ? { ...g, children: g.children.map((t) => ({ ...t, content: 'calls:' + t.full })) } : { ...g, content: 'calls:' + g.full }));
+  return [...Object.entries(live.buckets).map(([name, value]) => ({ name, value, content: 'bucket:' + name })),
+    { name: 'Tool calls', children: tools, note: 'Inputs and results of tool calls in this conversation.' }];
+}
+
+const categoryValue = (ctx, name) => ctx.categories.find((c) => c.name === name)?.value ?? 0;
+// Categories that are not tokens in context: deferred tools (only their names are, under another category), and the
+// window's free space and autocompact buffer.
+const isDeferredCategory = (name) => /\(deferred\)/i.test(name);
+const isEmptyCategory = (name) => name === 'Free space' || name === 'Autocompact buffer';
+const outOfContext = (name) => isDeferredCategory(name) || isEmptyCategory(name);
+
+// One treemap node per category; `deferred` and `empty` nodes are hidden until their toggle is on.
+function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents }) {
+  const n = c.name, node = { name: n, value: c.value, ...(c.content && { content: c.content }) };
+  const startNote = live?.start && [START_NOTES[n], c.late && LATE_NOTE].filter(Boolean).join(' ');
+  if (startNote) node.note = startNote;
+  const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
+  if (isDeferredCategory(n)) node.deferred = true;
+  if (isEmptyCategory(n)) node.empty = true;
+  switch (n) {
+    case 'MCP tools': {
+      const servers = mcp.servers.map((s) => ({ name: s.name, ref: serverRef(s.name), children: s.loaded.filter((t) => !counted.has(t.full)) }))
+        .filter((s) => s.children.length);
+      if (mcp.moreTools && !mcp.listsAll) servers.push({ name: 'not listed', children: [{ name: mcp.moreTools.count + ' more', value: mcp.moreTools.value }] });
+      return withChildren(servers, { name: 'MCP tools (loaded)', note: mcp.listsAll ? NOTES.loadedUnknown : NOTES.loaded });
+    }
+    case 'MCP tools (deferred)': {
+      // Per tool where /context lists the deferred tools, else one tile per server.
+      const servers = mcp.servers.filter((s) => s.deferred.count).flatMap((s) => {
+        const group = { name: s.name, ref: serverRef(s.name) };
+        if (!s.deferred.tools.length) return [{ ...group, name: s.name + ' · ' + s.deferred.count + ' tools', value: s.deferred.value }];
+        const children = s.deferred.tools.filter((t) => !live?.loaded.has(t.full));
+        return children.length ? [{ ...group, children }] : [];
+      });
+      return withChildren(servers, { note: NOTES.deferred });
+    }
+    case 'Messages': { // a Skill call names the skill as the model wrote it: point it at the listed skill it means
+      const callRef = (l) => (l.ref?.startsWith('skill:') ? { ...l, ref: skillRef(l.ref.slice(6)) } : l);
+      const parts = c.parts?.map((p) => (p.children ? { ...p, children: p.children.map((g) => (g.children ? { ...g, children: g.children.map(callRef) } : callRef(g))) } : p));
+      return parts ? { ...node, children: parts, note: live.exact ? NOTES.messagesExact : NOTES.messagesEstimated } : node;
+    }
+    case 'Tools loaded this session':
+      return { ...node, children: byGroup(c.loaded.map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, ref: 'tool:' + t.full, value: t.value }; }), serverRef),
+        note: live.exact ? NOTES.toolsLoadedExact : NOTES.toolsLoadedEstimated };
+    case 'Other at start': return { ...node, note: live?.start ? NOTES.atStartPartial : NOTES.atStart };
+    case 'Skills': // per skill from the first request's listing, else (no listing line recognized) from /context
+      return withChildren(c.children?.some((l) => l.ref?.startsWith('skill:')) ? c.children : skills.map((g) => ({ ...g, children: g.children.map((l) => (l.unlisted ? l : { ...l, ref: skillRef(l.full) })) })));
+    case 'Memory files': return withChildren(memory);
+    case 'Custom agents': return withChildren(agents);
+    default: return withChildren(c.children ?? []);
+  }
+}
+
+// Sidebar sections: { title, hue, note, off, rows: [{ name, title, value, ref, ...flags }] }. `off` marks rows that are
+// not tokens in context; rowSize and rowTitle read the flags.
+function sidebarSections(cats, live, history, skillRef, ctx) {
+  const { mcp, skills } = ctx;
+  const sections = [];
+  const add = (title, hue, rows, note, extra) => { if (rows.length) sections.push({ title, hue, note, rows, ...extra }); };
+  // The summary prints the categories from the nodes, with their notes (copyOfNodes).
+  const catRows = (pick) => cats.filter((c) => c.value > 0 && pick(c.name)).sort(byValue)
+    .map((c) => (isDeferredCategory(c.name) ? { name: c.name, title: NOTES.deferred, value: c.value, ifLoaded: true } : { name: c.name, value: c.value }));
+  add('Categories', 210, catRows((n) => !outOfContext(n)), undefined, { copyOfNodes: true });
+  add('Not in context', 210, catRows(outOfContext), 'Room left in the window, and tools that are available but not loaded. None of this counts toward the total.', { copyOfNodes: true, off: true });
+  if (live) {
+    const rows = messageParts(live).flatMap((m) => (m.children
+      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children), ref: g.ref })) : [m])).sort(byValue);
+    add('Messages', 330, rows, live.exact
+      ? 'This conversation so far. The total is exact; how it divides over these rows is a close estimate.'
+      : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
+  }
+  const split = mcpSplit(live, ctx), servers = split ?? mcp.servers;
+  // A size from a tool's definition rather than /context is `estimated`.
+  const serverRows = (pick) => servers.map((s) => ({ s, tools: pick(s) })).filter((x) => x.tools.length)
+    .map(({ s, tools }) => {
+      const n = tools.filter((t) => t.estimated).length;
+      return { ...serverRow(s.name, tools.length, sum(tools)), ...(n && { estimated: n }) };
+    }).sort(byValue);
+  const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full, ...(t.estimated && { estimated: 1 }) })))
+    .sort(byValue).slice(0, 20);
+  if (mcp.listsAll && !split) {
+    add('MCP tool schemas by server', 12, serverRows(listedTools), 'What all of each server\'s tools would take up if loaded. Most tools are deferred: only their name is in context until Claude needs one, so removing a server saves much less than this.');
+    add('Heaviest MCP tool schemas', 12, toolRows(listedTools));
+  } else {
+    add('Loaded MCP tools by server', 12, serverRows((s) => s.loaded), 'Tools whose full definition is in context right now.'
+      + (split ? ' ≈ marks an estimated size.' : ''));
+    add('Heaviest loaded MCP tools', 12, toolRows((s) => s.loaded));
+    add('Deferred MCP servers', 24, servers.filter((s) => s.deferred.count)
+      .map((s) => ({ ...serverRow(s.name, s.deferred.count, s.deferred.value), ...(s.deferred.unsized.length && { unsized: s.deferred.unsized.length }) })).sort(byValue),
+    'Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.');
+    if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Size if loaded. Right now only the name is in context.');
+  }
+  add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).map((c) => ({ ...c, ref: skillRef(c.full) })).sort(byValue).slice(0, 12));
+  if (history) sections.push(...usageSections(history, findUnused(history, servers, ctx), skillRef, !split && mcp.guessed));
+  return sections;
+}
+function usageSections(history, u, skillRef, guessed) {
+  const scope = 'in ' + history.sessions + ' sessions ' + (history.scope === 'all' ? 'across all projects' : 'of this project')
+    + (history.days ? ' from the last ' + history.days + ' days' : '');
+  const hint = history.scope === 'all' ? '' : ' Ones used only in other projects show up here too; run with --history all to count those.';
+  const sections = [
+    { title: 'Skills used', hue: 55, note: 'How often each skill was used, by Claude or as a slash command.',
+      rows: u.fired.map((s) => ({ name: s.name, value: s.uses, ref: skillRef(s.name) })).sort(byValue) },
+    { title: 'Unused skills', hue: 55,
+      note: 'Installed skills not used ' + scope + '. The size is what each one adds to every session just by being listed.' + hint
+        + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills could not be checked because /context did not list them; run with --fresh for the full list.' : ''),
+      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value, ref: skillRef(s.full ?? s.name) })).sort(byValue) },
+    { title: 'Unused MCP servers', hue: 12,
+      note: 'Connected servers whose tools were not called ' + scope + '. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest'
+        + (guessed ? ' (this /context output does not say which tools are loaded, so all count as deferred)' : '')
+        + ', not counting its instructions, which /context does not size per server. Hover over a row to see the size with all its tools loaded.' + hint
+        + (u.unlistedServers ? ' ' + u.unlistedServers + ' more servers could not be checked because /context did not list them.' : ''),
+      rows: u.servers.map((s) => serverRow(s.name, s.loaded + s.deferred, s.value,
+        s.name + ': ≈' + fmt(s.value) + ' every session (' + s.loaded + ' tools loaded, ' + s.deferred + ' deferred); ' + fullCost(s))).sort(byValue) },
+  ].filter((s) => s.rows.length);
+  if (!u.skills.length && !u.servers.length && !u.unlistedSkills && !u.unlistedServers) sections.push({ note: 'Every installed skill and connected MCP server was used ' + scope + '.', rows: [] });
+  return sections;
+}
+
+// The ways the page has drifted from the /context snapshot read at startup: [{ code, text, restart }]. The texts go in
+// the header; `restart` marks the ones a new server would fix, because it would read something newer, and makes the
+// live server's /summary answer 409 so the next run starts one.
+function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
+  if (!live) return [];
+  const out = [];
+  // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
+  const contextModel = String(meta.Model ?? '').replace(/\[.*\]$/, '').trim();
+  if (live.model && contextModel && live.model !== contextModel)
+    out.push({ code: 'model', restart: false, text: 'model changed since /context (was ' + meta.Model + '): the window size may differ; run /context, then the treemap again' });
+  // After /clear the server shows the new session; with no recorded first request, its start still comes from /context.
+  if (tx.file && sessionFile && tx.file !== sessionFile && !live.start)
+    out.push({ code: 'clear', restart: false, text: 'following the session /clear started; start categories from the earlier /context' });
+  if (tx.entries && !freshFlag && tx.entries.findLastIndex(isContextOutput) > tx.snapshotAt)
+    out.push({ code: 'context', restart: true, text: 'newer /context output: run with --serve again to use it' });
+  return out;
+}
+
+// The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
+// Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
+export function buildData(live, inputs) {
+  const { ctx, history, fresh, editor } = inputs, { categories, skills, meta, windowSize } = ctx;
+  const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, counted: new Set() };
+  const details = new Map(live?.details), skillRef = addSkillDetails(details, skills);
+  const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const drift = snapshotDrift(live, inputs);
+  const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
+  const data = {
+    header: live
+      ? [live.model ?? meta.Model,
+        live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
+        ...(startSplit ? [startSplit] : []),
+        ...drift.map((d) => d.text)]
+      : [meta.Model, fresh ? 'fresh session' : 'saved /context output'],
+    // Hover text for header items, by their text; not in the summary.
+    headerNotes: startSplit ? { [startSplit]: NOTES.startSplit } : {},
+    // The used total and the window, shown over the sidebar's context bar rather than in the header.
+    usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)' : meta.Tokens,
+    nodes: cats.map((c) => categoryNode(c, live, counted, skillRef, ctx)),
+    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, skillRef, ctx)],
+    // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
+    details: Object.fromEntries(details),
+    editor, // URL scheme for opening skill folders, or null
+  };
+  return { data, warnings, restart: drift.some((d) => d.restart) };
+}
+// The page model as short Markdown, printed after the path so Claude can report the numbers without reading the page.
+// The categories are the top level of the treemap; the other sidebar sections carry the breakdowns.
+export function summary({ header, usage, nodes, sidebar }) {
+  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
+  const [model, ...rest] = header; // the used total goes after the model, as the header had it before the context bar
+  const out = ['# Context treemap', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
+    '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];
+  const off = nodes.filter((n) => n.deferred || n.empty);
+  if (off.length) out.push('', '## Not in context', sidebar.find((s) => s.off)?.note ?? 'None of this counts toward the total.', ...off.map(nodeLine));
+  for (const s of sidebar.filter((s) => !s.copyOfNodes)) {
+    out.push('', ...(s.title ? ['## ' + s.title] : []), ...(s.note ? [s.note] : []),
+      ...s.rows.map((r) => { const title = rowTitle(r); return '- ' + r.name + ': ' + rowSize(r) + (r.name.includes(title) ? '' : ' (' + title + ')'); }));
+  }
+  return out.join('\n');
+}
