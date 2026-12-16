@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -17,15 +17,15 @@ const fixtureSession = join(fixtureDir, 'fixture-exact.jsonl');
 
 // A scratch HOME holding a copy of one fixture session, which the script runs as the current session.
 // `claude`: the stub's shell script after its #! line (default: it fails). `env`: extra environment variables.
-// `copyScript`: run a copy of the script in the sandbox (`script`), so a test can change it.
+// `copyScript`: run a copy of the scripts folder in the sandbox (`script` is its entry), so a test can change it.
 function sandbox(session = 'fixture-exact', { claude, env: extraEnv, copyScript } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-serve-'));
   const bin = join(tmp, 'bin'), home = join(tmp, 'home'), dir = join(home, '.claude', 'projects', '-fixture-project');
   mkdirSync(bin); mkdirSync(dir, { recursive: true });
   if (process.platform === 'win32') writeFileSync(join(bin, 'claude.cmd'), '@exit /b 97\r\n');
   else { writeFileSync(join(bin, 'claude'), '#!/bin/sh\n' + (claude ?? 'exit 97') + '\n'); chmodSync(join(bin, 'claude'), 0o755); }
-  const transcript = join(dir, session + '.jsonl'), scriptPath = copyScript ? join(tmp, 'context-treemap.mjs') : script;
-  if (copyScript) copyFileSync(script, scriptPath);
+  const transcript = join(dir, session + '.jsonl'), scriptPath = copyScript ? join(tmp, 'scripts', 'context-treemap.mjs') : script;
+  if (copyScript) cpSync(dirname(script), dirname(scriptPath), { recursive: true });
   copyFileSync(join(fixtureDir, session + '.jsonl'), transcript);
   const env = {
     PATH: [bin, dirname(process.execPath)].join(delimiter),
@@ -418,6 +418,24 @@ test('the server restarts by itself when its script changes, and tells the page 
   }
 });
 
+test('a change to any of its modules restarts the server too', { skip: process.platform === 'win32' }, async () => {
+  const { state, cli, cleanup, script } = sandbox('fixture-exact', { copyScript: true });
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0], first = state().pid;
+    const events = subscribe(url + 'events');
+    await events.next();
+    const build = events.build;
+    events.close();
+    appendFileSync(join(dirname(script), 'lib', 'util.mjs'), '\n// changed\n');
+    await until(() => state().pid !== first);
+    assert.equal(state().url, url, 'same URL');
+    const again = subscribe(url + 'events');
+    try { await again.next(); assert.ok(again.build && again.build !== build, 'a new version'); } finally { again.close(); }
+  } finally {
+    cleanup();
+  }
+});
+
 test('a new server of the session reuses the `claude -p /context` output, until --fresh or --stop', { skip: process.platform === 'win32' }, async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-handover-')), runs = join(scratch, 'runs');
   const context = join(here, 'fixtures', 'context-print.md');
@@ -451,7 +469,7 @@ test('a new server of the session reuses the `claude -p /context` output, until 
 test('a script change while the server starts is picked up', { skip: process.platform === 'win32' }, async () => {
   const context = join(here, 'fixtures', 'context-print.md');
   // `claude -p /context` runs while the server starts; this one changes the script meanwhile (the server's cwd).
-  const { state, cli, cleanup } = sandbox('fixture-request', { copyScript: true, claude: 'echo "// changed" >> context-treemap.mjs; /bin/cat \'' + context + '\'' });
+  const { state, cli, cleanup } = sandbox('fixture-request', { copyScript: true, claude: 'echo "// changed" >> scripts/context-treemap.mjs; /bin/cat \'' + context + '\'' });
   try {
     cli('--fresh', '--no-open', '--history', 'none');
     const first = state().pid;

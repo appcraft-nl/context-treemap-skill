@@ -20,13 +20,17 @@
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { exec, execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { byGroup, byValue, estTok, fmt, num, scaleTo, serverId, serverLabel, serverRef, skillOf, sum, sumLeaves, toolGroup } from './lib/util.mjs';
+import { INTERNAL_ATTACHMENTS, contentOf, contextStart, isContextOutput, loadedBy, readEntries, sessionTranscript, transcriptChain } from './lib/transcript.mjs';
+import { addSkillDetails, bareSkill } from './lib/skills.mjs';
+import { scanHistory } from './lib/history.mjs';
+import { sourceHash, sourceStamp } from './lib/version.mjs';
 
 // ---------- options ----------
 const args = process.argv.slice(2);
@@ -38,148 +42,6 @@ const outPath = resolve(opt('-o', join(tmpdir(), 'context-treemap.html')));
 const historyScope = opt('--history', 'project');
 const days = Number(opt('--days', 0)) || 0;
 const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FLAGS.includes(args[i - 1]));
-
-// ---------- numbers, names, nodes ----------
-// Tokens are estimated as ≈ chars/4 for text and ~1.5k per image wherever the API's own counts aren't available.
-const estTok = (c) => {
-  if (c == null) return 0;
-  if (typeof c === 'string') return Math.ceil(c.length / 4);
-  if (Array.isArray(c)) return c.reduce((s, b) => s + estTok(b), 0);
-  if (c.type === 'text') return estTok(c.text);
-  if (c.type === 'image') return 1500;
-  if (c.type === 'tool_reference') return 0;
-  return Math.ceil(JSON.stringify(c).length / 4);
-};
-// "17.7k" / "~1,234" / "2.1m" -> number
-const num = (s) => {
-  const m = String(s).replace(/[~,\s]/g, '').match(/^([\d.]+)([km]?)/i);
-  return m ? Math.round(parseFloat(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] ?? 1)) : 0;
-};
-const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(Math.round(n)));
-const sum = (xs, f = (x) => x.value) => xs.reduce((s, x) => s + f(x), 0);
-const byValue = (a, b) => b.value - a.value;
-const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : n.value), 0);
-const serverLabel = (name) => name.replace(/^claude_ai_/, 'claude.ai › ');
-// Scale the leaves under `nodes` so they add up to `total`: a tile then always matches the category total it stands for.
-function scaleTo(nodes, total) {
-  const s = sumLeaves(nodes);
-  if (!s || Math.abs(s - total) < 1) return nodes;
-  const walk = (n) => (n.children ? { ...n, children: n.children.map(walk) } : { ...n, value: Math.round(n.value * total / s) });
-  return nodes.map(walk);
-}
-
-// The skill a Skill tool call invoked, if any: those calls are split per skill.
-const skillOf = (b) => (b.name === 'Skill' && b.input?.skill) || undefined;
-const SKILLS_GROUP = 'skills';
-// Group and name of a tool: "mcp__server__tool" -> [server, tool]; a skill call -> ["skills", skill]; else built-in.
-function toolGroup(name, skill) {
-  if (skill) return [SKILLS_GROUP, skill];
-  const m = name.match(/^mcp__(.+?)__(.+)$/);
-  return m ? [m[1], m[2]] : ['built-in', name];
-}
-// The details id of a tool group that is an MCP server (its `mcp__<id>__` prefix), else undefined: the other groups
-// tool rows fall into are these.
-const NOT_SERVERS = new Set(['built-in', SKILLS_GROUP, 'system message']);
-const serverRef = (group) => (NOT_SERVERS.has(group) ? undefined : 'server:' + group);
-// A server's name as its instructions give it ("claude.ai Notes") -> the id in its tool names ("claude_ai_Notes").
-const serverId = (display) => display.trim().replace(/[^A-Za-z0-9_-]/g, '_');
-// Rows carrying a `group` -> [{ name: group, ref, children: rows }] in first-seen order, with rows without one left as
-// they are; `ref` names a group's details (serverRef for tool rows, whose groups are servers).
-function byGroup(rows, ref = () => undefined) {
-  const groups = new Map(), out = [];
-  for (const { group, ...row } of rows) {
-    if (group === undefined) { out.push(row); continue; }
-    if (!groups.has(group)) { groups.set(group, { name: group, ref: ref(group), children: [] }); out.push(groups.get(group)); }
-    groups.get(group).children.push(row);
-  }
-  return out;
-}
-
-// ---------- transcripts ----------
-const projectsRoot = join(homedir(), '.claude', 'projects');
-const projectDir = (cwd) => join(projectsRoot, cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-function jsonlFiles(dir) {
-  const out = [];
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) out.push(...jsonlFiles(p));
-    else if (e.name.endsWith('.jsonl')) out.push(p);
-  }
-  return out;
-}
-function sessionTranscript() {
-  const id = process.env.CLAUDE_CODE_SESSION_ID;
-  if (!id || !existsSync(projectsRoot)) return null;
-  const local = join(projectDir(process.cwd()), id + '.jsonl');
-  if (existsSync(local)) return local;
-  for (const d of readdirSync(projectsRoot)) { const p = join(projectsRoot, d, id + '.jsonl'); if (existsSync(p)) return p; }
-  return null;
-}
-function parseLines(buf) { // complete JSONL lines -> entries, skipping any that don't parse
-  const entries = [];
-  for (const line of buf.toString('utf8').split('\n')) {
-    if (!line) continue;
-    try { entries.push(JSON.parse(line)); } catch {}
-  }
-  return entries;
-}
-// /clear starts a new session with a transcript of its own, in the same folder, whose derived-from record names the
-// session it came from. `transcriptChain(since)` returns currentTranscript(file): the newest transcript in the chain that
-// `file` starts, among the transcripts written since `since`. The folder holds every transcript of the project: it is
-// listed only when a file was added or one was still starting, and each file's head is read once.
-function transcriptChain(since) {
-  const clearedFrom = new Map(); // file name -> ids of the sessions it was cleared from (none for most)
-  let dirSeen = null, mtimeSeen = 0, recheck = false;
-  function scan(dir) {
-    const mtime = statSync(dir).mtimeMs;
-    if (dir === dirSeen && mtime === mtimeSeen && !recheck) return;
-    dirSeen = dir; mtimeSeen = mtime; recheck = false;
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.jsonl') || clearedFrom.has(name)) continue;
-      try {
-        const path = join(dir, name);
-        if (statSync(path).mtimeMs < since) { clearedFrom.set(name, []); continue; }
-        const head = readEntries(path, 0, 16384).entries, via = head.find((e) => e.type === 'derived-from');
-        // The record comes before the first message; until one is there, the file may still be starting.
-        if (!via && !head.some((e) => e.type === 'user' || e.type === 'assistant')) { recheck = true; continue; }
-        clearedFrom.set(name, (via?.sessions ?? []).filter((s) => s.via === 'clear').map((s) => s.id));
-      } catch {} // gone, or mid-rename: the next listing tries it again
-    }
-  }
-  return function currentTranscript(file) {
-    const dir = dirname(file);
-    try { scan(dir); } catch { return file; }
-    for (let steps = clearedFrom.size; steps--;) { // a chain can't be longer than the folder
-      const id = basename(file, '.jsonl'), next = [...clearedFrom].find(([, from]) => from.includes(id))?.[0];
-      if (!next) break;
-      file = join(dir, next);
-    }
-    return file;
-  };
-}
-// The entries of the complete lines after byte `from`, and the offset after the last of them. A line still being
-// written has no newline yet: it is left for the next read, which is how --serve follows a growing transcript.
-// `max` caps the bytes read, to look at a transcript's head.
-function readEntries(file, from = 0, max = Infinity) {
-  const fd = openSync(file, 'r');
-  try {
-    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.max(0, Math.min(size - from, max)));
-    if (buf.length) readSync(fd, buf, 0, buf.length, from);
-    const end = buf.lastIndexOf(10) + 1;
-    return { entries: parseLines(buf.subarray(0, end)), next: from + end, size };
-  } finally {
-    closeSync(fd);
-  }
-}
-const contentOf = (o) => (o.isSidechain || !Array.isArray(o.message?.content) ? [] : o.message.content);
-const isContextOutput = (o) => o.type === 'user' && typeof o.message?.content === 'string' && o.message.content.startsWith('## Context Usage');
-// Names of the tools a ToolSearch result loaded (their full definitions join the context).
-const loadedBy = (b) => (b.type === 'tool_result' && Array.isArray(b.content)
-  ? b.content.filter((x) => x.type === 'tool_reference' && x.tool_name).map((x) => x.tool_name) : []);
-// Attachments that are records for Claude Code itself rather than text sent to the model.
-const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
-// Index just after the last compaction: everything earlier is no longer in context.
-const contextStart = (entries) => entries.findLastIndex((o) => o.type === 'system' && o.subtype === 'compact_boundary') + 1;
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its
@@ -701,10 +563,9 @@ const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
 const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
 let statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'); // the server moves it after /clear
 const contextPath = () => statePath.replace(/\.json$/, '.context.json');
-const scriptPath = fileURLToPath(import.meta.url), hashOf = (text) => createHash('sha1').update(text).digest('hex');
-const stampOf = () => { try { const s = statSync(scriptPath); return s.size + ':' + s.mtimeMs; } catch { return null; } };
-const buildStamp = stampOf(), build = hashOf(readFileSync(scriptPath)); // this script's version; the stamp first, so a
-// change in between shows as a change of stamp
+const scriptPath = fileURLToPath(import.meta.url), scriptDir = dirname(scriptPath);
+const buildStamp = sourceStamp(scriptDir), build = sourceHash(scriptDir); // this script's version (all its files); the
+// stamp first, so a change in between shows as a change of stamp
 const serverKey = () => JSON.stringify([build, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
@@ -828,7 +689,7 @@ function runContext() {
 let live = tx.entries ? liveSession(tx.entries) : null; // --serve replaces it on every transcript change
 // The transcript can be large, and the items the split filed point into it: only the server needs them again.
 if (!isServer) { tx.entries = null; if (live) live.items = null; }
-const history = scanHistory(historyScope);
+const history = scanHistory(historyScope, days);
 md = await md;
 
 // Markdown -> { meta: { Model, Tokens, … }, tables: { [section]: { headers, rows, more } } }.
@@ -882,116 +743,6 @@ function grouped(table, groupKey, nameKey, label = (s) => s) {
   const groups = byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[table.tokens]) })));
   if (table.more) groups.push({ name: 'not listed', children: [{ name: table.more.count + ' more', value: table.more.value, unlisted: true }] });
   return groups;
-}
-
-// ---------- skills on disk ----------
-// A skill is a folder with a SKILL.md: in ~/.claude/skills, <cwd>/.claude/skills (or that of a subdirectory), or an
-// installed plugin (its skills/ folder, or a SKILL.md at its root), where the skill's name is "<plugin>:<folder>".
-const claudeDir = join(homedir(), '.claude');
-const bareSkill = (name) => name.slice(name.lastIndexOf(':') + 1);
-// SKILL.md frontmatter as strings: enough YAML for `key: value`, quoted values, folded blocks and lists.
-function frontmatter(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/), out = {};
-  let key = null;
-  for (const line of m ? m[1].split(/\r?\n/) : []) {
-    const kv = line.match(/^([\w-]+):\s*(.*)$/);
-    if (kv) { key = kv[1]; out[key] = /^[>|][+-]?$/.test(kv[2]) ? '' : kv[2].replace(/^(["'])(.*)\1$/, '$2'); continue; }
-    const item = line.trim();
-    if (key && item && /^\s/.test(line)) out[key] += item.startsWith('- ') ? (out[key] ? ', ' : '') + item.slice(2) : (out[key] ? ' ' : '') + item;
-  }
-  return out;
-}
-// Plugins installed for this project, else for the user: [{ name, path }].
-function installedPlugins() {
-  let plugins;
-  try { plugins = JSON.parse(readFileSync(join(claudeDir, 'plugins', 'installed_plugins.json'), 'utf8')).plugins ?? {}; } catch { return []; }
-  return Object.entries(plugins).flatMap(([key, entries]) => {
-    const usable = (Array.isArray(entries) ? entries : []).filter((e) => e.installPath && existsSync(e.installPath));
-    const e = usable.find((e) => e.projectPath === process.cwd()) ?? usable.find((e) => e.scope === 'user');
-    return e ? [{ name: key.split('@')[0], path: e.installPath }] : [];
-  });
-}
-let skillDirs; // skill name -> { dir, source }, read on first use; the first place a name is found wins
-function localSkillDirs() {
-  if (skillDirs) return skillDirs;
-  skillDirs = new Map();
-  const add = (name, dir, source) => { if (!skillDirs.has(name) && existsSync(join(dir, 'SKILL.md'))) skillDirs.set(name, { dir, source }); };
-  const addAll = (root, source, prefix = '') => { try { for (const e of readdirSync(root)) add(prefix + e, join(root, e), source); } catch {} };
-  addAll(join(claudeDir, 'skills'), 'User'); // a personal skill wins over a project skill of the same name
-  addAll(join(process.cwd(), '.claude', 'skills'), 'Project');
-  for (const p of installedPlugins()) {
-    addAll(join(p.path, 'skills'), 'Plugin ' + p.name, p.name + ':');
-    try { add(p.name + ':' + (frontmatter(readFileSync(join(p.path, 'SKILL.md'), 'utf8')).name || p.name), p.path, 'Plugin ' + p.name); } catch {}
-  }
-  return skillDirs;
-}
-// The folder of a skill by the name it goes by; a name without a plugin prefix matches a single plugin skill.
-// `from`: the skills folder its listing line names, for a skill of a subdirectory ("… (from apps/web/.claude/skills — …)").
-function findSkillDir(name, from) {
-  const inSubdir = (sub, folder) => {
-    const dir = join(process.cwd(), sub, '.claude', 'skills', folder);
-    return existsSync(join(dir, 'SKILL.md')) ? { dir, source: 'Project ' + sub } : null;
-  };
-  const sub = from?.match(/^(.+?)[\\/]\.claude[\\/]skills[\\/]?$/)?.[1];
-  if (sub) return inSubdir(sub, bareSkill(name));
-  const dirs = localSkillDirs();
-  if (dirs.has(name)) return dirs.get(name);
-  const scoped = name.match(/^(.*\/.*):([^:]+)$/); // a skill of a subdirectory, "apps/web:deploy"
-  if (scoped) return inSubdir(scoped[1], scoped[2]);
-  if (name.includes(':')) return null;
-  const hits = [...dirs].filter(([n]) => bareSkill(n) === name);
-  return hits.length === 1 ? hits[0][1] : null;
-}
-const FILE_WALK_LIMIT = 200, FILES_SHOWN = 30; // a plugin skill at its plugin's root walks the whole plugin
-function listFiles(dir, base = dir, out = []) {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (out.length >= FILE_WALK_LIMIT) break;
-    if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-    const p = join(dir, e.name);
-    if (e.isDirectory()) listFiles(p, base, out);
-    else if (e.isFile()) out.push({ path: relative(base, p).split('\\').join('/'), size: statSync(p).size });
-  }
-  return out;
-}
-// What a skill folder holds, read once: its frontmatter (description apart), the size of SKILL.md and its files.
-const skillInfos = new Map();
-function skillInfo({ dir, source }) {
-  if (!skillInfos.has(dir)) {
-    let info = { source, dir };
-    try {
-      const text = readFileSync(join(dir, 'SKILL.md'), 'utf8'), { name, description, ...rest } = frontmatter(text);
-      const files = listFiles(dir);
-      info = { ...info, description: description || undefined, frontmatter: rest, skillTokens: estTok(text),
-        files: files.slice(0, FILES_SHOWN), fileCount: files.length >= FILE_WALK_LIMIT ? FILE_WALK_LIMIT + '+' : files.length };
-    } catch {}
-    skillInfos.set(dir, info);
-  }
-  return skillInfos.get(dir);
-}
-// Skill details: the listing line from the first request (already in `details`), the skills /context lists, and each
-// one's folder where it is found. Returns name -> details id for any name a skill goes by: /context and past
-// transcripts may drop a plugin prefix the listing has.
-function addSkillDetails(details) {
-  const byBare = new Map(); // bare name -> the full names of skills with details
-  const index = (name) => { const b = bareSkill(name); (byBare.get(b) ?? byBare.set(b, []).get(b)).push(name); };
-  for (const d of details.values()) if (d.kind === 'skill') index(d.name);
-  const refFor = (name) => {
-    if (!name) return undefined;
-    if (details.has('skill:' + name)) return 'skill:' + name;
-    const hits = (byBare.get(bareSkill(name)) ?? []).filter((other) => !other.includes(':') || !name.includes(':'));
-    return hits.length === 1 ? 'skill:' + hits[0] : undefined;
-  };
-  for (const g of skills) for (const c of g.children) {
-    if (c.unlisted) continue;
-    const ref = refFor(c.full);
-    if (ref) details.set(ref, { source: g.name, ...details.get(ref) });
-    else if (findSkillDir(c.full)) { details.set('skill:' + c.full, { kind: 'skill', name: c.full, source: g.name }); index(c.full); }
-  }
-  for (const [k, d] of details) {
-    const dir = d.kind === 'skill' && findSkillDir(d.name, d.from);
-    if (dir) details.set(k, { ...d, ...skillInfo(dir) });
-  }
-  return refFor;
 }
 
 // MCP servers, each as { name, loaded: tools, deferred: { tools, unsized, count, value } }, the same for both /context
@@ -1076,41 +827,6 @@ function serverCosts(servers = mcp.servers) {
     full: sum(s.loaded) + s.deferred.value,
     unsized: s.deferred.unsized.length, // deferred tools of unknown size, not in `full`
   }));
-}
-
-// ---------- past sessions: which tools, skills and slash commands were used ----------
-function scanHistory(scope) {
-  if (scope === 'none' || !existsSync(projectsRoot)) return null;
-  const dirs = scope === 'all' ? readdirSync(projectsRoot).map((d) => join(projectsRoot, d)) : [projectDir(process.cwd())];
-  const since = days ? Date.now() - days * 864e5 : 0;
-  const sessions = new Set(), groups = new Set(), skillCalls = new Map(), commands = new Map();
-  const count = (m, k) => m.set(k, (m.get(k) ?? 0) + 1);
-  for (const d of dirs) {
-    if (!existsSync(d) || !statSync(d).isDirectory()) continue;
-    for (const f of jsonlFiles(d)) {
-      if (since && statSync(f).mtimeMs < since) continue;
-      for (const line of readFileSync(f, 'utf8').split('\n')) {
-        const isCommand = line.includes('<command-name>');
-        if (!isCommand && !line.includes('"tool_use"')) continue;
-        let o; try { o = JSON.parse(line); } catch { continue; }
-        if (since && o.timestamp && Date.parse(o.timestamp) < since) continue;
-        if (isCommand && o.type === 'user') {
-          const text = typeof o.message?.content === 'string' ? o.message.content : JSON.stringify(o.message?.content ?? '');
-          const cm = text.match(/<command-name>\/?([^<]+)<\/command-name>/);
-          if (cm) count(commands, cm[1]);
-        }
-        if (o.type !== 'assistant') continue;
-        for (const b of contentOf(o)) {
-          if (b.type !== 'tool_use') continue;
-          const skill = skillOf(b);
-          groups.add(toolGroup(b.name, skill)[0]);
-          if (skill) count(skillCalls, skill);
-          sessions.add(o.sessionId);
-        }
-      }
-    }
-  }
-  return { scope, days, sessions: sessions.size, groups, skillCalls, commands };
 }
 
 // Skills and MCP servers in context now that the scanned transcripts never used.
@@ -1374,7 +1090,7 @@ function snapshotDrift(live) {
 // Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
 function buildData(live) {
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live) : { cats: categories, counted: new Set() };
-  const details = new Map(live?.details), skillRef = addSkillDetails(details);
+  const details = new Map(live?.details), skillRef = addSkillDetails(details, skills);
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live);
   const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
@@ -1443,16 +1159,16 @@ async function serve() {
       req.on('close', () => { clients.delete(res); keepAlive(); });
     } else res.writeHead(404).end();
   });
-  // When this script changes (an edit, a pull), hand over to a new server running it. Its size and mtime are checked
-  // every poll; a change is acted on once they have stayed the same for a poll, so a save in parts restarts once. A
-  // version that doesn't start is not tried again until the script changes once more.
+  // When this script changes (an edit, a pull: any of its files), hand over to a new server running it. The files'
+  // sizes and mtimes are checked every poll; a change is acted on once they have stayed the same for a poll, so a save
+  // in parts restarts once. A version that doesn't start is not tried again until the script changes once more.
   let stampSeen = buildStamp, changed = false;
   function checkScript() {
-    const stamp = stampOf();
+    const stamp = sourceStamp(scriptDir);
     if (stamp !== stampSeen) { stampSeen = stamp; changed = true; return; }
     if (!changed || handingOver) return;
     changed = false;
-    if (stamp && hashOf(readFileSync(scriptPath)) !== build) handOver();
+    if (stamp && sourceHash(scriptDir) !== build) handOver();
   }
   // Start this script again as a new server on this port, so the open pages reconnect to it. This one exits once the
   // new one is listening; if that fails, it takes the port back.
