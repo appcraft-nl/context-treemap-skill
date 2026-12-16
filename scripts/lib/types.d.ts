@@ -9,7 +9,7 @@ export interface Entry {
   timestamp?: string;
   sessionId?: string;
   isSidechain?: boolean;
-  message?: { role?: string; model?: string; content?: string | Block[]; usage?: Usage };
+  message?: { id?: string; role?: string; model?: string; content?: string | Block[]; usage?: Usage };
   attachment?: Attachment;
   [field: string]: any;
 }
@@ -20,6 +20,7 @@ export interface Usage {
   output_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
+  output_tokens_details?: { thinking_tokens?: number };
 }
 /** The transcript the page shows and how far it has been read (see the launcher's `tx`). */
 export interface Tx { file: string | null; entries: Entry[] | null; offset: number; snapshotAt: number }
@@ -94,8 +95,54 @@ export interface Ctx {
 // ---------- the session ----------
 /** What a click on a tile or row shows: a tool, an MCP server or a skill. */
 export interface Detail { kind: 'tool' | 'server' | 'skill'; name: string; [field: string]: any }
-/** Something the split filed under a tile: a message, block, attachment or tool call, with the tokens it counted. */
+/** Something the split filed under a tile: a message, block, attachment or tool call (SplitItem, StartItem, Call), with
+ * the tokens it counted. */
 export interface Item { time?: string; [field: string]: any }
+/** What a transcript entry or the first request put into context, weighted ≈ chars/4 (`w`), with the content block or
+ * attachment it came from. Types, not interfaces, so that they are Items. */
+export type SplitItem = {
+  w: number;
+  time?: string;
+  block?: Block;
+  attachment?: Attachment;
+  /** Text, thinking, images and attachments: their Messages bucket; a listing also names its start category (`late`). */
+  bucket?: string;
+  late?: string;
+  /** A tool that became available. */
+  surfaced?: string;
+  /** A tool call's input: the call's id. */
+  id?: string;
+  /** A tool result: its call's id, and the tools a ToolSearch result loaded. */
+  result?: string;
+  loads?: string[];
+  /** The tokens it counts for, once counted. */
+  v?: number;
+};
+/** An item of a transcript entry: `at` is the entry's index. */
+export type EntryItem = SplitItem & { at: number };
+/** A tool call by id: its input and result in tokens, its tool_use and tool_result blocks and its time. */
+export type Call = { input: number; result: number; use?: Block; res?: Block; time?: string };
+/** A text the first request sent under a start category: a string, the system prompt's blocks or a tool's schema. */
+export type StartItem = { text: any; w: number; time?: string; v?: number };
+/** A tool definition as a request sends it. */
+export interface ToolDef { name: string; description?: string; input_schema?: any; defer_loading?: boolean; [field: string]: any }
+/** The first main-thread request after the last compaction, as Claude Code recorded it (firstRequest). */
+export interface FirstRequest {
+  shape: { system?: any; tools?: ToolDef[] };
+  messages: NonNullable<Entry['message']>[];
+  /** Every message of it was found. */
+  complete: boolean;
+  /** Texts of the compaction summaries before it. */
+  summaries: Set<string>;
+  /** Display names of the servers whose instructions it sent. */
+  instructionServers: Set<string>;
+  version?: string;
+  time?: string;
+}
+/** The splits before liveSession completes them. */
+export type ExactSplit = Omit<ExactLive, 'items' | 'details' | 'model' | 'start' | 'startInfo'>
+  & { items: Map<string, Item[]>; details?: Map<string, Detail>; start?: StartPart[]; startInfo?: StartInfo };
+export type EstimateSplit = Omit<EstimatedLive, 'items' | 'details' | 'model'> & { items: Map<string, Item[]> };
 /** add(name, text, child) of the first-request split: counts a text (none: nothing) under a category, and adds a leaf to it. */
 export type AddLeaf = (name: string, text?: any, child?: GroupedRow) => void;
 /** A listing sent as an attachment after the first reply (LATE_ATTACHMENTS): its category, its text and its leaves. */

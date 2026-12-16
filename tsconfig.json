@@ -8,8 +8,7 @@
     "target": "es2023",
     "lib": ["es2023"],
     "types": ["node"],
-    // Tightened module by module; see the JSDoc in scripts/lib.
-    "strict": false,
+    "strict": true,
     "skipLibCheck": true
   },
   "include": ["scripts/**/*.mjs", "scripts/lib/*.d.ts"]
