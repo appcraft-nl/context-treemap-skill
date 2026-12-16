@@ -9,6 +9,9 @@ import { buildData, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
 import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
+/** @import { ChildProcess } from 'node:child_process' */
+/** @import { ServerResponse } from 'node:http' */
+/** @import { Data, ServeStart, ServedTx, ServerState } from './types.js' */
 
 // Serves the page at /, pushes the page model at /events (SSE) whenever the transcript changes, and the summary at
 // /summary. Claude Code appends to the transcript as replies, tool results and attachments arrive; each poll reads only
@@ -16,25 +19,35 @@ import { sourceHash, sourceStamp } from './version.mjs';
 // `start`: what the launcher read, which the server owns from here on: the session (`live`), the /context output (`md`)
 // and the other inputs of the page model, the state file, its key, the command that starts this script (`argv`, for a
 // successor) and the script's version.
+/** @param {ServeStart} start */
 export async function serve({ live, md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
-  const { tx } = inputs, contextPath = () => contextPathOf(statePath);
+  const tx = /** @type {ServedTx} */ (inputs.tx), contextPath = () => contextPathOf(statePath);
   const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
   // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
   const follow = process.env[FOLLOW_ENV];
   if (follow && follow !== tx.file && existsSync(follow)) { readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); }
+  /** @type {Set<ServerResponse>} */
   const clients = new Set();
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
+  /**
+   * @param {Data} data
+   * @returns {[string, string]}
+   */
   const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
   // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
   // 409 and the next run starts one.
-  let { data, warnings, restart: stale } = buildData(live, inputs), [json, detailsJson] = encode(data), port = 0, idle;
+  let { data, warnings, restart: stale } = buildData(live, inputs), [json, detailsJson] = encode(data), port = 0;
+  /** @type {NodeJS.Timeout | undefined} */
+  let idle;
+  /** @param {ServerResponse} res */
   const send = (res) => res.write('data: ' + json + '\n\n');
+  /** @param {ServerResponse} res */
   const sendDetails = (res) => res.write('event: details\ndata: ' + detailsJson + '\n\n');
   const server = createServer((req, res) => {
     // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
-    const url = new URL(req.url, 'http://localhost'), path = url.pathname;
+    const url = new URL(/** @type {string} */ (req.url), 'http://localhost'), path = url.pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full
@@ -64,7 +77,9 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
   }
   // Start this script again as a new server on this port, so the open pages reconnect to it. This one exits once the
   // new one is listening; if that fails, it takes the port back.
-  let handingOver = false, successor = null; // successor: the new server's process while it starts
+  let handingOver = false;
+  /** @type {ChildProcess | null} */
+  let successor = null; // the new server's process while it starts
   async function handOver() {
     handingOver = true;
     claimState({ handingOver: true });
@@ -139,6 +154,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
     if (missingServers(live, inputs).length) writeFileSync(path, JSON.stringify({ missing: missing(), time: Date.now() }));
   }
   // The state file that makes --serve in the session find this server; another server may have replaced it.
+  /** @param {Partial<ServerState>} [extra] */
   const claimState = (extra) => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key, ...extra })); saveContext(); };
   // The `claude -p /context` output, for the servers that replace this one (under the session it follows now). Written
   // whole, through a rename, as the next server may read it meanwhile.
@@ -152,6 +168,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
     process.exit(0);
   }
   // The port of the server this one replaced, if it is still free, so the open page's event stream reconnects.
+  /** @param {number} p */
   const listen = (p) => /** @type {Promise<void>} */ (new Promise((r, j) => server.once('error', j).listen(p, '127.0.0.1', () => { server.off('error', j); r(); })));
   // The server it replaced may hold it for a moment after its SIGTERM; when it is taken for longer, any free port.
   const wanted = Number(process.env[PORT_ENV]) || 0;
@@ -169,7 +186,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
   process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
   keepAlive();
   claimState();
-  process.send({ url, summary: summary(data), warnings });
+  /** @type {NonNullable<typeof process.send>} */ (process.send)({ url, summary: summary(data), warnings }); // started with an IPC channel
   process.disconnect();
   recheckContext();
 }

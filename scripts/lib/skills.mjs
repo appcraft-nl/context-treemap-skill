@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { estTok } from './util.mjs';
-/** @import { Detail, TreeNode } from './types.js' */
+/** @import { Detail, SkillRef, TreeNode } from './types.js' */
 
 // Skills on disk.
 // A skill is a folder with a SKILL.md: in ~/.claude/skills, <cwd>/.claude/skills (or that of a subdirectory), or an
@@ -19,7 +19,9 @@ export const bareSkill = (name) => name.slice(name.lastIndexOf(':') + 1);
  * @returns {Record<string, string>}
  */
 function frontmatter(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/), out = {};
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  /** @type {Record<string, string>} */
+  const out = {};
   let key = null;
   for (const line of m ? m[1].split(/\r?\n/) : []) {
     const kv = line.match(/^([\w-]+):\s*(.*)$/);
@@ -48,8 +50,17 @@ let skillDirs; // skill name -> { dir, source }, read on first use; the first pl
  */
 function localSkillDirs() {
   if (skillDirs) return skillDirs;
-  skillDirs = new Map();
-  const add = (name, dir, source) => { if (!skillDirs.has(name) && existsSync(join(dir, 'SKILL.md'))) skillDirs.set(name, { dir, source }); };
+  const dirs = skillDirs = new Map();
+  /**
+   * @param {string} name
+   * @param {string} dir
+   * @param {string} source
+   */
+  const add = (name, dir, source) => { if (!dirs.has(name) && existsSync(join(dir, 'SKILL.md'))) dirs.set(name, { dir, source }); };
+  /**
+   * @param {string} root
+   * @param {string} source
+   */
   const addAll = (root, source, prefix = '') => { try { for (const e of readdirSync(root)) add(prefix + e, join(root, e), source); } catch {} };
   addAll(join(claudeDir, 'skills'), 'User'); // a personal skill wins over a project skill of the same name
   addAll(join(process.cwd(), '.claude', 'skills'), 'Project');
@@ -57,7 +68,7 @@ function localSkillDirs() {
     addAll(join(p.path, 'skills'), 'Plugin ' + p.name, p.name + ':');
     try { add(p.name + ':' + (frontmatter(readFileSync(join(p.path, 'SKILL.md'), 'utf8')).name || p.name), p.path, 'Plugin ' + p.name); } catch {}
   }
-  return skillDirs;
+  return dirs;
 }
 // The folder of a skill by the name it goes by; a name without a plugin prefix matches a single plugin skill.
 // `from`: the skills folder its listing line names, for a skill of a subdirectory ("… (from apps/web/.claude/skills — …)").
@@ -67,6 +78,11 @@ function localSkillDirs() {
  * @returns {SkillDir | null}
  */
 function findSkillDir(name, from) {
+  /**
+   * @param {string} sub
+   * @param {string} folder
+   * @returns {SkillDir | null}
+   */
   const inSubdir = (sub, folder) => {
     const dir = join(process.cwd(), sub, '.claude', 'skills', folder);
     return existsSync(join(dir, 'SKILL.md')) ? { dir, source: 'Project ' + sub } : null;
@@ -74,7 +90,7 @@ function findSkillDir(name, from) {
   const sub = from?.match(/^(.+?)[\\/]\.claude[\\/]skills[\\/]?$/)?.[1];
   if (sub) return inSubdir(sub, bareSkill(name));
   const dirs = localSkillDirs();
-  if (dirs.has(name)) return dirs.get(name);
+  if (dirs.has(name)) return /** @type {SkillDir} */ (dirs.get(name));
   const scoped = name.match(/^(.*\/.*):([^:]+)$/); // a skill of a subdirectory, "apps/web:deploy"
   if (scoped) return inSubdir(scoped[1], scoped[2]);
   if (name.includes(':')) return null;
@@ -98,6 +114,7 @@ function listFiles(dir, base = dir, out = []) {
   return out;
 }
 // What a skill folder holds, read once: its frontmatter (description apart), the size of SKILL.md and its files.
+/** @type {Map<string, Record<string, any>>} */
 const skillInfos = new Map();
 /**
  * @param {SkillDir} dir
@@ -105,6 +122,7 @@ const skillInfos = new Map();
  */
 function skillInfo({ dir, source }) {
   if (!skillInfos.has(dir)) {
+    /** @type {Record<string, any>} */
     let info = { source, dir };
     try {
       const text = readFileSync(join(dir, 'SKILL.md'), 'utf8'), { name, description, ...rest } = frontmatter(text);
@@ -114,7 +132,7 @@ function skillInfo({ dir, source }) {
     } catch {}
     skillInfos.set(dir, info);
   }
-  return skillInfos.get(dir);
+  return /** @type {Record<string, any>} */ (skillInfos.get(dir));
 }
 // Skill details: the listing line from the first request (already in `details`), the skills /context lists, and each
 // one's folder where it is found. Returns name -> details id for any name a skill goes by: /context and past
@@ -122,23 +140,26 @@ function skillInfo({ dir, source }) {
 /**
  * @param {Map<string, Detail>} details
  * @param {TreeNode[]} skills /context's skill groups
- * @returns {(name: string | undefined) => string | undefined}
+ * @returns {SkillRef}
  */
 export function addSkillDetails(details, skills) {
+  /** @type {Map<string, string[]>} */
   const byBare = new Map(); // bare name -> the full names of skills with details
-  const index = (name) => { const b = bareSkill(name); (byBare.get(b) ?? byBare.set(b, []).get(b)).push(name); };
+  /** @param {string} name */
+  const index = (name) => { const b = bareSkill(name); (byBare.get(b) ?? /** @type {string[]} */ (byBare.set(b, []).get(b))).push(name); };
   for (const d of details.values()) if (d.kind === 'skill') index(d.name);
+  /** @type {SkillRef} */
   const refFor = (name) => {
     if (!name) return undefined;
     if (details.has('skill:' + name)) return 'skill:' + name;
     const hits = (byBare.get(bareSkill(name)) ?? []).filter((other) => !other.includes(':') || !name.includes(':'));
     return hits.length === 1 ? 'skill:' + hits[0] : undefined;
   };
-  for (const g of skills) for (const c of g.children) {
+  for (const g of skills) for (const c of /** @type {TreeNode[]} */ (g.children)) {
     if (c.unlisted) continue;
-    const ref = refFor(c.full);
-    if (ref) details.set(ref, { source: g.name, ...details.get(ref) });
-    else if (findSkillDir(c.full)) { details.set('skill:' + c.full, { kind: 'skill', name: c.full, source: g.name }); index(c.full); }
+    const full = /** @type {string} */ (c.full), ref = refFor(full);
+    if (ref) details.set(ref, { source: g.name, .../** @type {Detail} */ (details.get(ref)) });
+    else if (findSkillDir(full)) { details.set('skill:' + full, { kind: 'skill', name: full, source: g.name }); index(full); }
   }
   for (const [k, d] of details) {
     const dir = d.kind === 'skill' && findSkillDir(d.name, d.from);

@@ -8,11 +8,17 @@ import path from 'node:path';
 
 /** Files (relative to the repository root) that must have no errors under --strict. */
 const FINISHED = new Set([
+  'scripts/context-treemap.mjs',
+  'scripts/lib/content.mjs',
   'scripts/lib/context.mjs',
   'scripts/lib/history.mjs',
+  'scripts/lib/instance.mjs',
   'scripts/lib/page.mjs',
+  'scripts/lib/server.mjs',
+  'scripts/lib/skills.mjs',
   'scripts/lib/transcript.mjs',
   'scripts/lib/util.mjs',
+  'scripts/lib/version.mjs',
   'scripts/typecheck-strict.mjs',
 ]);
 

@@ -33,16 +33,33 @@ import { page } from './lib/page.mjs';
 import { serve } from './lib/server.mjs';
 import { isContextOutput, readTranscript, sessionTranscript } from './lib/transcript.mjs';
 import { sourceHash, sourceStamp } from './lib/version.mjs';
+/** @import { Entry, Live, Tx } from './lib/types.js' */
 
 // ---------- options ----------
 const args = process.argv.slice(2);
+/** @param {string} n */
 const flag = (n) => args.includes(n);
 const VALUE_FLAGS = ['-o', '--history', '--days', '--editor'];
-const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
+/**
+ * @overload
+ * @param {string} n
+ * @param {string} d
+ * @returns {string}
+ */
+/**
+ * @overload
+ * @param {string} n
+ * @returns {string | undefined}
+ */
+/**
+ * @param {string} n
+ * @param {string} [d]
+ */
+function opt(n, d) { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; }
 // Absolute, so the opener (e.g. Explorer, which ignores our cwd) finds it and the printed path works anywhere.
 const outPath = resolve(opt('-o', join(tmpdir(), 'context-treemap.html')));
 const historyScope = opt('--history', 'project');
-const days = Number(opt('--days', 0)) || 0;
+const days = Number(opt('--days')) || 0;
 const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FLAGS.includes(args[i - 1]));
 
 // ---------- --serve and --stop: the launcher (see lib/instance.mjs) ----------
@@ -53,18 +70,25 @@ const buildStamp = sourceStamp(scriptDir), build = sourceHash(scriptDir); // thi
 // stamp first, so a change in between shows as a change of stamp
 // The server's key: a running server with another (another version or arguments) is replaced.
 const key = JSON.stringify([build, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
+/**
+ * @param {string} msg
+ * @returns {never}
+ */
 const fail = (msg) => { console.error(msg); process.exit(1); };
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
 // --editor takes the names on the left (the documented ones); $VISUAL and $EDITOR also the commands on the right.
+/** @type {Record<string, string>} */
 const EDITOR_SCHEMES = { vscode: 'vscode', 'vscode-insiders': 'vscode-insiders', vscodium: 'vscodium', cursor: 'cursor', windsurf: 'windsurf', zed: 'zed' };
+/** @type {Record<string, string>} */
 const EDITOR_COMMANDS = { ...EDITOR_SCHEMES, code: 'vscode', 'code-insiders': 'vscode-insiders', codium: 'vscodium' };
 function editorScheme() {
   const chosen = opt('--editor');
   if (flag('--editor') && (!chosen || chosen.startsWith('-'))) fail('--editor needs a value: one of ' + Object.keys(EDITOR_SCHEMES).join(', ') + ', or none.');
   if (chosen === 'none') return null;
   if (chosen) return EDITOR_SCHEMES[chosen] ?? fail('--editor must be one of ' + Object.keys(EDITOR_SCHEMES).join(', ') + ', or none.');
-  const command = (v) => v && basename(v.trim().split(/\s+/)[0]).replace(/\.(exe|cmd)$/i, '').toLowerCase();
-  return [process.env.VISUAL, process.env.EDITOR].map((v) => EDITOR_COMMANDS[command(v)]).find(Boolean) ?? null;
+  /** @param {string} v */
+  const command = (v) => basename(v.trim().split(/\s+/)[0]).replace(/\.(exe|cmd)$/i, '').toLowerCase();
+  return [process.env.VISUAL, process.env.EDITOR].map((v) => v && EDITOR_COMMANDS[command(v)]).find(Boolean) ?? null;
 }
 // stdout to a pipe is asynchronous on macOS: let it drain before exiting, or the summary gets cut off.
 const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).then(() => process.exit(0));
@@ -85,6 +109,7 @@ if (!isServer && serveFlag) {
 if (!isServer && !flag('--static') && !flag('-o') && sessionFile && await launchServer()) await exitAfterOutput();
 
 // Returns the server it stopped (its state), or null.
+/** @param {boolean} say */
 function stopServer(say) {
   const s = readState(statePath);
   if (s) try { process.kill(s.pid, 'SIGTERM'); } catch {}
@@ -119,6 +144,11 @@ async function launchServer() {
   return true;
 }
 // What both modes print: the page's location, then the summary.
+/**
+ * @param {string} where
+ * @param {string} text
+ * @param {string[]} warnings
+ */
 function report(where, text, warnings) {
   for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
   console.log(where);
@@ -131,6 +161,7 @@ function report(where, text, warnings) {
 // The transcript the page shows and what has been read of it: its entries, the bytes read so far (offset), and the
 // index of the /context output the categories come from (snapshotAt: -1 when there is none, as in a session that /clear
 // started after it). The server switches it to the next transcript after /clear; only readTranscript sets it.
+/** @type {Tx} */
 const tx = { file: null, entries: null, offset: 0, snapshotAt: -1 };
 let md, fresh = false;
 if (input === '-') md = readFileSync(0, 'utf8');
@@ -138,7 +169,7 @@ else if (input) md = readFileSync(input, 'utf8');
 else {
   if (sessionFile) readTranscript(tx, sessionFile);
   if (tx.entries && !flag('--fresh')) tx.snapshotAt = tx.entries.findLastIndex(isContextOutput);
-  if (tx.snapshotAt >= 0) md = tx.entries[tx.snapshotAt].message.content;
+  if (tx.snapshotAt >= 0) md = /** @type {string} */ (/** @type {Entry[]} */ (tx.entries)[tx.snapshotAt].message?.content); // isContextOutput
   else if (isServer && existsSync(contextPath)) { md = readFileSync(contextPath, 'utf8'); fresh = true; } // a server before this one ran it
   else {
     process.stderr.write('Running `claude -p /context` for the fixed categories …\n');
@@ -159,7 +190,8 @@ const inputs = {
   tx, history, fresh, freshFlag: flag('--fresh'), sessionFile, editor,
 };
 
-if (isServer) await serve({ live, md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } });
+// A server always reads its session's transcript, so `live` is set.
+if (isServer) await serve({ live: /** @type {Live} */ (live), md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } });
 else {
   const { data, warnings } = buildData(live, inputs);
   writeFileSync(outPath, page(data, null));
@@ -167,13 +199,14 @@ else {
 }
 
 // Open a file or URL with the OS default handler; if that fails, the printed path is enough.
+/** @param {string} target */
 function openInBrowser(target) {
   // Without a display, xdg-open fails silently (or grabs a terminal browser), so say why nothing opened.
   if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     process.stderr.write('No display found; open the address above in a browser.\n');
     return;
   }
-  const cmd = { darwin: 'open', win32: 'explorer.exe' }[process.platform] ?? 'xdg-open';
+  const cmd = /** @type {Record<string, string>} */ ({ darwin: 'open', win32: 'explorer.exe' })[process.platform] ?? 'xdg-open';
   const child = spawn(cmd, [target], { stdio: 'ignore', detached: true });
   child.on('error', () => process.stderr.write(`Could not start ${cmd}; open the address above in a browser.\n`));
   child.unref();

@@ -94,6 +94,14 @@ export interface Ctx {
 export interface Detail { kind: 'tool' | 'server' | 'skill'; name: string; [field: string]: any }
 /** Something the split filed under a tile: a message, block, attachment or tool call, with the tokens it counted. */
 export interface Item { time?: string; [field: string]: any }
+/** add(name, text, child) of the first-request split: counts a text (none: nothing) under a category, and adds a leaf to it. */
+export type AddLeaf = (name: string, text?: any, child?: GroupedRow) => void;
+/** A listing sent as an attachment after the first reply (LATE_ATTACHMENTS): its category, its text and its leaves. */
+export interface LateAttachment {
+  name: string;
+  text: (a: Attachment) => string;
+  leaves?: (text: string, a: Attachment, add: AddLeaf, details: Map<string, Detail>) => void;
+}
 /** A category of the context at the first reply, as the recorded first request splits it. */
 export interface StartPart extends TreeNode { name: string; value: number }
 /** The session as the transcript describes it (liveSession). */
@@ -209,6 +217,20 @@ export interface Data {
 }
 
 // ---------- the live server ----------
+/** What the launcher hands the server (serve): what it read, which the server owns from then on. */
+export interface ServeStart {
+  live: Live;
+  /** The /context output. */
+  md: string;
+  inputs: Inputs;
+  statePath: string;
+  key: string;
+  /** The command that starts this script, for a successor. */
+  argv: string[];
+  version: { dir: string; stamp: string | null; hash: string };
+}
+/** The transcript of a server, which always has one. */
+export type ServedTx = Tx & { file: string; entries: Entry[] };
 /** A session's state file. */
 export interface ServerState { pid: number; url: string; key: string; handingOver?: boolean }
 /** What a server sends its launcher once it listens. */

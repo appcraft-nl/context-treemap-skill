@@ -1,7 +1,7 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
 import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
 import { byGroup, estTok, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
-/** @import { Entry, Live, TreeNode } from './types.js' */
+/** @import { Entry, LateAttachment, Live, TreeNode } from './types.js' */
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its
@@ -354,6 +354,7 @@ function splitSections(text, add, details, instructionServers) {
 // no heading is needed. The exact split counts each under Messages and tallies its share by category; fitStart then
 // moves that share into the category. One entry per type: its category, the text it sends, and how that text splits
 // into leaves (per skill, server or tool).
+/** @type {Record<string, LateAttachment>} */
 export const LATE_ATTACHMENTS = {
   skill_listing: { name: 'Skills', text: (a) => a.content ?? '',
     leaves: (text, _a, add, details) => skillListing(text.split('\n'), add, details) },
