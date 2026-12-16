@@ -5,7 +5,7 @@ import { LATE_NOTE, START_NOTES, START_VERIFIED_ON } from './messages.mjs';
 import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
 import { byGroup, byValue, estTok, fmt, scaleTo, serverLabel, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
-/** @import { Ctx, Data, History, Inputs, Live, LiveCategory, McpServer, Row, Section, ServerCost, SkillRef, TreeNode, Unused } from './types.js' */
+/** @import { Category, Ctx, Data, History, Inputs, Live, LiveCategory, McpServer, McpTool, Row, Section, ServerCost, SkillRef, StartedLive, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
 // servers whose sizes mcpSplit estimates from the definitions.
@@ -31,9 +31,19 @@ function mcpSplit(live, { mcp, toolSize }) {
   if (!mcp.guessed || !live?.details) return null;
   const known = [...live.details.values()].filter((d) => d.kind === 'tool' && d.name.startsWith('mcp__'));
   if (!known.length) return null;
+  /** @param {string} full */
   const isLoaded = (full) => { const d = live.details.get('tool:' + full); return live.loaded.has(full) || !!d && (!d.deferred || !!d.loaded); };
+  /** @type {Map<string, McpServer>} */
   const servers = new Map();
-  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name);
+  /**
+   * @param {string} name
+   * @returns {McpServer}
+   */
+  const server = (name) => servers.get(name) ?? /** @type {McpServer} */ (servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name));
+  /**
+   * @param {McpServer} s
+   * @param {McpTool} tool
+   */
   const place = (s, tool) => {
     if (isLoaded(tool.full)) s.loaded.push(tool);
     else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
@@ -42,7 +52,7 @@ function mcpSplit(live, { mcp, toolSize }) {
   // A definition's ≈ chars/4 undercounts schemas: correct it by how /context's sizes compare with that estimate for the
   // tools it did size.
   const pairs = known.filter((d) => toolSize.has(d.name) && d.tokens);
-  const ratio = sum(pairs, (d) => toolSize.get(d.name)) / sum(pairs, (d) => d.tokens) || 1;
+  const ratio = sum(pairs, (d) => /** @type {number} */ (toolSize.get(d.name))) / sum(pairs, (d) => d.tokens) || 1;
   for (const d of known) {
     if (toolSize.has(d.name)) continue;
     const [group, name] = toolGroup(d.name);
@@ -70,6 +80,7 @@ const fullCost = (s) => (!s.unsized ? fmt(s.full) + ' if all its tools were load
  * @returns {ServerCost[]}
  */
 function serverCosts(servers) {
+  /** @param {string} full */
   const nameTok = (full) => estTok(full) + 1;
   const AVG_TOOL_NAME = 20; // chars after "mcp__server__", for the deferred tools interactive /context only counts
   return servers.map((s) => ({
@@ -92,7 +103,12 @@ function serverCosts(servers) {
 function findUnused(history, servers, { skills, tables, mcp }) {
   const listed = skills.flatMap((g) => g.children.filter((c) => !c.unlisted).map((c) => ({ ...c, source: g.name })));
   const isSkill = new Set(listed.map((c) => bareSkill(c.name)));
+  /** @type {Map<string, number>} */
   const fired = new Map(); // bare skill name -> times invoked (Skill tool + slash command)
+  /**
+   * @param {string} name
+   * @param {number} n
+   */
   const add = (name, n) => fired.set(bareSkill(name), (fired.get(bareSkill(name)) ?? 0) + n);
   for (const [name, n] of history.skillCalls) add(name, n);
   for (const [name, n] of history.commands) if (isSkill.has(bareSkill(name))) add(name, n);
@@ -167,9 +183,14 @@ function liveCategories(live, { ctx, tx }) {
   // there: they were not in context at the first reply, so leaving them in would inflate the fixed categories past the
   // baseline (shrinking "Other at start") and count them twice.
   const counted = new Set(loaded.filter((t) => t.at < tx.snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
+  /**
+   * @param {Category} c
+   * @param {number} value
+   * @returns {Category}
+   */
   const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
   const cats = categories.map((c) => {
-    if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => toolSize.get(f)));
+    if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => /** @type {number} */ (toolSize.get(f))));
     // Loaded tools are in context now, so they leave the deferred ones, each with its share of the category (the tiles
     // are scaled to the category's total, so the others keep their size).
     if (c.name === 'MCP tools (deferred)') {
@@ -179,14 +200,16 @@ function liveCategories(live, { ctx, tx }) {
     }
     return c;
   });
+  /** @param {Category} c */
   const isFixed = (c) => !outOfContext(c.name) && c.name !== 'Messages';
   const fixed = sum(cats.filter(isFixed)), loadedTotal = sum(loaded);
   const parts = messageParts(live), msgs = sumLeaves(parts);
   const k = live.exact && fixed > live.baseline ? live.baseline / fixed : 1; // fixed parts can't exceed the baseline
   const atStart = live.exact ? Math.max(0, live.baseline - fixed) : 0;
   const used = live.exact ? live.total : fixed + loadedTotal + msgs;
+  /** @type {LiveCategory[]} */
   const out = [];
-  if (live.start) { // the recorded first request replaces /context's fixed categories and "Other at start"
+  if (hasStart(live)) { // the recorded first request replaces /context's fixed categories and "Other at start"
     for (const c of cats) {
       if (isFixed(c)) { if (!out.includes(live.start[0])) out.push(...live.start); continue; }
       if (c.name === 'Messages') {
@@ -211,7 +234,7 @@ function liveCategories(live, { ctx, tx }) {
 // The start split finds sections by their opening lines, which Claude Code may reword in any release; the total stays
 // exact, but a renamed section's text lands in Environment & session. Flag the two signs of that.
 /**
- * @param {Live} live
+ * @param {StartedLive} live
  * @param {Ctx} ctx
  * @returns {string[]}
  */
@@ -237,6 +260,12 @@ function startWarnings(live, ctx) {
     + cc + ' may have reworded a section heading, so text from another section may be counted here' + verified);
   return warnings;
 }
+// Whether the transcript recorded the first request, split into start categories.
+/**
+ * @param {Live | null} live
+ * @returns {live is StartedLive}
+ */
+const hasStart = (live) => !!live?.start;
 // A bucket or tool leaf names the content the live page can show for it (see tileItems); the static page ignores it.
 /**
  * @param {Live} live
@@ -285,6 +314,11 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
   const n = c.name, node = /** @type {TreeNode} */ ({ name: n, value: c.value, ...(c.content && { content: c.content }) });
   const startNote = live?.start && [START_NOTES[n], c.late && LATE_NOTE].filter(Boolean).join(' ');
   if (startNote) node.note = startNote;
+  /**
+   * @param {TreeNode[]} children
+   * @param {Partial<TreeNode>} [extra]
+   * @returns {TreeNode}
+   */
   const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
   if (isDeferredCategory(n)) node.deferred = true;
   if (isEmptyCategory(n)) node.empty = true;
@@ -307,13 +341,17 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
       return withChildren(servers, { note: NOTES.deferred });
     }
     case 'Messages': { // a Skill call names the skill as the model wrote it: point it at the listed skill it means
+      /**
+       * @param {TreeNode} l
+       * @returns {TreeNode}
+       */
       const callRef = (l) => (l.ref?.startsWith('skill:') ? { ...l, ref: skillRef(l.ref.slice(6)) } : l);
       const parts = c.parts?.map((p) => (p.children ? { ...p, children: p.children.map((g) => (g.children ? { ...g, children: g.children.map(callRef) } : callRef(g))) } : p));
-      return parts ? { ...node, children: parts, note: live.exact ? NOTES.messagesExact : NOTES.messagesEstimated } : node;
+      return parts ? { ...node, children: parts, note: live?.exact ? NOTES.messagesExact : NOTES.messagesEstimated } : node;
     }
     case 'Tools loaded this session':
-      return { ...node, children: byGroup(c.loaded.map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, ref: 'tool:' + t.full, value: t.value }; }), serverRef),
-        note: live.exact ? NOTES.toolsLoadedExact : NOTES.toolsLoadedEstimated };
+      return { ...node, children: byGroup((c.loaded ?? []).map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, ref: 'tool:' + t.full, value: t.value }; }), serverRef),
+        note: live?.exact ? NOTES.toolsLoadedExact : NOTES.toolsLoadedEstimated };
     case 'Other at start': return { ...node, note: live?.start ? NOTES.atStartPartial : NOTES.atStart };
     case 'Skills': // per skill from the first request's listing, else (no listing line recognized) from /context
       return withChildren(c.children?.some((l) => l.ref?.startsWith('skill:')) ? c.children : skills.map((g) => ({ ...g, children: g.children.map((l) => (l.unlisted ? l : { ...l, ref: skillRef(l.full) })) })));
@@ -335,27 +373,47 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
  */
 function sidebarSections(cats, live, history, skillRef, ctx) {
   const { mcp, skills } = ctx;
+  /** @type {Section[]} */
   const sections = [];
+  /**
+   * @param {string} title
+   * @param {number} hue
+   * @param {Row[]} rows
+   * @param {string} [note]
+   * @param {Partial<Section>} [extra]
+   */
   const add = (title, hue, rows, note, extra) => { if (rows.length) sections.push({ title, hue, note, rows, ...extra }); };
   // The summary prints the categories from the nodes, with their notes (copyOfNodes).
+  /**
+   * @param {(name: string) => boolean} pick
+   * @returns {Row[]}
+   */
   const catRows = (pick) => cats.filter((c) => c.value > 0 && pick(c.name)).sort(byValue)
     .map((c) => (isDeferredCategory(c.name) ? { name: c.name, title: NOTES.deferred, value: c.value, ifLoaded: true } : { name: c.name, value: c.value }));
   add('Categories', 210, catRows((n) => !outOfContext(n)), undefined, { copyOfNodes: true });
   add('Not in context', 210, catRows(outOfContext), 'Room left in the window, and tools that are available but not loaded. None of this counts toward the total.', { copyOfNodes: true, off: true });
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
-      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(g.children), ref: g.ref })) : [m])).sort(byValue);
+      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(/** @type {TreeNode[]} */ (g.children)), ref: g.ref })) : [/** @type {Row} */ (/** @type {unknown} */ (m))])).sort(byValue); // a bucket leaf, as it is
     add('Messages', 330, rows, live.exact
       ? 'This conversation so far. The total is exact; how it divides over these rows is a close estimate.'
       : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
   }
   const split = mcpSplit(live, ctx), servers = split ?? mcp.servers;
   // A size from a tool's definition rather than /context is `estimated`.
+  /**
+   * @param {(s: McpServer) => McpTool[]} pick
+   * @returns {Row[]}
+   */
   const serverRows = (pick) => servers.map((s) => ({ s, tools: pick(s) })).filter((x) => x.tools.length)
     .map(({ s, tools }) => {
       const n = tools.filter((t) => t.estimated).length;
       return { ...serverRow(s.name, tools.length, sum(tools)), ...(n && { estimated: n }) };
     }).sort(byValue);
+  /**
+   * @param {(s: McpServer) => McpTool[]} pick
+   * @returns {Row[]}
+   */
   const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full, ...(t.estimated && { estimated: 1 }) })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll && !split) {
@@ -370,7 +428,9 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
     'Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.');
     if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Size if loaded. Right now only the name is in context.');
   }
-  add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted)).map((c) => ({ ...c, ref: skillRef(c.full) })).sort(byValue).slice(0, 12));
+  // The skill leaves as they are; none is `estimated` (a TreeNode flag, a count in a Row).
+  add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted))
+    .map((c) => /** @type {Row} */ (/** @type {unknown} */ ({ ...c, ref: skillRef(c.full) }))).sort(byValue).slice(0, 12));
   if (history) sections.push(...usageSections(history, findUnused(history, servers, ctx), skillRef, !split && mcp.guessed));
   return sections;
 }
@@ -392,7 +452,7 @@ function usageSections(history, u, skillRef, guessed) {
     { title: 'Unused skills', hue: 55,
       note: 'Installed skills not used ' + scope + '. The size is what each one adds to every session just by being listed.' + hint
         + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills could not be checked because /context did not list them; run with --fresh for the full list.' : ''),
-      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value, ref: skillRef(s.full ?? s.name) })).sort(byValue) },
+      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: /** @type {number} */ (s.value), ref: skillRef(s.full ?? s.name) })).sort(byValue) },
     { title: 'Unused MCP servers', hue: 12,
       note: 'Connected servers whose tools were not called ' + scope + '. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest'
         + (guessed ? ' (this /context output does not say which tools are loaded, so all count as deferred)' : '')
@@ -437,11 +497,12 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
  */
 export function buildData(live, inputs) {
   const { ctx, history, fresh, editor } = inputs, { categories, skills, meta, windowSize } = ctx;
-  const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, counted: new Set() };
+  const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set() }; // used: shown only with live
   const details = new Map(live?.details), skillRef = addSkillDetails(details, skills);
+  /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
-  const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
+  const startSplit = hasStart(live) && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
   const data = {
     header: live
       ? [live.model ?? meta.Model,
@@ -468,7 +529,8 @@ export function buildData(live, inputs) {
  * @returns {string}
  */
 export function summary({ header, usage, nodes, sidebar }) {
-  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
+  /** @param {TreeNode} n */
+  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: /** @type {number} */ (n.value), ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
   const [model, ...rest] = header; // the used total goes after the model, as the header had it before the context bar
   const out = ['# Context treemap', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
     '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];

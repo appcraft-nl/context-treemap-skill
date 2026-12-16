@@ -194,6 +194,7 @@ const START_SECTIONS = [
 ];
 const sectionOf = (line) => START_SECTIONS.find((s) => s.openers.some((re) => re.test(line)))?.name;
 const MEMORY_REMINDER = /^<system-reminder>\s*Codebase and user instructions/;
+/** @type {Record<string, string>} */
 export const START_NOTES = {
   'System prompt': 'The system prompt of the first request.',
   'Tool schemas at start': 'Full schemas of the tools sent with every request, built-in and MCP.',

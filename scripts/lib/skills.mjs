@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { estTok } from './util.mjs';
-/** @import { Detail, SkillRef, TreeNode } from './types.js' */
+/** @import { Detail, Group, SkillRef } from './types.js' */
 
 // Skills on disk.
 // A skill is a folder with a SKILL.md: in ~/.claude/skills, <cwd>/.claude/skills (or that of a subdirectory), or an
@@ -139,7 +139,7 @@ function skillInfo({ dir, source }) {
 // transcripts may drop a plugin prefix the listing has.
 /**
  * @param {Map<string, Detail>} details
- * @param {TreeNode[]} skills /context's skill groups
+ * @param {Group[]} skills /context's skill groups
  * @returns {SkillRef}
  */
 export function addSkillDetails(details, skills) {
@@ -155,7 +155,7 @@ export function addSkillDetails(details, skills) {
     const hits = (byBare.get(bareSkill(name)) ?? []).filter((other) => !other.includes(':') || !name.includes(':'));
     return hits.length === 1 ? 'skill:' + hits[0] : undefined;
   };
-  for (const g of skills) for (const c of /** @type {TreeNode[]} */ (g.children)) {
+  for (const g of skills) for (const c of g.children) {
     if (c.unlisted) continue;
     const full = /** @type {string} */ (c.full), ref = refFor(full);
     if (ref) details.set(ref, { source: g.name, .../** @type {Detail} */ (details.get(ref)) });

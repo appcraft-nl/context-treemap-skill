@@ -51,6 +51,8 @@ export interface TreeNode {
 }
 /** A row before byGroup puts it under its group. */
 export type GroupedRow = TreeNode & { group?: string };
+/** A node with children: a group of leaves, as /context's detail tables become. */
+export type Group = TreeNode & { children: TreeNode[] };
 
 // ---------- /context ----------
 export interface More { count: number; value: number }
@@ -79,9 +81,9 @@ export interface Ctx {
   tables: Record<string, Table>;
   categories: Category[];
   windowSize: number;
-  skills: TreeNode[];
-  memory: TreeNode[];
-  agents: TreeNode[];
+  skills: Group[];
+  memory: Group[];
+  agents: Group[];
   mcp: McpModel;
   /** Full tool name -> its schema size, for every tool /context lists. */
   toolSize: Map<string, number>;
@@ -104,13 +106,22 @@ export interface LateAttachment {
 }
 /** A category of the context at the first reply, as the recorded first request splits it. */
 export interface StartPart extends TreeNode { name: string; value: number }
-/** The session as the transcript describes it (liveSession). */
-export interface Live {
-  /** Whether the transcript has the API's token counts. */
-  exact: boolean;
-  /** The context at the first reply and at the latest one (exact only). */
-  baseline?: number;
-  total?: number;
+export interface StartInfo { version?: string; agentTool: boolean }
+/** The session as the transcript describes it (liveSession): `exact` when the transcript has the API's token counts, and
+ * then with the start split when it recorded the first request. */
+export type Live = EstimatedLive | ExactLive | StartedLive;
+export interface EstimatedLive extends LiveBase { exact: false; start?: undefined; startInfo?: undefined }
+export interface ExactLive extends LiveBase {
+  exact: true;
+  /** The context at the first reply and at the latest one. */
+  baseline: number;
+  total: number;
+  start?: undefined;
+  startInfo?: undefined;
+}
+/** The first request split into start categories (fitStart). */
+export interface StartedLive extends Omit<ExactLive, 'start' | 'startInfo'> { start: StartPart[]; startInfo: StartInfo }
+interface LiveBase {
   time?: string;
   buckets: Record<string, number>;
   tools: TreeNode[];
@@ -120,8 +131,6 @@ export interface Live {
   items: Map<string, Item[]> | null;
   details: Map<string, Detail>;
   model: string | null;
-  start?: StartPart[];
-  startInfo?: { version?: string; agentTool: boolean };
 }
 /** Tools, skills and slash commands the scanned transcripts used (scanHistory). */
 export interface History {
@@ -206,7 +215,8 @@ export interface Section {
 }
 /** The page model: what the page draws and the summary prints. */
 export interface Data {
-  header: string[];
+  /** Items without a value are skipped. */
+  header: (string | undefined)[];
   headerNotes: Record<string, string>;
   usage: string;
   nodes: TreeNode[];

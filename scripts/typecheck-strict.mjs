@@ -13,6 +13,7 @@ const FINISHED = new Set([
   'scripts/lib/context.mjs',
   'scripts/lib/history.mjs',
   'scripts/lib/instance.mjs',
+  'scripts/lib/model.mjs',
   'scripts/lib/page.mjs',
   'scripts/lib/server.mjs',
   'scripts/lib/skills.mjs',
