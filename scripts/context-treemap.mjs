@@ -26,7 +26,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contextModel, runContext } from './lib/context.mjs';
 import { scanHistory } from './lib/history.mjs';
-import { SERVER_ENV, contextPathOf, readState, startServer, statePathOf } from './lib/instance.mjs';
+import { SERVER_ENV, besideState, readState, startServer, statePathOf } from './lib/instance.mjs';
 import { liveSession } from './lib/messages.mjs';
 import { buildData, summary } from './lib/model.mjs';
 import { page } from './lib/page.mjs';
@@ -64,7 +64,7 @@ const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FL
 
 // ---------- --serve and --stop: the launcher (see lib/instance.mjs) ----------
 const isServer = process.env[SERVER_ENV] === '1';
-const statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'), contextPath = contextPathOf(statePath);
+const statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'), contextPath = besideState(statePath, '.context.json');
 const scriptPath = fileURLToPath(import.meta.url), scriptDir = dirname(scriptPath), argv = [scriptPath, ...args];
 const buildStamp = sourceStamp(scriptDir), build = sourceHash(scriptDir); // this script's version (all its files); the
 // stamp first, so a change in between shows as a change of stamp
@@ -129,7 +129,7 @@ async function launchServer() {
   }
   if (running) stopServer(false); // the new server takes over its port once it has let go of it
   if (flag('--fresh')) rmSync(contextPath, { force: true }); // asked for a new measurement
-  const logPath = statePath.replace(/\.json$/, '.log'), log = openSync(logPath, 'w');
+  const logPath = besideState(statePath, '.log'), log = openSync(logPath, 'w');
   const starting = startServer(argv, running ? new URL(running.url).port : 0, log);
   closeSync(log);
   process.stderr.write('Starting the live treemap server …\n');

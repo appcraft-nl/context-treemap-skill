@@ -1,6 +1,6 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
 import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
-import { byGroup, estTok, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
+import { byGroup, estTok, getOrInsert, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
 /** @import { AddLeaf, Attachment, Call, Detail, Entry, EntryItem, EstimateSplit, ExactSplit, FirstRequest, GroupedRow, Item, LateAttachment, Live, SplitItem, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
 
 // ---------- the session's messages ----------
@@ -11,7 +11,7 @@ import { byGroup, estTok, scaleTo, serverId, serverRef, skillOf, sum, toolGroup 
  * @param {string} id
  * @returns {Call}
  */
-const call = (calls, id) => calls.get(id) ?? /** @type {Call} */ (calls.set(id, { input: 0, result: 0 }).get(id));
+const call = (calls, id) => getOrInsert(calls, id, () => ({ input: 0, result: 0 }));
 // Both splits return { exact, buckets, tools, loaded } where `tools` is server -> tool groups of calls and
 // `loaded` maps each tool ToolSearch loaded to { at: entry index, value: tokens, or null if unknown }.
 const BUCKETS = ['Your messages & commands', "Claude's replies", 'Thinking', 'Images', 'System reminders & attachments'];
@@ -62,7 +62,7 @@ function itemsOf(o, i) {
  * @param {string} key
  * @param {T} x
  */
-const fileItem = (items, key, x) => (items.get(key) ?? /** @type {T[]} */ (items.set(key, []).get(key))).push(x);
+const fileItem = (items, key, x) => getOrInsert(items, key, () => /** @type {T[]} */ ([])).push(x);
 // Count `v` tokens of a bucket item, and file it with them as its size: the items under a bucket add up to it.
 /**
  * @param {Record<string, number>} buckets
@@ -212,11 +212,10 @@ function groupCalls(calls, filed) {
   for (const c of calls.values()) {
     if (!c.use) continue; // its tool_use is from before the last compaction
     const tool = c.use.name, skill = skillOf(c.use), full = skill ? 'Skill › ' + skill : tool;
-    if (!tools.has(full)) {
+    const t = getOrInsert(tools, full, () => {
       const [group, name] = toolGroup(tool, skill);
-      tools.set(full, { group, name, full, ref: skill ? 'skill:' + skill : 'tool:' + tool, calls: 0, input: 0, result: 0, max: 0 });
-    }
-    const t = /** @type {GroupedRow & { calls: number, input: number, result: number, max: number }} */ (tools.get(full)), input = Math.round(c.input ?? 0), result = Math.round(c.result ?? 0);
+      return { group, name, full, ref: skill ? 'skill:' + skill : 'tool:' + tool, calls: 0, input: 0, result: 0, max: 0 };
+    }), input = Math.round(c.input ?? 0), result = Math.round(c.result ?? 0);
     t.calls++; t.input += input; t.result += result; t.max = Math.max(t.max, input + result);
     fileItem(filed, 'calls:' + full, c);
   }
@@ -304,7 +303,7 @@ function startParts(req) {
   const details = new Map();
   /** @type {AddLeaf} */
   const add = (name, text, child) => {
-    const p = parts.get(name) ?? /** @type {StartDraft} */ (parts.set(name, { name, est: 0, leaves: [], items: [] }).get(name));
+    const p = getOrInsert(parts, name, () => ({ name, est: 0, leaves: [], items: [] }));
     if (text) { const w = estTok(text); p.est += w; p.items.push({ text, w, time: req.time }); }
     if (child) p.leaves.push(child);
   };
@@ -564,6 +563,7 @@ function fitStart(live, req) {
   live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
   /** @type {Map<string, { value: number, leaves: TreeNode[], late?: boolean }>} */
+  /** @type {Map<string, { value: number, leaves: TreeNode[], late?: boolean }>} */
   const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(/** @type {number} */ (l.value) * k) })) }]));
   for (const p of parts) for (const x of p.items) { x.v = x.w * k; fileItem(filed, 'start:' + p.name, x); }
   const reminders = filed.get('bucket:' + REMINDERS) ?? [], late = reminders.filter((x) => x.late);
@@ -576,7 +576,7 @@ function fitStart(live, req) {
   for (const [name, value] of values) {
     if (!value) continue;
     live.buckets[REMINDERS] -= value;
-    const c = cats.get(name) ?? /** @type {{ value: number, leaves: TreeNode[], late?: boolean }} */ (cats.set(name, { value: 0, leaves: [] }).get(name));
+    const c = getOrInsert(cats, name, () => ({ value: 0, leaves: [] }));
     // Leaves cover the whole category or none of it.
     const added = scaleTo(leavesOf.get(name) ?? [], value);
     if (added.length && !c.leaves.length && c.value) c.leaves.push({ name: 'in the first request', value: Math.round(c.value) });

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { createServer } from 'node:http';
 import { contentItem, contentList, tileItems } from './content.mjs';
 import { contextModel, runContext } from './context.mjs';
-import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, contextPathOf, readState, startServer, stateOf } from './instance.mjs';
+import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
 import { liveSession } from './messages.mjs';
 import { buildData, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
@@ -21,7 +21,7 @@ import { sourceHash, sourceStamp } from './version.mjs';
 // successor) and the script's version.
 /** @param {ServeStart} start */
 export async function serve({ live, md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
-  const tx = /** @type {ServedTx} */ (inputs.tx), contextPath = () => contextPathOf(statePath);
+  const tx = /** @type {ServedTx} */ (inputs.tx), contextPath = () => besideState(statePath, '.context.json');
   const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
   // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
   const follow = process.env[FOLLOW_ENV];
@@ -137,7 +137,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
   // session that misses the same ones skips the rechecks. That expires after RECHECK_TTL, as a server may connect later.
   async function recheckContext() {
     const RECHECKS = 2, RECHECK_TTL = 60 * 60 * 1000 /* 1 hour */, waitMs = Number(process.env[RECHECK_ENV]) || 20e3;
-    const path = statePath.replace(/\.json$/, '.rechecked.json'), missing = () => JSON.stringify(missingServers(live, inputs).sort());
+    const path = besideState(statePath, '.rechecked.json'), missing = () => JSON.stringify(missingServers(live, inputs).sort());
     try {
       const done = JSON.parse(readFileSync(path, 'utf8'));
       if (done.missing === missing() && Date.now() - done.time < RECHECK_TTL) return;

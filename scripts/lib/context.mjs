@@ -1,7 +1,7 @@
 // /context output: running `claude -p /context`, parsing its Markdown, and the model of its tables.
 import { exec, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { byGroup, num } from './util.mjs';
+import { byGroup, getOrInsert, num } from './util.mjs';
 /** @import { Category, Ctx, Group, McpModel, McpServer, McpTool, Table } from './types.js' */
 
 // The output of `claude -p /context`, a promise.
@@ -34,11 +34,11 @@ function parseContext(text) {
     if (!line.startsWith('|') || !section) continue;
     const cells = line.slice(1, line.endsWith('|') ? -1 : undefined).split('|').map((c) => c.trim());
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
-    const t = (tables[section] ??= { headers: null, rows: [], more: null });
-    if (!t.headers) { t.headers = cells; t.tokens = cells.find((c) => /tokens/i.test(c)); continue; }
+    const t = (tables[section] ??= { headers: null, tokens: '', rows: [], more: null });
+    if (!t.headers) { t.headers = cells; t.tokens = cells.find((c) => /tokens/i.test(c)) ?? ''; continue; }
     const row = Object.fromEntries(t.headers.map((k, i) => [k, cells[i] ?? '']));
     const more = cells[0].match(/^and (\d+) more$/);
-    if (more) t.more = { count: Number(more[1]), value: num(row[/** @type {string} */ (t.tokens)] ?? '') };
+    if (more) t.more = { count: Number(more[1]), value: num(row[t.tokens] ?? '') };
     else t.rows.push(row);
   }
   return { meta, tables };
@@ -75,7 +75,7 @@ export function contextModel(text) {
  */
 function grouped(table, groupKey, nameKey, label = (s) => s) {
   if (!table) return [];
-  const groups = /** @type {Group[]} */ (byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[/** @type {string} */ (table.tokens)]) }))));
+  const groups = /** @type {Group[]} */ (byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[table.tokens]) }))));
   if (table.more) groups.push({ name: 'not listed', children: [{ name: table.more.count + ' more', value: table.more.value, unlisted: true }] });
   return groups;
 }
@@ -100,15 +100,15 @@ function mcpModel(tables, categories) {
    * @param {string} name
    * @returns {McpServer}
    */
-  const server = (name) => servers.get(name) ?? /** @type {McpServer} */ (servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name));
+  const server = (name) => getOrInsert(servers, name, () => ({ name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }));
   for (const r of toolsTable?.rows ?? []) {
-    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, ref: 'tool:' + r.Tool, value: num(r[/** @type {string} */ (toolsTable.tokens)]) };
+    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, ref: 'tool:' + r.Tool, value: num(r[toolsTable.tokens]) };
     if (!guessed) s.loaded.push(tool);
     else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
   }
   for (const r of deferredTable?.rows ?? []) {
     const s = server(r.Server || 'other');
-    s.deferred.count = Number(r.Tools) || 0; s.deferred.value = num(r[/** @type {string} */ (deferredTable.tokens)]);
+    s.deferred.count = Number(r.Tools) || 0; s.deferred.value = num(r[deferredTable.tokens]);
   }
   return {
     listsAll, guessed, servers: [...servers.values()],

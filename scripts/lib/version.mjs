@@ -1,9 +1,10 @@
-// The script's version: every file under its folder (the entry, lib/, page/), so a change to any of them counts.
+// The script's version: every file under its folder that runs (the entry, lib/, page/), so a change to any of them counts.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-// The files under `dir`, sorted, without dotfiles (.DS_Store and the like).
+// The files under `dir` that run, sorted: no dotfiles (.DS_Store and the like) and no type-only files,
+// so editing types.d.ts or a tsconfig does not restart a live server.
 /**
  * @param {string} dir
  * @param {string[]} [out]
@@ -11,7 +12,7 @@ import { join, relative } from 'node:path';
  */
 function sourceFiles(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith('.')) continue;
+    if (e.name.startsWith('.') || e.name.endsWith('.d.ts') || e.name === 'tsconfig.json') continue;
     const p = join(dir, e.name);
     if (e.isDirectory()) sourceFiles(p, out);
     else if (e.isFile()) out.push(p);

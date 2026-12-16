@@ -2,7 +2,7 @@
 import { basename, dirname } from 'node:path';
 import { LATE_ATTACHMENTS } from './messages.mjs';
 import { fmt } from './util.mjs';
-/** @import { Attachment, Block, Item, Live } from './types.js' */
+/** @import { Attachment, Block, ContentItem, ContentRow, ContentSection, Item, Live } from './types.js' */
 
 // ---------- what a tile holds (--serve) ----------
 // The items behind a tile whose node has a `content` key, as the split filed them: "start:<category>" (each text the
@@ -16,7 +16,10 @@ import { fmt } from './util.mjs';
  */
 export const tileItems = (live, key) => live.items?.get(key) ?? [];
 // The list the content view shows: one light row per item, without rendering its text.
-/** @param {Item[]} items */
+/**
+ * @param {Item[]} items
+ * @returns {ContentRow[]}
+ */
 export const contentList = (items) => items.map((x, i) => ({ i, time: x.time, summary: summaryOf(x), tokens: tokensOf(x), ...(x.res?.is_error && { error: true }) }));
 /**
  * @param {Item} x
@@ -36,18 +39,20 @@ function summaryOf(x) {
 // One item in full: { time, summary, error?, sections: [{ label, tokens, text, cut? } or { label, tokens, input }] }.
 // A text past MAX_CHARS is cut, as a page can't show megabytes in one block anyway.
 const MAX_CHARS = 400000;
-/** @typedef {{ label: string, tokens: number, text: string, cut?: number } | { label: string, tokens: number, input: any }} ItemSection */
-/** @param {Item} x */
+/**
+ * @param {Item} x
+ * @returns {ContentItem}
+ */
 export function contentItem(x) {
   /**
    * @param {string} label
    * @param {number | undefined} v
    * @param {string} text
-   * @returns {ItemSection}
+   * @returns {ContentSection}
    */
   const section = (label, v, text) => ({ label, tokens: Math.round(v ?? 0),
     ...(text.length > MAX_CHARS ? { text: text.slice(0, MAX_CHARS), cut: text.length - MAX_CHARS } : { text }) });
-  /** @type {ItemSection[]} */
+  /** @type {ContentSection[]} */
   let sections;
   if (x.use) {
     sections = [{ label: 'Input', tokens: Math.round(x.input), input: x.use.input ?? {} }];

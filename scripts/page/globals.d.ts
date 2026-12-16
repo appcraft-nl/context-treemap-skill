@@ -22,15 +22,8 @@ declare global {
   }
   /** A box the layout drew: its node, its rectangle and its cushion's coefficients. */
   interface Leaf { node: PageNode; x: number; y: number; w: number; h: number; sx: number[]; sy: number[] }
-  /** A row of the content list (contentList in lib/content.mjs). */
-  interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: boolean }
-  /** One item in full (contentItem in lib/content.mjs). */
-  interface ContentItem {
-    time?: string;
-    summary: string;
-    error?: boolean;
-    sections: { label: string; tokens: number; text?: string; cut?: number; input?: Record<string, unknown> }[];
-  }
+  type ContentRow = Model.ContentRow;
+  type ContentItem = Model.ContentItem;
   /** The open tile (see `view` in client.js). */
   interface ContentView {
     key: string;
@@ -52,7 +45,7 @@ declare global {
   const BUILD: string | null;
   const estTok: (c: unknown) => number;
   const serverLabel: (name: string) => string;
-  const rowSize: (r: Row) => string;
+  const rowSize: (r: Omit<Row, 'name'>) => string;
   const rowTools: (r: Row, n: number) => string;
   const rowTitle: (r: Row) => string;
 }

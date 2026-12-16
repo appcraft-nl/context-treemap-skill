@@ -34,6 +34,15 @@ export const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 
  * @returns {number}
  */
 export const sum = (xs, f = (x) => x.value) => xs.reduce((s, x) => s + f(x), 0);
+// The value at `k`, first set to `make()` if there is none.
+/**
+ * @template K, V
+ * @param {Map<K, V>} m
+ * @param {K} k
+ * @param {() => V} make
+ * @returns {V}
+ */
+export const getOrInsert = (m, k, make) => { let v = m.get(k); if (v === undefined) m.set(k, v = make()); return v; };
 // Rows without a value sort as NaN, which the sort treats as equal.
 /**
  * @param {{ value?: number }} a

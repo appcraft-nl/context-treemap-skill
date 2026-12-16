@@ -13,7 +13,7 @@ import { basename, join } from 'node:path';
 // its port on (PORT_ENV) so that an open page's event stream reconnects. A server also replaces itself when its script
 // changes (handOver); the version in the key still catches one that missed that, such as a server from before it.
 // While it hands over, its state says so (handingOver), and a run waits for the new server rather than start another.
-// The server keeps its `claude -p /context` output next to the state file (contextPathOf), so the servers that replace
+// The server keeps its `claude -p /context` output next to the state file (besideState), so the servers that replace
 // it in the session skip that 10–60s run; an explicit --fresh, --stop and the idle timeout forget it.
 // RECHECK_ENV: the wait in ms before each background `claude -p /context` (recheckContext), for the tests.
 // FOLLOW_ENV: the transcript the server that handed over was showing (after /clear, not this session's).
@@ -29,12 +29,14 @@ export const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.js
  * @returns {string}
  */
 export const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
-// Next to the state file: the server's `claude -p /context` output.
+// A file next to the state file: `ext` '.context.json' (the server's `claude -p /context` output), '.log' or
+// '.rechecked.json'.
 /**
  * @param {string} statePath
+ * @param {string} ext
  * @returns {string}
  */
-export const contextPathOf = (statePath) => statePath.replace(/\.json$/, '.context.json');
+export const besideState = (statePath, ext) => statePath.replace(/\.json$/, ext);
 // The server whose state file is at `path`, if it is still running, else null.
 /**
  * @param {string} path

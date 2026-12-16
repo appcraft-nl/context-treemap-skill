@@ -4,7 +4,7 @@ import { listedTools } from './context.mjs';
 import { LATE_NOTE, START_NOTES, START_VERIFIED_ON } from './messages.mjs';
 import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
-import { byGroup, byValue, estTok, fmt, scaleTo, serverLabel, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
+import { byGroup, byValue, estTok, fmt, getOrInsert, scaleTo, serverLabel, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
 /** @import { Category, Ctx, Data, History, Inputs, Live, LiveCategory, McpServer, McpTool, Row, Section, ServerCost, SkillRef, StartedLive, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
@@ -39,7 +39,7 @@ function mcpSplit(live, { mcp, toolSize }) {
    * @param {string} name
    * @returns {McpServer}
    */
-  const server = (name) => servers.get(name) ?? /** @type {McpServer} */ (servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name));
+  const server = (name) => getOrInsert(servers, name, () => ({ name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }));
   /**
    * @param {McpServer} s
    * @param {McpTool} tool
@@ -209,7 +209,7 @@ function liveCategories(live, { ctx, tx }) {
   const used = live.exact ? live.total : fixed + loadedTotal + msgs;
   /** @type {LiveCategory[]} */
   const out = [];
-  if (hasStart(live)) { // the recorded first request replaces /context's fixed categories and "Other at start"
+  if (live?.start) { // the recorded first request replaces /context's fixed categories and "Other at start"
     for (const c of cats) {
       if (isFixed(c)) { if (!out.includes(live.start[0])) out.push(...live.start); continue; }
       if (c.name === 'Messages') {
@@ -260,12 +260,6 @@ function startWarnings(live, ctx) {
     + cc + ' may have reworded a section heading, so text from another section may be counted here' + verified);
   return warnings;
 }
-// Whether the transcript recorded the first request, split into start categories.
-/**
- * @param {Live | null} live
- * @returns {live is StartedLive}
- */
-const hasStart = (live) => !!live?.start;
 // A bucket or tool leaf names the content the live page can show for it (see tileItems); the static page ignores it.
 /**
  * @param {Live} live
@@ -502,7 +496,7 @@ export function buildData(live, inputs) {
   /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
-  const startSplit = hasStart(live) && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
+  const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
   const data = {
     header: live
       ? [live.model ?? meta.Model,

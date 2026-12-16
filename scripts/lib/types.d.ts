@@ -58,7 +58,7 @@ export type Group = TreeNode & { children: TreeNode[] };
 // ---------- /context ----------
 export interface More { count: number; value: number }
 /** A Markdown table of /context: rows by header; `tokens` names the column with the sizes. */
-export interface Table { headers: string[] | null; tokens?: string; rows: Record<string, string>[]; more: More | null }
+export interface Table { headers: string[] | null; /** The header of the tokens column, '' if none. */ tokens: string; rows: Record<string, string>[]; more: More | null }
 export interface Category { name: string; value: number }
 export interface McpTool { name: string; full: string; ref: string; value: number; estimated?: boolean }
 export interface McpServer {
@@ -98,6 +98,12 @@ export interface Detail { kind: 'tool' | 'server' | 'skill'; name: string; [fiel
 /** Something the split filed under a tile: a message, block, attachment or tool call (SplitItem, StartItem, Call), with
  * the tokens it counted. */
 export interface Item { time?: string; [field: string]: any }
+/** A row of the live page's content list (/content, contentList in content.mjs). */
+export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true }
+/** One part of an item in full: a text, cut past a limit, or a call's input. */
+export interface ContentSection { label: string; tokens: number; text?: string; cut?: number; input?: Record<string, unknown> }
+/** One item in full (/content?i=, contentItem in content.mjs). */
+export interface ContentItem { time?: string; summary: string; error?: true; sections: ContentSection[] }
 /** What a transcript entry or the first request put into context, weighted ≈ chars/4 (`w`), with the content block or
  * attachment it came from. Types, not interfaces, so that they are Items. */
 export type SplitItem = {

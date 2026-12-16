@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
-import { estTok } from './util.mjs';
+import { estTok, getOrInsert } from './util.mjs';
 /** @import { Detail, Group, SkillRef } from './types.js' */
 
 // Skills on disk.
@@ -146,7 +146,7 @@ export function addSkillDetails(details, skills) {
   /** @type {Map<string, string[]>} */
   const byBare = new Map(); // bare name -> the full names of skills with details
   /** @param {string} name */
-  const index = (name) => { const b = bareSkill(name); (byBare.get(b) ?? /** @type {string[]} */ (byBare.set(b, []).get(b))).push(name); };
+  const index = (name) => { const b = bareSkill(name); getOrInsert(byBare, b, () => []).push(name); };
   for (const d of details.values()) if (d.kind === 'skill') index(d.name);
   /** @type {SkillRef} */
   const refFor = (name) => {
