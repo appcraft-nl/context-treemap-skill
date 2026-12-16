@@ -40,25 +40,12 @@ const args = process.argv.slice(2);
 /** @param {string} n */
 const flag = (n) => args.includes(n);
 const VALUE_FLAGS = ['-o', '--history', '--days', '--editor'];
-/**
- * @overload
- * @param {string} n
- * @param {string} d
- * @returns {string}
- */
-/**
- * @overload
- * @param {string} n
- * @returns {string | undefined}
- */
-/**
- * @param {string} n
- * @param {string} [d]
- */
-function opt(n, d) { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; }
+// The value after option `n`; undefined when it is not given, or given last without a value.
+/** @param {string} n */
+const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 // Absolute, so the opener (e.g. Explorer, which ignores our cwd) finds it and the printed path works anywhere.
-const outPath = resolve(opt('-o', join(tmpdir(), 'context-treemap.html')));
-const historyScope = opt('--history', 'project');
+const outPath = resolve(opt('-o') ?? join(tmpdir(), 'context-treemap.html'));
+const historyScope = opt('--history') ?? 'project';
 const days = Number(opt('--days')) || 0;
 const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FLAGS.includes(args[i - 1]));
 
