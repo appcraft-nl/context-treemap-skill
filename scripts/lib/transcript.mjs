@@ -54,7 +54,10 @@ function parseLines(buf) { // complete JSONL lines -> entries, skipping any that
  */
 export function transcriptChain(since) {
   const clearedFrom = new Map(); // file name -> ids of the sessions it was cleared from (none for most)
-  let dirSeen = null, mtimeSeen = 0, recheck = false;
+  /** @type {string | null} */
+  let dirSeen = null;
+  let mtimeSeen = 0, recheck = false;
+  /** @param {string} dir */
   function scan(dir) {
     const mtime = statSync(dir).mtimeMs;
     if (dir === dirSeen && mtime === mtimeSeen && !recheck) return;
@@ -67,7 +70,7 @@ export function transcriptChain(since) {
         const head = readEntries(path, 0, 16384).entries, via = head.find((e) => e.type === 'derived-from');
         // The record comes before the first message; until one is there, the file may still be starting.
         if (!via && !head.some((e) => e.type === 'user' || e.type === 'assistant')) { recheck = true; continue; }
-        clearedFrom.set(name, (via?.sessions ?? []).filter((s) => s.via === 'clear').map((s) => s.id));
+        clearedFrom.set(name, /** @type {{ via?: string, id: string }[]} */ (via?.sessions ?? []).filter((s) => s.via === 'clear').map((s) => s.id));
       } catch {} // gone, or mid-rename: the next listing tries it again
     }
   }

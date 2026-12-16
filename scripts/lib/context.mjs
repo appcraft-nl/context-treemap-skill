@@ -20,7 +20,10 @@ export function runContext() {
  * @returns {{ meta: Record<string, string>, tables: Record<string, Table> }}
  */
 function parseContext(text) {
-  const tables = {}, meta = {};
+  /** @type {Record<string, Table>} */
+  const tables = {};
+  /** @type {Record<string, string>} */
+  const meta = {};
   let section = null;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
@@ -35,7 +38,7 @@ function parseContext(text) {
     if (!t.headers) { t.headers = cells; t.tokens = cells.find((c) => /tokens/i.test(c)); continue; }
     const row = Object.fromEntries(t.headers.map((k, i) => [k, cells[i] ?? '']));
     const more = cells[0].match(/^and (\d+) more$/);
-    if (more) t.more = { count: Number(more[1]), value: num(row[t.tokens] ?? '') };
+    if (more) t.more = { count: Number(more[1]), value: num(row[/** @type {string} */ (t.tokens)] ?? '') };
     else t.rows.push(row);
   }
   return { meta, tables };
@@ -72,7 +75,7 @@ export function contextModel(text) {
  */
 function grouped(table, groupKey, nameKey, label = (s) => s) {
   if (!table) return [];
-  const groups = byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[table.tokens]) })));
+  const groups = byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[/** @type {string} */ (table.tokens)]) })));
   if (table.more) groups.push({ name: 'not listed', children: [{ name: table.more.count + ' more', value: table.more.value, unlisted: true }] });
   return groups;
 }
@@ -91,16 +94,21 @@ function grouped(table, groupKey, nameKey, label = (s) => s) {
 function mcpModel(tables, categories) {
   const toolsTable = tables['MCP Tools'], deferredTable = tables['Other MCP tools, by server'];
   const listsAll = !deferredTable, guessed = listsAll && categories.some((c) => c.name === 'MCP tools (deferred)' && c.value > 0);
+  /** @type {Map<string, McpServer>} */
   const servers = new Map();
-  const server = (name) => servers.get(name) ?? servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name);
+  /**
+   * @param {string} name
+   * @returns {McpServer}
+   */
+  const server = (name) => servers.get(name) ?? /** @type {McpServer} */ (servers.set(name, { name, loaded: [], deferred: { tools: [], unsized: [], count: 0, value: 0 } }).get(name));
   for (const r of toolsTable?.rows ?? []) {
-    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, ref: 'tool:' + r.Tool, value: num(r[toolsTable.tokens]) };
+    const s = server(r.Server || 'other'), tool = { name: r.Tool.replace(/^mcp__.+?__/, ''), full: r.Tool, ref: 'tool:' + r.Tool, value: num(r[/** @type {string} */ (toolsTable.tokens)]) };
     if (!guessed) s.loaded.push(tool);
     else { s.deferred.tools.push(tool); s.deferred.count++; s.deferred.value += tool.value; }
   }
   for (const r of deferredTable?.rows ?? []) {
     const s = server(r.Server || 'other');
-    s.deferred.count = Number(r.Tools) || 0; s.deferred.value = num(r[deferredTable.tokens]);
+    s.deferred.count = Number(r.Tools) || 0; s.deferred.value = num(r[/** @type {string} */ (deferredTable.tokens)]);
   }
   return {
     listsAll, guessed, servers: [...servers.values()],

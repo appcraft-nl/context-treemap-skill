@@ -16,6 +16,10 @@ export function scanHistory(scope, days) {
   const dirs = scope === 'all' ? readdirSync(projectsRoot).map((d) => join(projectsRoot, d)) : [projectDir(process.cwd())];
   const since = days ? Date.now() - days * 864e5 : 0;
   const sessions = new Set(), groups = new Set(), skillCalls = new Map(), commands = new Map();
+  /**
+   * @param {Map<string, number>} m
+   * @param {string} k
+   */
   const count = (m, k) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const d of dirs) {
     if (!existsSync(d) || !statSync(d).isDirectory()) continue;

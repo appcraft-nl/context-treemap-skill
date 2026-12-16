@@ -4,14 +4,21 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { rowSize, rowTitle, rowTools } from './model.mjs';
 import { estTok, serverLabel } from './util.mjs';
+/** @import { Data } from './types.js' */
 
 // Read on first use. They are part of the script's version (version.mjs), so a change to them starts a new server.
 const pageDir = fileURLToPath(new URL('../page/', import.meta.url));
+/** @type {Record<string, string> | undefined} */
 let pageFiles;
 // `build`: the script version of a live page, which follows the server's /events stream and reloads when the server
 // runs another version; null for a static page.
+/**
+ * @param {Data} data
+ * @param {string | null} build
+ * @returns {string}
+ */
 export function page(data, build) {
-  pageFiles ??= Object.fromEntries(['index.html', 'style.css', 'client.js'].map((f) => [f, readFileSync(pageDir + f, 'utf8')]));
+  const files = pageFiles ??= Object.fromEntries(['index.html', 'style.css', 'client.js'].map((f) => [f, readFileSync(pageDir + f, 'utf8')]));
   const prelude = [
     `let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`,
     `const LIVE = ${build != null};`,
@@ -20,7 +27,7 @@ export function page(data, build) {
     `const serverLabel = ${serverLabel};`,
     `const rowSize = ${rowSize}, rowTools = ${rowTools}, rowTitle = ${rowTitle};`,
   ].join('\n');
-  return pageFiles['index.html']
-    .replace('<link rel="stylesheet" href="style.css">', () => '<style>\n' + pageFiles['style.css'] + '</style>')
-    .replace('<script src="client.js"></script>', () => '<script>\n' + prelude + '\n' + pageFiles['client.js'] + '</script>');
+  return files['index.html']
+    .replace('<link rel="stylesheet" href="style.css">', () => '<style>\n' + files['style.css'] + '</style>')
+    .replace('<script src="client.js"></script>', () => '<script>\n' + prelude + '\n' + files['client.js'] + '</script>');
 }

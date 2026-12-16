@@ -34,16 +34,18 @@ export const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 
  * @returns {number}
  */
 export const sum = (xs, f = (x) => x.value) => xs.reduce((s, x) => s + f(x), 0);
+// Rows without a value sort as NaN, which the sort treats as equal.
 /**
  * @param {{ value?: number }} a
  * @param {{ value?: number }} b
+ * @returns {number}
  */
-export const byValue = (a, b) => b.value - a.value;
+export const byValue = (a, b) => /** @type {number} */ (b.value) - /** @type {number} */ (a.value);
 /**
  * @param {TreeNode[]} nodes
  * @returns {number}
  */
-export const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : n.value), 0);
+export const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : /** @type {number} */ (n.value)), 0);
 /**
  * @param {string} name
  * @returns {string}
@@ -59,7 +61,12 @@ export const serverLabel = (name) => name.replace(/^claude_ai_/, 'claude.ai › 
 export function scaleTo(nodes, total) {
   const s = sumLeaves(nodes);
   if (!s || Math.abs(s - total) < 1) return nodes;
-  const walk = (n) => (n.children ? { ...n, children: n.children.map(walk) } : { ...n, value: Math.round(n.value * total / s) });
+  /**
+   * @template {TreeNode} N
+   * @param {N} n
+   * @returns {N}
+   */
+  const walk = (n) => (n.children ? { ...n, children: n.children.map(walk) } : { ...n, value: Math.round(/** @type {number} */ (n.value) * total / s) });
   return nodes.map(walk);
 }
 

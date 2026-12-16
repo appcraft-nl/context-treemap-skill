@@ -7,7 +7,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 /** Files (relative to the repository root) that must have no errors under --strict. */
-const FINISHED = new Set(/** @type {string[]} */ ([]));
+const FINISHED = new Set([
+  'scripts/lib/context.mjs',
+  'scripts/lib/history.mjs',
+  'scripts/lib/page.mjs',
+  'scripts/lib/transcript.mjs',
+  'scripts/lib/util.mjs',
+  'scripts/typecheck-strict.mjs',
+]);
 
 const root = path.resolve(import.meta.dirname, '..');
 const tsc = path.join(path.dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc');
