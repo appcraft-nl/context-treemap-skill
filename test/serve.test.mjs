@@ -9,6 +9,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { besideState } from '../scripts/lib/instance.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '..', 'scripts', 'context-treemap.mjs');
@@ -401,7 +402,7 @@ test('the server restarts by itself when its script changes, and tells the page 
 
     // A save that doesn't parse leaves the server running.
     appendFileSync(script, '\nthis is not ( javascript\n');
-    await until(() => readFileSync(statePath.replace(/\.json$/, '.log'), 'utf8').includes('did not start a server'));
+    await until(() => readFileSync(besideState(statePath, '.log'), 'utf8').includes('did not start a server'));
     assert.equal(pid(), first, 'a broken script keeps the old server');
     assert.equal((await get(url + 'summary')).status, 200);
 
