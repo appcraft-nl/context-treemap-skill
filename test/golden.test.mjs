@@ -319,14 +319,14 @@ test('a server /context does not list still shows with the tools the first reque
   assert.ok(studio && studio.value > 0, JSON.stringify(loaded));
   // Its size is an estimate, marked as one, and corrected by how /context's sizes compare with the estimate for the
   // tools it did size: here create_note, the one other tool the request sent in full.
-  assert.equal(studio.estimated, 1);
+  assert.equal(studio.estimatedTools, 1);
   const heaviest = section(data, 'Heaviest loaded MCP tools').rows;
   const tool = heaviest.find((r) => r.ref === 'tool:mcp__studio__publish');
   const note = heaviest.find((r) => r.title === 'mcp__claude_ai_Notes__create_note');
   const ratio = note.value / data.details['tool:mcp__claude_ai_Notes__create_note'].tokens;
   assert.notEqual(ratio, 1);
   assert.equal(tool.value, Math.round(data.details['tool:mcp__studio__publish'].tokens * ratio));
-  assert.equal(tool.estimated, 1);
+  assert.equal(tool.estimatedTools, 1);
   // The page and the summary mark it in one place each.
   assert.match(summary, /- studio · 1 tools: ≈\S+ \(studio: estimated, because \/context did not list this server\)/);
 });

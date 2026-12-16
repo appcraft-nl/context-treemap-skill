@@ -129,7 +129,7 @@ function findUnused(history, servers, { skills, tables, mcp }) {
  * @returns {Row}
  */
 const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(name) + ' · ' + tools + ' tools', title, value, ref: serverRef(name), tools });
-// A sidebar row's size and hover text, as the page and the summary show them, from its flags: `estimated`, the number
+// A sidebar row's size and hover text, as the page and the summary show them, from its flags: `estimatedTools`, the number
 // of tools sized from their definitions because /context did not list them; `unsized`, the number of tools of unknown
 // size, not in `value`; `ifLoaded`, a deferred size (what loading every tool would cost). `tools` is a server row's
 // tool count. The page gets these functions as they are.
@@ -138,7 +138,7 @@ const serverRow = (name, tools, value, title = name) => ({ name: serverLabel(nam
  * @returns {string}
  */
 export const rowSize = (r) => (r.unsized && r.unsized === r.tools ? 'unknown'
-  : (r.estimated ? '≈' : r.unsized ? '≥' : '') + fmt(r.value) + (r.ifLoaded ? ' if loaded' : ''));
+  : (r.estimatedTools ? '≈' : r.unsized ? '≥' : '') + fmt(r.value) + (r.ifLoaded ? ' if loaded' : ''));
 /**
  * @param {Row} r
  * @param {number} n
@@ -150,7 +150,7 @@ export const rowTools = (r, n) => (!r.tools ? 'this tool' : n === r.tools ? 'thi
  * @returns {string}
  */
 export const rowTitle = (r) => (r.title || r.name)
-  + (r.estimated ? ': estimated, because /context did not list ' + rowTools(r, r.estimated) : '')
+  + (r.estimatedTools ? ': estimated, because /context did not list ' + rowTools(r, r.estimatedTools) : '')
   + (!r.unsized ? '' : r.unsized === r.tools ? ': size unknown, because /context did not list this server'
     : ': /context gave no size for ' + rowTools(r, r.unsized));
 const NOTES = {
@@ -390,7 +390,7 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
   add('Not in context', 210, catRows(outOfContext), 'Room left in the window, and tools that are available but not loaded. None of this counts toward the total.', { copyOfNodes: true, off: true });
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
-      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves([g]), ref: g.ref })) : [/** @type {Row} */ (/** @type {unknown} */ (m))])).sort(byValue); // a bucket leaf, as it is
+      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves([g]), ref: g.ref })) : [{ name: m.name, value: m.value }])).sort(byValue); // a bucket
     add('Messages', 330, rows, live.exact
       ? 'This conversation so far. The total is exact; how it divides over these rows is a close estimate.'
       : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
@@ -404,13 +404,13 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
   const serverRows = (pick) => servers.map((s) => ({ s, tools: pick(s) })).filter((x) => x.tools.length)
     .map(({ s, tools }) => {
       const n = tools.filter((t) => t.estimated).length;
-      return { ...serverRow(s.name, tools.length, sum(tools)), ...(n && { estimated: n }) };
+      return { ...serverRow(s.name, tools.length, sum(tools)), ...(n && { estimatedTools: n }) };
     }).sort(byValue);
   /**
    * @param {(s: McpServer) => McpTool[]} pick
    * @returns {Row[]}
    */
-  const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full, ...(t.estimated && { estimated: 1 }) })))
+  const toolRows = (pick) => servers.flatMap((s) => pick(s).map((t) => ({ name: t.name + ' (' + s.name.replace(/^claude_ai_/, '') + ')', title: t.full, value: t.value, ref: 'tool:' + t.full, ...(t.estimated && { estimatedTools: 1 }) })))
     .sort(byValue).slice(0, 20);
   if (mcp.listsAll && !split) {
     add('MCP tool schemas by server', 12, serverRows(listedTools), 'What all of each server\'s tools would take up if loaded. Most tools are deferred: only their name is in context until Claude needs one, so removing a server saves much less than this.');
@@ -424,9 +424,8 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
     'Servers whose tools are loaded only when Claude needs them. Sizes are what all their tools would take up if loaded; right now only the names are in context, so removing one saves little.');
     if (split) add('Heaviest deferred MCP tools', 24, toolRows((s) => s.deferred.tools), 'Size if loaded. Right now only the name is in context.');
   }
-  // The skill leaves as they are; none is `estimated` (a TreeNode flag, a count in a Row).
   add('Heaviest skills', 55, skills.flatMap((g) => g.children.filter((c) => !c.unlisted))
-    .map((c) => /** @type {Row} */ (/** @type {unknown} */ ({ ...c, ref: skillRef(c.full) }))).sort(byValue).slice(0, 12));
+    .map((c) => ({ name: c.name, value: c.value, ref: skillRef(c.full) })).sort(byValue).slice(0, 12));
   if (history) sections.push(...usageSections(history, findUnused(history, servers, ctx), skillRef, !split && mcp.guessed));
   return sections;
 }

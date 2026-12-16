@@ -310,7 +310,7 @@ test('a server `claude -p /context` missed is sized by a later run in the backgr
     const events = subscribe(url + 'events');
     const acme = (m) => m.sidebar.find((s) => s.title === 'Loaded MCP tools by server')?.rows.find((r) => r.name.startsWith('acme'));
     let model = await events.next();
-    while (acme(model)?.estimated) model = await events.next();
+    while (acme(model)?.estimatedTools) model = await events.next();
     assert.equal(acme(model).value, 1700, JSON.stringify(acme(model))); // fetch and search, as /context sizes them
     assert.match((await get(url + 'summary')).body, /- acme · 2 tools: 1\.7k\n/);
     events.close();

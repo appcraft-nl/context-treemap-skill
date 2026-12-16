@@ -353,23 +353,19 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         }
       ]
@@ -808,28 +804,23 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         },
         {
           "name": "other-skill",
-          "full": "other-skill",
           "value": 50
         }
       ]
@@ -1317,13 +1308,11 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "rows": [
         {
           "name": "Images",
-          "value": 1691,
-          "content": "bucket:Images"
+          "value": 1691
         },
         {
           "name": "Your messages & commands",
-          "value": 763,
-          "content": "bucket:Your messages & commands"
+          "value": 763
         },
         {
           "name": "Tool calls › acme",
@@ -1339,8 +1328,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "Claude's replies",
-          "value": 315,
-          "content": "bucket:Claude's replies"
+          "value": 315
         },
         {
           "name": "Tool calls › built-in",
@@ -1349,8 +1337,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "Thinking",
-          "value": 100,
-          "content": "bucket:Thinking"
+          "value": 100
         },
         {
           "name": "Tool calls › skills",
@@ -1359,8 +1346,7 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
         },
         {
           "name": "System reminders & attachments",
-          "value": 49,
-          "content": "bucket:System reminders & attachments"
+          "value": 49
         }
       ]
     },
@@ -1453,28 +1439,23 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         },
         {
           "name": "other-skill",
-          "full": "other-skill",
           "value": 50
         }
       ]
@@ -1911,13 +1892,11 @@ exports[`live session with API usage (exact split) 1`] = `
       "rows": [
         {
           "name": "Images",
-          "value": 1691,
-          "content": "bucket:Images"
+          "value": 1691
         },
         {
           "name": "Your messages & commands",
-          "value": 763,
-          "content": "bucket:Your messages & commands"
+          "value": 763
         },
         {
           "name": "Tool calls › acme",
@@ -1933,8 +1912,7 @@ exports[`live session with API usage (exact split) 1`] = `
         },
         {
           "name": "Claude's replies",
-          "value": 315,
-          "content": "bucket:Claude's replies"
+          "value": 315
         },
         {
           "name": "Tool calls › built-in",
@@ -1943,8 +1921,7 @@ exports[`live session with API usage (exact split) 1`] = `
         },
         {
           "name": "Thinking",
-          "value": 100,
-          "content": "bucket:Thinking"
+          "value": 100
         },
         {
           "name": "Tool calls › skills",
@@ -1953,8 +1930,7 @@ exports[`live session with API usage (exact split) 1`] = `
         },
         {
           "name": "System reminders & attachments",
-          "value": 49,
-          "content": "bucket:System reminders & attachments"
+          "value": 49
         }
       ]
     },
@@ -2044,23 +2020,19 @@ exports[`live session with API usage (exact split) 1`] = `
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         }
       ]
@@ -2544,13 +2516,11 @@ exports[`live session with a recorded first request (start split from api-reques
       "rows": [
         {
           "name": "Images",
-          "value": 1691,
-          "content": "bucket:Images"
+          "value": 1691
         },
         {
           "name": "Your messages & commands",
-          "value": 784,
-          "content": "bucket:Your messages & commands"
+          "value": 784
         },
         {
           "name": "Tool calls › acme",
@@ -2566,8 +2536,7 @@ exports[`live session with a recorded first request (start split from api-reques
         },
         {
           "name": "Claude's replies",
-          "value": 315,
-          "content": "bucket:Claude's replies"
+          "value": 315
         },
         {
           "name": "Tool calls › built-in",
@@ -2576,8 +2545,7 @@ exports[`live session with a recorded first request (start split from api-reques
         },
         {
           "name": "Thinking",
-          "value": 100,
-          "content": "bucket:Thinking"
+          "value": 100
         },
         {
           "name": "Tool calls › skills",
@@ -2586,8 +2554,7 @@ exports[`live session with a recorded first request (start split from api-reques
         },
         {
           "name": "System reminders & attachments",
-          "value": 49,
-          "content": "bucket:System reminders & attachments"
+          "value": 49
         }
       ]
     },
@@ -2677,24 +2644,20 @@ exports[`live session with a recorded first request (start split from api-reques
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350,
           "ref": "skill:pdf-tools"
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         }
       ]
@@ -3251,8 +3214,7 @@ exports[`live session without usage (estimated split) 1`] = `
       "rows": [
         {
           "name": "Images",
-          "value": 1500,
-          "content": "bucket:Images"
+          "value": 1500
         },
         {
           "name": "Tool calls › acme",
@@ -3262,23 +3224,19 @@ exports[`live session without usage (estimated split) 1`] = `
         },
         {
           "name": "Your messages & commands",
-          "value": 409,
-          "content": "bucket:Your messages & commands"
+          "value": 409
         },
         {
           "name": "System reminders & attachments",
-          "value": 41,
-          "content": "bucket:System reminders & attachments"
+          "value": 41
         },
         {
           "name": "Claude's replies",
-          "value": 35,
-          "content": "bucket:Claude's replies"
+          "value": 35
         },
         {
           "name": "Thinking",
-          "value": 18,
-          "content": "bucket:Thinking"
+          "value": 18
         },
         {
           "name": "Tool calls › skills",
@@ -3384,23 +3342,19 @@ exports[`live session without usage (estimated split) 1`] = `
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         }
       ]
@@ -3793,28 +3747,23 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         },
         {
           "name": "other-skill",
-          "full": "other-skill",
           "value": 50
         }
       ]
@@ -4204,23 +4153,19 @@ exports[`saved interactive /context output 1`] = `
       "rows": [
         {
           "name": "demo-skill",
-          "full": "demo-skill",
           "value": 400,
           "ref": "skill:demo-skill"
         },
         {
           "name": "pdf-tools",
-          "full": "pdf-tools",
           "value": 350
         },
         {
           "name": "plugin-x:lint",
-          "full": "plugin-x:lint",
           "value": 250
         },
         {
           "name": "idle-skill",
-          "full": "idle-skill",
           "value": 150
         }
       ]

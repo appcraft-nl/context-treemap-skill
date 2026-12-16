@@ -289,12 +289,11 @@ export interface Row {
   /** A server row's tool count. */
   tools?: number;
   /** How many of its tools were sized from their definitions. */
-  estimated?: number;
+  estimatedTools?: number;
   /** How many of its tools have no known size (not in `value`). */
   unsized?: number;
   /** `value` is what loading every tool would cost. */
   ifLoaded?: boolean;
-  source?: string;
 }
 export interface Section {
   title?: string;
