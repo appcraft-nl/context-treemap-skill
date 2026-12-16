@@ -30,13 +30,12 @@ declare global {
   interface Leaf { node: PageNode; x: number; y: number; w: number; h: number; sx: number[]; sy: number[] }
   type ContentRow = Model.ContentRow;
   type ContentItem = Model.ContentItem;
-  /** The open tile (see `view` in client.js). */
-  interface ContentView {
+  /** The open tile (see `view` in client.js): its list once it came (`status` null), else why there is none. */
+  type ContentView = ContentViewBase & ({ status: null; list: ContentRow[] } | { status: 'loading' | 'error' | 'empty'; list: null });
+  interface ContentViewBase {
     key: string;
-    title?: string;
+    title: string;
     ref?: string;
-    list: ContentRow[] | null;
-    status: 'loading' | 'error' | 'empty' | null;
     raw: string | null;
     sel: number | null;
     cache: Map<string, ContentItem>;

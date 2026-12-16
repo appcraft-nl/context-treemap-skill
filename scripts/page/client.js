@@ -255,10 +255,15 @@ function zoomTarget(lf) {
 }
 // A node opens the details its ref names, or on the live page the content the server holds for it (which comes first).
 /**
+ * @param {string | null | undefined} ref
+ * @returns {Detail | undefined}
+ */
+const detailOf = (ref) => (ref ? DATA.details[ref] : undefined);
+/**
  * @param {NodeBase | null | undefined} n
  * @returns {n is NodeBase}
  */
-const hasDetail = (n) => !!((LIVE && n?.content) || DATA.details[/** @type {string} */ (n?.ref)]);
+const hasDetail = (n) => !!((LIVE && n?.content) || detailOf(n?.ref));
 // A click zooms one level towards the leaf; a leaf that can't zoom further opens its details, if it has any.
 /** @param {Leaf | undefined} lf */
 const clickTarget = (lf) => zoomTarget(lf) ?? (lf && hasDetail(lf.node) ? lf.node : null);
@@ -292,7 +297,7 @@ addEventListener('keydown', (e) => {
   if (!dlgEl.hidden) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
-  if (view || DATA.details[/** @type {string} */ (openRef)]) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
+  if (view || detailOf(openRef)) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
 function crumbs() {
   const el = byId('crumbs'); el.innerHTML = '';
@@ -342,7 +347,7 @@ function contextBar() {
     + seg(free, 'free') + seg(buffer, 'off', BUFFER_COLOR) + '</div>';
 }
 /** @param {string | undefined} ref */
-const refAttr = (ref) => (DATA.details[/** @type {string} */ (ref)] ? ' data-ref="' + esc(ref) + '"' : '');
+const refAttr = (ref) => (detailOf(ref) ? ' data-ref="' + esc(ref) + '"' : '');
 // A sidebar row `r` (see rowSize): name, size and a bar scaled to the section's largest value `mx`. An `off` row is
 // not tokens in context: dimmed, with an outlined, hatched bar. `attrs` go on the row's element.
 /**
@@ -371,15 +376,15 @@ function openDetail(ref) {
   if (ref) byId('side').scrollTop = 0;
 }
 function renderDetail() {
-  if (view) return renderContent();
-  const el = byId('detail'), d = DATA.details[/** @type {string} */ (openRef)];
+  if (view) return renderContent(view);
+  const el = byId('detail'), d = detailOf(openRef);
   if (!d) { el.innerHTML = ''; return; }
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(d.name) + '</h3>';
   el.innerHTML = head + (d.kind === 'skill' ? skillDetail(d) : d.kind === 'server' ? serverDetail(d) : toolDetail(d));
 }
 /** @param {ServerDetail} d */
 function serverDetail(d) {
-  const tools = d.tools.flatMap((t) => { const x = DATA.details['tool:' + t]; return x?.kind === 'tool' ? [x] : []; });
+  const tools = d.tools.flatMap((t) => { const x = detailOf('tool:' + t); return x?.kind === 'tool' ? [x] : []; });
   return '<p class="note">MCP server' + (d.id !== d.name ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
     + (d.instructions != null
       ? '<h4>Instructions · ≈' + fmt(d.tokens) + ' tokens</h4><p class="text">' + esc(d.instructions || '(empty)') + '</p>'
@@ -434,10 +439,11 @@ const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's
  * @param {string | undefined} ref
  */
 function openContent(key, title, ref) {
-  if (view?.key !== key) view = { key, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), shown: null, seq: 0 };
-  Object.assign(view, { title, ref }); openRef = null;
-  renderContent(); byId('side').scrollTop = 0;
-  openDialog();
+  if (view?.key === key) Object.assign(view, { title, ref });
+  else view = { key, title, ref, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), shown: null, seq: 0 };
+  openRef = null;
+  renderContent(view); byId('side').scrollTop = 0;
+  openDialog(view);
   refreshContent();
 }
 // Fetch the list again; re-render only when it changed, so reading isn't disturbed by live updates.
@@ -452,15 +458,16 @@ async function refreshContent() {
   v.raw = raw; v.list = raw != null ? JSON.parse(raw) : null;
   v.status = raw == null ? 'error' : v.list ? null : 'empty';
   const side = byId('side'), scroll = side.scrollTop;
-  renderContent(); side.scrollTop = scroll;
-  if (!dlgEl.hidden) renderDialog();
+  renderContent(v); side.scrollTop = scroll;
+  if (!dlgEl.hidden) renderDialog(v);
 }
-function renderContent() { // the sidebar summary
-  const v = /** @type {ContentView} */ (view), el = byId('detail');
+/** @param {ContentView} v */
+function renderContent(v) { // the sidebar summary
+  const el = byId('detail');
   const head = '<button class="close" title="Close (Esc)">×</button><h3>' + esc(v.title) + '</h3>'
-    + (DATA.details[/** @type {string} */ (v.ref)] ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
+    + (detailOf(v.ref) ? '<p class="note"><span class="link" data-ref="' + esc(v.ref) + '">What it is (description, schema)</span></p>' : '');
   if (v.status) { el.innerHTML = head + '<p class="note">' + STATUS[v.status] + '</p>'; return; }
-  const list = /** @type {ContentRow[]} */ (v.list), top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
+  const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
   el.innerHTML = head + '<p class="note">' + countLine(list) + ', as the tile counts them</p>'
     + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
     + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row({ name: x.summary || '#' + (x.i + 1), title: x.summary, value: x.tokens }, mx, ITEM_HUE, { attrs: ' data-item="' + x.i + '"' })).join('') : '');
@@ -471,31 +478,37 @@ const dlgEl = byId('dlg'), dsort = /** @type {HTMLSelectElement} */ (byId('dsort
 const dwrap = /** @type {HTMLInputElement} */ (byId('dwrap'));
 dsort.value = store('sort') === 'size' ? 'size' : 'time';
 dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // wrapped unless turned off
-dsort.onchange = () => { store('sort', dsort.value); renderDialog(true); };
+dsort.onchange = () => { store('sort', dsort.value); if (view) renderDialog(view, true); };
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
 byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
 byId('dlist').addEventListener('click', (e) => {
   const r = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-item]'));
-  if (r) select(Number(r.dataset.item));
+  if (r && view) select(view, Number(r.dataset.item));
 });
 const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : view.list) : []);
-/** @param {number} [item] */
-function openDialog(item) {
-  if (item != null) /** @type {ContentView} */ (view).sel = item;
+/**
+ * @param {ContentView} v
+ * @param {number} [item]
+ */
+function openDialog(v, item) {
+  if (item != null) v.sel = item;
   dlgEl.hidden = false; tip.style.display = 'none';
-  renderDialog(true);
+  renderDialog(v, true);
 }
 function closeDialog() { dlgEl.hidden = true; }
 // Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
-/** @param {boolean} [reveal] */
-function renderDialog(reveal) {
-  const v = /** @type {ContentView} */ (view), list = byId('dlist');
-  byId('dtitle').textContent = /** @type {string} */ (v.title);
-  byId('dnote').textContent = v.status ? STATUS[v.status] : countLine(/** @type {ContentRow[]} */ (v.list));
+/**
+ * @param {ContentView} v
+ * @param {boolean} [reveal]
+ */
+function renderDialog(v, reveal) {
+  const list = byId('dlist');
+  byId('dtitle').textContent = v.title;
+  byId('dnote').textContent = v.status ? STATUS[v.status] : countLine(v.list);
   if (v.status) { list.innerHTML = ''; byId('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
   const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
-  if (v.sel == null || !(/** @type {ContentRow[]} */ (v.list))[v.sel]) v.sel = items[0].i;
+  if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
   const scroll = list.scrollTop;
   list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
     + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
@@ -503,31 +516,35 @@ function renderDialog(reveal) {
     + bar(x.tokens, mx, ITEM_HUE) + '</div>').join('');
   list.scrollTop = scroll;
   if (reveal) list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
-  loadItem();
+  loadItem(v);
 }
-/** @param {number} i */
-function select(i) {
-  /** @type {ContentView} */ (view).sel = i;
+/**
+ * @param {ContentView} v
+ * @param {number} i
+ */
+function select(v, i) {
+  v.sel = i;
   for (const r of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#dlist .item'))) r.classList.toggle('sel', Number(r.dataset.item) === i);
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
-  loadItem();
+  loadItem(v);
 }
 // Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched again.
-async function loadItem() {
-  const v = /** @type {ContentView} */ (view), size = /** @type {ContentRow[]} */ (v.list)[/** @type {number} */ (v.sel)].tokens;
-  const id = v.sel + ':' + size, el = byId('dview');
+/** @param {ContentView} v */
+async function loadItem(v) {
+  const sel = v.sel;
+  if (v.status || sel == null) return;
+  const size = v.list[sel].tokens, id = sel + ':' + size, el = byId('dview');
   if (v.shown === id) return;
   v.shown = id;
-  if (!v.cache.has(id)) {
+  let item = v.cache.get(id);
+  if (!item) {
     el.innerHTML = '<p class="note">Loading…</p>';
-    let item = null;
-    try { const r = await fetch(contentUrl(v.key, v.sel)); if (r.ok) item = await r.json(); } catch {}
+    try { const r = await fetch(contentUrl(v.key, sel)); if (r.ok) item = await r.json(); } catch {}
     if (v !== view || v.shown !== id) return; // another tile or item was opened meanwhile
     if (!item) { el.innerHTML = '<p class="note">Could not load this item.</p>'; v.shown = null; return; }
     v.cache.set(id, item);
   }
-  const item = /** @type {ContentItem} */ (v.cache.get(id));
-  el.innerHTML = '<p class="sum">#' + (/** @type {number} */ (v.sel) + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+  el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
       ? '<div class="kv">' + (Object.entries(x.input).map(([k, val]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof val === 'string' ? val : JSON.stringify(val, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
       : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
@@ -538,11 +555,12 @@ function dialogKey(e) {
   if (e.key === 'Escape') { e.preventDefault(); return closeDialog(); }
   if (/** @type {Element} */ (e.target).closest?.('select, input')) return;
   const step = /** @type {Record<string, number>} */ ({ ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 })[e.key];
-  if (!step || !view?.list) return;
+  const v = view;
+  if (!step || !v?.list) return;
   e.preventDefault();
-  const items = ordered(), at = items.findIndex((x) => x.i === /** @type {ContentView} */ (view).sel);
+  const items = ordered(), at = items.findIndex((x) => x.i === v.sel);
   const next = items[Math.max(0, Math.min(items.length - 1, at + step))];
-  if (next) select(next.i);
+  if (next) select(v, next.i);
 }
 
 // A link that opens a local file or folder in the editor (DATA.editor is its URL scheme, e.g. vscode://file/<path>).
@@ -604,9 +622,9 @@ byId('side').addEventListener('click', (e) => {
     if (navigator.clipboard) navigator.clipboard.writeText(/** @type {string} */ (copy.dataset.copy)).then(() => { copy.textContent = 'Copied'; }, select); else select();
     return;
   }
-  if (at('[data-dialog]')) return openDialog();
+  if (at('[data-dialog]')) return view && openDialog(view);
   const item = at('[data-item]');
-  if (item) return openDialog(Number(item.dataset.item));
+  if (item) return view && openDialog(view, Number(item.dataset.item));
   const cat = at('[data-cat]');
   if (cat) return openCategory(/** @type {string} */ (cat.dataset.cat));
   const r = at('[data-ref]');
