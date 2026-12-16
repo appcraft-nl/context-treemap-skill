@@ -149,7 +149,7 @@ The live server restarts by itself when any file under `scripts/` changes, and o
 
 ## Development
 
-The script runs as plain JavaScript and needs no install. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the JSDoc types in `scripts/` (shared shapes in `scripts/lib/types.d.ts`; the browser page has its own config in `scripts/page`)., with `strict` on.
+The script runs as plain JavaScript and needs no install. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the JSDoc types in `scripts/` (shared shapes in `scripts/lib/types.d.ts`; the browser page has its own config in `scripts/page`), with `strict` on.
 
 `npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.mjs.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests never read your real `~/.claude` or run `claude`.
 
@@ -157,4 +157,6 @@ The tests can't tell whether a new Claude Code release still matches the start s
 
 ## License
 
-[Apache License 2.0](LICENSE)
+Copyright 2026 Sander Hahn
+
+Licensed under the [Apache License 2.0](LICENSE).
