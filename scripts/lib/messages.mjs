@@ -1,7 +1,7 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
 import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
 import { byGroup, estTok, getOrInsert, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
-/** @import { AddLeaf, Attachment, Call, Detail, Entry, EntryItem, EstimateSplit, ExactSplit, FirstRequest, GroupedRow, Item, LateAttachment, Live, SplitItem, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
+/** @import { AddLeaf, Attachment, Call, CallStats, Detail, Entry, EntryItem, EstimateSplit, ExactSplit, FirstRequest, GroupedRow, Item, LateAttachment, Live, SplitItem, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its
@@ -207,7 +207,7 @@ function estimateSplit(entries, start) {
  * @returns {TreeNode[]}
  */
 function groupCalls(calls, filed) {
-  /** @type {Map<string, GroupedRow & { calls: number, input: number, result: number, max: number }>} */
+  /** @type {Map<string, CallStats & { group: string, name: string, full: string, ref: string }>} */
   const tools = new Map();
   for (const c of calls.values()) {
     if (!c.use) continue; // its tool_use is from before the last compaction
@@ -562,9 +562,8 @@ function fitStart(live, req) {
   live.startInfo = { version: req.version, agentTool: (req.shape.tools ?? []).some((t) => t.name === 'Agent' || t.name === 'Task') };
   live.details = details;
   // Leaves are scaled here, as a category may join leaves of the first request with those of later listings.
-  /** @type {Map<string, { value: number, leaves: TreeNode[], late?: boolean }>} */
-  /** @type {Map<string, { value: number, leaves: TreeNode[], late?: boolean }>} */
-  const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(/** @type {number} */ (l.value) * k) })) }]));
+  /** @type {Map<string, { value: number, leaves: GroupedRow[], late?: boolean }>} */
+  const cats = new Map(parts.map((p) => [p.name, { value: p.est * k, leaves: p.leaves.map((l) => ({ ...l, value: Math.round(l.value * k) })) }]));
   for (const p of parts) for (const x of p.items) { x.v = x.w * k; fileItem(filed, 'start:' + p.name, x); }
   const reminders = filed.get('bucket:' + REMINDERS) ?? [], late = reminders.filter((x) => x.late);
   /** @type {Map<string, number>} */

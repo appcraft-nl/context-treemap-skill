@@ -54,7 +54,7 @@ export const byValue = (a, b) => /** @type {number} */ (b.value) - /** @type {nu
  * @param {TreeNode[]} nodes
  * @returns {number}
  */
-export const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : /** @type {number} */ (n.value)), 0);
+export const sumLeaves = (nodes) => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : n.value), 0);
 /**
  * @param {string} name
  * @returns {string}
@@ -75,7 +75,7 @@ export function scaleTo(nodes, total) {
    * @param {N} n
    * @returns {N}
    */
-  const walk = (n) => (n.children ? { ...n, children: n.children.map(walk) } : { ...n, value: Math.round(/** @type {number} */ (n.value) * total / s) });
+  const walk = (n) => (n.children ? { ...n, children: n.children.map(walk) } : { ...n, value: Math.round(n.value * total / s) });
   return nodes.map(walk);
 }
 

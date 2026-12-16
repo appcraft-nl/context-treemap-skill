@@ -26,11 +26,20 @@ export interface Usage {
 export interface Tx { file: string | null; entries: Entry[] | null; offset: number; snapshotAt: number }
 
 // ---------- nodes ----------
-/** A treemap node: a leaf has a value, a group its children (whose values add up to the group's). */
-export interface TreeNode {
+/** A treemap node: a leaf has a value, a group its children (whose values add up to the group's). A tool call leaf
+ * also carries its CallStats. */
+export type TreeNode = LeafNode | CallNode | Group;
+export interface LeafNode extends NodeBase { value: number; children?: undefined; calls?: undefined }
+export interface CallNode extends NodeBase, CallStats { value: number; children?: undefined }
+/** A node with children: a group of leaves, as /context's detail tables become. A category has a value too. */
+export interface Group<C extends TreeNode = TreeNode> extends NodeBase { children: C[]; value?: number; calls?: undefined }
+/** A top-level node: a category, which always has a value. */
+export type CategoryNode = TreeNode & { value: number };
+/** Per tool, the calls of this conversation: how many, their inputs and results in tokens, and the largest call. */
+export interface CallStats { calls: number; input: number; result: number; max: number }
+/** What every node may carry. */
+export interface NodeBase {
   name: string;
-  value?: number;
-  children?: TreeNode[];
   /** The full name of a tool or skill (`name` may be shortened). */
   full?: string;
   /** The details id a click shows (`tool:…`, `server:…`, `skill:…`). */
@@ -44,16 +53,9 @@ export interface TreeNode {
   unlisted?: boolean;
   estimated?: boolean;
   late?: boolean;
-  /** Tool call groups: per tool, the number of calls and their tokens. */
-  calls?: number;
-  input?: number;
-  result?: number;
-  max?: number;
 }
-/** A row before byGroup puts it under its group. */
-export type GroupedRow = TreeNode & { group?: string };
-/** A node with children: a group of leaves, as /context's detail tables become. */
-export type Group = TreeNode & { children: TreeNode[] };
+/** A leaf before byGroup puts it under its group. */
+export type GroupedRow = (LeafNode | CallNode) & { group?: string };
 
 // ---------- /context ----------
 export interface More { count: number; value: number }
@@ -82,9 +84,9 @@ export interface Ctx {
   tables: Record<string, Table>;
   categories: Category[];
   windowSize: number;
-  skills: Group[];
-  memory: Group[];
-  agents: Group[];
+  skills: Group<LeafNode>[];
+  memory: Group<LeafNode>[];
+  agents: Group<LeafNode>[];
   mcp: McpModel;
   /** Full tool name -> its schema size, for every tool /context lists. */
   toolSize: Map<string, number>;
@@ -235,7 +237,7 @@ export interface ServerCost {
 /** Skills and servers in context that the scanned transcripts never used (findUnused). */
 export interface Unused {
   fired: { name: string; uses: number }[];
-  skills: (TreeNode & { source: string })[];
+  skills: (LeafNode & { source: string })[];
   servers: ServerCost[];
   unlistedSkills: number;
   unlistedServers: number;
@@ -272,7 +274,7 @@ export interface Data {
   header: (string | undefined)[];
   headerNotes: Record<string, string>;
   usage: string;
-  nodes: TreeNode[];
+  nodes: CategoryNode[];
   sidebar: Section[];
   details: Record<string, Detail>;
   /** URL scheme for opening skill folders, or null. */

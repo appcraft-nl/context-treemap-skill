@@ -5,7 +5,7 @@ import { LATE_NOTE, START_NOTES, START_VERIFIED_ON } from './messages.mjs';
 import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
 import { byGroup, byValue, estTok, fmt, getOrInsert, scaleTo, serverLabel, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
-/** @import { Category, Ctx, Data, History, Inputs, Live, LiveCategory, McpServer, McpTool, Row, Section, ServerCost, SkillRef, StartedLive, TreeNode, Unused } from './types.js' */
+/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
 // servers whose sizes mcpSplit estimates from the definitions.
@@ -302,16 +302,18 @@ const outOfContext = (name) => isDeferredCategory(name) || isEmptyCategory(name)
  * @param {Set<string>} counted tools already counted under MCP tools (liveCategories)
  * @param {SkillRef} skillRef
  * @param {Ctx} ctx
- * @returns {TreeNode}
+ * @returns {CategoryNode}
  */
 function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents }) {
-  const n = c.name, node = /** @type {TreeNode} */ ({ name: n, value: c.value, ...(c.content && { content: c.content }) });
+  const n = c.name;
+  /** @type {LeafNode} */
+  const node = { name: n, value: c.value, ...(c.content && { content: c.content }) };
   const startNote = live?.start && [START_NOTES[n], c.late && LATE_NOTE].filter(Boolean).join(' ');
   if (startNote) node.note = startNote;
   /**
    * @param {TreeNode[]} children
-   * @param {Partial<TreeNode>} [extra]
-   * @returns {TreeNode}
+   * @param {Partial<NodeBase>} [extra]
+   * @returns {CategoryNode}
    */
   const withChildren = (children, extra) => (children.length ? { ...node, ...extra, children: scaleTo(children, c.value) } : { ...node, ...extra });
   if (isDeferredCategory(n)) node.deferred = true;
@@ -388,7 +390,7 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
   add('Not in context', 210, catRows(outOfContext), 'Room left in the window, and tools that are available but not loaded. None of this counts toward the total.', { copyOfNodes: true, off: true });
   if (live) {
     const rows = messageParts(live).flatMap((m) => (m.children
-      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves(/** @type {TreeNode[]} */ (g.children)), ref: g.ref })) : [/** @type {Row} */ (/** @type {unknown} */ (m))])).sort(byValue); // a bucket leaf, as it is
+      ? m.children.map((g) => ({ name: 'Tool calls › ' + serverLabel(g.name), title: g.name, value: sumLeaves([g]), ref: g.ref })) : [/** @type {Row} */ (/** @type {unknown} */ (m))])).sort(byValue); // a bucket leaf, as it is
     add('Messages', 330, rows, live.exact
       ? 'This conversation so far. The total is exact; how it divides over these rows is a close estimate.'
       : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
@@ -446,7 +448,7 @@ function usageSections(history, u, skillRef, guessed) {
     { title: 'Unused skills', hue: 55,
       note: 'Installed skills not used ' + scope + '. The size is what each one adds to every session just by being listed.' + hint
         + (u.unlistedSkills ? ' ' + u.unlistedSkills + ' more skills could not be checked because /context did not list them; run with --fresh for the full list.' : ''),
-      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: /** @type {number} */ (s.value), ref: skillRef(s.full ?? s.name) })).sort(byValue) },
+      rows: u.skills.map((s) => ({ name: s.name + ' · ' + s.source, title: s.name, value: s.value, ref: skillRef(s.full ?? s.name) })).sort(byValue) },
     { title: 'Unused MCP servers', hue: 12,
       note: 'Connected servers whose tools were not called ' + scope + '. The size is roughly what each one costs every session: the full definitions of its loaded tools plus the names of the rest'
         + (guessed ? ' (this /context output does not say which tools are loaded, so all count as deferred)' : '')
@@ -523,8 +525,8 @@ export function buildData(live, inputs) {
  * @returns {string}
  */
 export function summary({ header, usage, nodes, sidebar }) {
-  /** @param {TreeNode} n */
-  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: /** @type {number} */ (n.value), ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
+  /** @param {CategoryNode} n */
+  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
   const [model, ...rest] = header; // the used total goes after the model, as the header had it before the context bar
   const out = ['# Context treemap', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
     '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];

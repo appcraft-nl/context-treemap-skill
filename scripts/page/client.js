@@ -35,7 +35,7 @@ function buildTree() {
    */
   const sumOf = (node) => node.children ? (node.value = node.children.reduce((s, c) => s + sumOf(c), 0)) : node.value;
   sumOf(root);
-  (function prune(n) { if (n.children) { n.children = n.children.filter((c) => c.value > 0); n.children.forEach(prune); } })(root);
+  (/** @param {PageNode} n */ function prune(n) { if (n.children) { n.children = n.children.filter((c) => c.value > 0); n.children.forEach(prune); } })(root);
   /** @type {PageNode[]} */ (root.children).forEach((c, i) => { c.faded = !!c.deferred; const h = hueFor(c.name, i); (function paint(n, d, hue) { n.hue = hue; n.depth = d; n.children?.forEach((k, j) => { k.parent = n; k.faded = n.faded || k.deferred; paint(k, d + 1, d === 1 && k.children ? hue + ((j % 6) - 2.5) * 16 : hue); }); })(c, 1, h); c.parent = root; });
   return root;
 }
@@ -254,12 +254,15 @@ function zoomTarget(lf) {
   return next?.children ? next : null;
 }
 // A node opens the details its ref names, or on the live page the content the server holds for it (which comes first).
-/** @param {TreeNode | null | undefined} n */
+/**
+ * @param {NodeBase | null | undefined} n
+ * @returns {n is NodeBase}
+ */
 const hasDetail = (n) => !!((LIVE && n?.content) || DATA.details[/** @type {string} */ (n?.ref)]);
 // A click zooms one level towards the leaf; a leaf that can't zoom further opens its details, if it has any.
 /** @param {Leaf | undefined} lf */
 const clickTarget = (lf) => zoomTarget(lf) ?? (lf && hasDetail(lf.node) ? lf.node : null);
-/** @param {TreeNode} n */
+/** @param {NodeBase} n */
 const openNode = (n) => (LIVE && n.content ? openContent(n.content, n.full || n.name, n.ref) : openDetail(n.ref));
 canvas.addEventListener('mousemove', (e) => {
   const lf = leafAt(e);
@@ -268,8 +271,8 @@ canvas.addEventListener('mousemove', (e) => {
   const n = lf.node, total = tree.value;
   const trail = path(n).slice(1).map((c) => c.name).join(' › ');
   const note = path(n).map((c) => c.note).filter(Boolean)[0];
-  const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(/** @type {number} */ (n.result)) + ' · inputs ≈' + fmt(/** @type {number} */ (n.input))
-    + ' · largest call ≈' + fmt(/** @type {number} */ (n.max)) : '';
+  const callInfo = n.calls ? '<br>' + n.calls + ' calls · results ≈' + fmt(n.result) + ' · inputs ≈' + fmt(n.input)
+    + ' · largest call ≈' + fmt(n.max) : '';
   tip.innerHTML = '<b>' + esc(n.full || n.name) + '</b>' + (n.calls ? '≈' : '') + fmt(n.value) + ' tokens · ' + (100 * n.value / total).toFixed(1) + '% of view' + callInfo
     + '<br><span>' + esc(trail) + '</span>' + (note ? '<br><span>' + esc(note) + '</span>' : '')
     + (!zoomTarget(lf) && hasDetail(n) ? '<br><span>' + (LIVE && n.content ? 'Click to see what it holds' : 'Click for details') + '</span>' : '');
@@ -282,7 +285,7 @@ canvas.addEventListener('click', (e) => {
   const lf = leafAt(e), target = zoomTarget(lf);
   if (target) go(target);
   const n = target ?? lf?.node;
-  if (hasDetail(n)) openNode(/** @type {PageNode} */ (n)); // zooming into a server or a start category shows it too
+  if (hasDetail(n)) openNode(n); // zooming into a server or a start category shows it too
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
@@ -317,7 +320,7 @@ function panels() {
 // The whole window as one bar: the categories in context, largest first and in their treemap colors, then the free
 // space left empty and the autocompact buffer hatched like the rows not in context. Deferred categories take no room.
 function contextBar() {
-  const nodes = /** @type {(TreeNode & { value: number })[]} */ (DATA.nodes); // categories, which all have a value
+  const nodes = DATA.nodes;
   const inContext = nodes.filter((n) => !n.deferred && !n.empty && n.value > 0); // in treemap order, for hueFor
   const used = [...inContext].sort((a, b) => b.value - a.value);
   /** @param {string} name */

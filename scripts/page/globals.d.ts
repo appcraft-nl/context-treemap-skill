@@ -5,9 +5,12 @@ declare global {
   type Data = Model.Data;
   type Detail = Model.Detail;
   type Row = Model.Row;
-  type TreeNode = Model.TreeNode;
-  /** A node as the page lays it out (buildTree), which sets every value and depth. */
-  interface PageNode extends TreeNode {
+  type NodeBase = Model.NodeBase;
+  type CategoryNode = Model.CategoryNode;
+  type CallStats = Model.CallStats;
+  /** A node as the page lays it out (buildTree), which sets every value and depth; a tool call leaf has its CallStats. */
+  type PageNode = PageNodeBase & ({ calls?: undefined } | CallStats);
+  interface PageNodeBase extends Model.NodeBase {
     value: number;
     children?: PageNode[];
     parent?: PageNode;

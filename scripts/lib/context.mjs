@@ -2,7 +2,7 @@
 import { exec, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { byGroup, getOrInsert, num } from './util.mjs';
-/** @import { Category, Ctx, Group, McpModel, McpServer, McpTool, Table } from './types.js' */
+/** @import { Category, Ctx, Group, LeafNode, McpModel, McpServer, McpTool, Table } from './types.js' */
 
 // The output of `claude -p /context`, a promise.
 /** @returns {Promise<string>} */
@@ -71,11 +71,11 @@ export function contextModel(text) {
  * @param {string} groupKey
  * @param {string} nameKey
  * @param {(name: string) => string} [label]
- * @returns {Group[]}
+ * @returns {Group<LeafNode>[]}
  */
 function grouped(table, groupKey, nameKey, label = (s) => s) {
   if (!table) return [];
-  const groups = /** @type {Group[]} */ (byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[table.tokens]) }))));
+  const groups = /** @type {Group<LeafNode>[]} */ (byGroup(table.rows.map((r) => ({ group: r[groupKey] || 'other', name: label(r[nameKey]), full: r[nameKey], value: num(r[table.tokens]) }))));
   if (table.more) groups.push({ name: 'not listed', children: [{ name: table.more.count + ' more', value: table.more.value, unlisted: true }] });
   return groups;
 }
