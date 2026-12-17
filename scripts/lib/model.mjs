@@ -155,7 +155,7 @@ const NOTES = {
  * @param {Inputs} inputs
  * @returns {{ cats: LiveCategory[], used: number, counted: Set<string>, warnings?: string[] }}
  */
-function liveCategories(live, { ctx, tx, agent, earlier }) {
+function liveCategories(live, { ctx, tx, foreign }) {
   const { categories, mcp, toolSize, loadedTools, windowSize } = ctx;
   const loaded = [...live.loaded].map(([full, l]) => ({ full, at: l.at, value: Math.round(l.value ?? toolSize.get(full) ?? 0) })).filter((t) => t.value);
   // "Tools loaded this session" holds everything ToolSearch loaded since the last compaction, whenever /context ran.
@@ -199,13 +199,12 @@ function liveCategories(live, { ctx, tx, agent, earlier }) {
       } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - live.total - categoryValue(ctx, 'Autocompact buffer')) });
       else out.push(c);
     }
-    // A subagent's first request need not list what the session's does (its tools and listings are its own), and an
-    // earlier session's what this one's /context does.
-    return { cats: out, used: live.total, counted: new Set(), warnings: agent || earlier ? [] : startWarnings(live, ctx) };
+    // Another transcript's first request (a subagent's, an earlier session's) need not list what /context does.
+    return { cats: out, used: live.total, counted: new Set(), warnings: foreign ? [] : startWarnings(live, ctx) };
   }
   for (const c of cats) {
     if (c.name === 'Messages') {
-      if (atStart) out.push({ name: agent || earlier ? 'At start' : 'Other at start', value: atStart });
+      if (atStart) out.push({ name: foreign ? 'At start' : 'Other at start', value: atStart });
       out.push({ ...c, value: msgs, parts });
       if (loadedTotal) out.push({ name: 'Tools loaded this session', value: loadedTotal, loaded });
     } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - used - categoryValue(ctx, 'Autocompact buffer')) });
@@ -503,7 +502,7 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
 function otherInputs(inputs, own) {
   const { ctx } = inputs;
   return {
-    ...inputs, history: null, sessionFile: own.tx.file, freshFlag: true, skillListing: inputs.skillListing ?? ctx.skills, ...own,
+    ...inputs, history: null, sessionFile: own.tx.file, freshFlag: true, foreign: true, skillListing: inputs.skillListing ?? ctx.skills, ...own,
     ctx: { ...ctx, meta: {}, categories: ctx.categories.filter((c) => c.name === 'Messages' || isEmptyCategory(c.name)), skills: [],
       mcp: { listsAll: false, guessed: false, servers: [], moreTools: null, moreServers: null } },
   };
@@ -524,7 +523,7 @@ export const agentInputs = (t, inputs, picker) => otherInputs(inputs, { tx: t.tx
  * @param {Picker} picker the picker, from the current session's page model
  * @returns {Inputs}
  */
-export const earlierInputs = (id, { tx, agents }, inputs, picker) => otherInputs(inputs, { tx, agents, agent: null, earlier: id, picker });
+export const earlierInputs = (id, { tx, agents }, inputs, picker) => otherInputs(inputs, { tx, agents, earlier: id, picker });
 
 // The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
 // Everything from /context and the history scan is fixed; only `live` changes as the session goes on.

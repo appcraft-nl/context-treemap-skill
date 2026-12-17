@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { contentOf, jsonlFiles, projectDir, projectsRoot } from './transcript.mjs';
+import { commandOf, contentOf, jsonlFiles, projectDir, projectsRoot } from './transcript.mjs';
 import { skillOf, toolGroup } from './util.mjs';
 /** @import { History } from './types.js' */
 
@@ -32,8 +32,8 @@ export function scanHistory(scope, days) {
         if (since && o.timestamp && Date.parse(o.timestamp) < since) continue;
         if (isCommand && o.type === 'user') {
           const text = typeof o.message?.content === 'string' ? o.message.content : JSON.stringify(o.message?.content ?? '');
-          const cm = text.match(/<command-name>\/?([^<]+)<\/command-name>/);
-          if (cm) count(commands, cm[1]);
+          const command = commandOf(text);
+          if (command) count(commands, command.name);
         }
         if (o.type !== 'assistant') continue;
         for (const b of contentOf(o)) {

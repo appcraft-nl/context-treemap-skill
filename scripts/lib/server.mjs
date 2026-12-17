@@ -31,8 +31,8 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   if (follow && follow !== tx.file && existsSync(follow)) {
     readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); inputs.agents = trackAgents(tx.file);
   }
-  // Each page's event stream, and the view it shows (see /events).
-  /** @type {Map<ServerResponse, View>} */
+  // Each page's event stream, and the key of the view it shows (see /events, keyOf).
+  /** @type {Map<ServerResponse, string>} */
   const clients = new Map();
   // The project's earlier sessions, for the picker; listed again as transcripts are added (see update).
   const earlierSessions = sessionLister();
@@ -50,12 +50,25 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   // The encoded model of each view a page shows, by its key: the session's, and each other one while a page shows it.
   /** @param {View} v */
   const keyOf = (v) => JSON.stringify([v.session, v.agent]);
+  /**
+   * @param {string} key
+   * @returns {View}
+   */
+  const viewAtKey = (key) => { const [session, agent] = JSON.parse(key); return { session, agent }; };
   const MAIN = keyOf({ session: null, agent: null });
   /** @type {Map<string, [string, string]>} */
   const views = new Map([[MAIN, encode(data)]]);
-  // The earlier sessions pages show, each read once (readEarlier): they no longer change.
-  /** @type {Map<string, ReturnType<typeof readEarlier>>} */
+  // The earlier sessions pages show, each read once (readEarlier), with the page model of each of its views that a
+  // page asked for, built once (null: an agent it doesn't have): they no longer change, but for the picker.
+  /** @type {Map<string, ReturnType<typeof readEarlier> & { models: Map<string | null, Data | null> }>} */
   const earlier = new Map();
+  /** @param {string} id */
+  function earlierOf(id) {
+    if (!inputs.sessions?.some((s) => s.id === id)) return null;
+    let e = earlier.get(id);
+    if (!e) { try { e = { ...readEarlier(join(dirname(tx.file), id + '.jsonl')), models: new Map() }; } catch { return null; } earlier.set(id, e); }
+    return e;
+  }
   /** @returns {Picker} */
   const picker = () => ({ main: data.main, agents: data.agents, sessions: data.sessions });
   // What a view shows and the inputs of its page model, or null for a session the picker doesn't list or an agent its
@@ -67,11 +80,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   function source(v) {
     let session = { live, inputs };
     if (v.session != null) {
-      const id = v.session;
-      if (!inputs.sessions?.some((s) => s.id === id)) return null;
-      let e = earlier.get(id);
-      if (!e) { try { e = readEarlier(join(dirname(tx.file), id + '.jsonl')); } catch { return null; } earlier.set(id, e); }
-      session = { live: e.live, inputs: earlierInputs(id, e, inputs, picker()) };
+      const e = earlierOf(v.session);
+      if (!e) return null;
+      session = { live: e.live, inputs: earlierInputs(v.session, e, inputs, picker()) };
     }
     if (v.agent == null) return session;
     const t = session.inputs.agents.find((a) => a.agent.id === v.agent);
@@ -83,15 +94,21 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
    */
   const viewModel = (v) => {
     if (v.session == null && v.agent == null) return data;
-    const s = source(v);
-    return s && buildData(s.live, s.inputs).data;
+    /** @returns {Data | null} */
+    const build = () => { const s = source(v); return s && buildData(s.live, s.inputs).data; };
+    if (v.session == null) return build();
+    const e = earlierOf(v.session);
+    if (!e) return null;
+    let model = e.models.get(v.agent);
+    if (model === undefined) e.models.set(v.agent, model = build());
+    return model && { ...model, ...picker() };
   };
   /** @param {URLSearchParams} q */
   const viewAt = (q) => ({ session: q.get('session') || null, agent: q.get('agent') || null });
   /** @type {NodeJS.Timeout | undefined} */
   let idle;
   /** @param {ServerResponse} res */
-  const viewOf = (res) => { const v = clients.get(res); return views.get(v ? keyOf(v) : MAIN); };
+  const viewOf = (res) => views.get(clients.get(res) ?? MAIN);
   /** @param {ServerResponse} res */
   const send = (res) => { const v = viewOf(res); if (v) res.write('data: ' + v[0] + '\n\n'); };
   /** @param {ServerResponse} res */
@@ -117,7 +134,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       if (!views.has(key)) return res.writeHead(404).end(); // the page goes back to the session
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('event: build\ndata: ' + JSON.stringify(build) + '\n\n'); // a page from another version reloads
-      clients.set(res, view); keepAlive();
+      clients.set(res, key); keepAlive();
       sendDetails(res); send(res); // the page may be older than the model
       req.on('close', () => { clients.delete(res); keepAlive(); });
     } else res.writeHead(404).end();
@@ -195,22 +212,22 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   // listed) end: the page reconnects, gets a 404 and goes back to the session.
   function publish() {
     ({ data, restart: stale } = buildData(live, inputs));
-    /** @type {Map<string, View>} */
-    const shown = new Map([[MAIN, { session: null, agent: null }], ...[...clients.values()].map((v) => /** @type {[string, View]} */ ([keyOf(v), v]))]);
+    const shown = new Set([MAIN, ...clients.values()]);
     for (const key of views.keys()) if (!shown.has(key)) views.delete(key);
-    for (const id of earlier.keys()) if (![...shown.values()].some((v) => v.session === id)) earlier.delete(id);
-    for (const [key, view] of shown) {
-      const model = viewModel(view), before = views.get(key);
+    const sessionsShown = new Set([...shown].map((key) => viewAtKey(key).session));
+    for (const id of earlier.keys()) if (!sessionsShown.has(id)) earlier.delete(id);
+    for (const key of shown) {
+      const model = viewModel(viewAtKey(key)), before = views.get(key);
       if (!model) {
         views.delete(key);
-        for (const [res, at] of clients) if (keyOf(at) === key) { clients.delete(res); res.end(); }
+        for (const [res, at] of clients) if (at === key) { clients.delete(res); res.end(); }
         keepAlive();
         continue;
       }
       const [next, nextDetails] = encode(model);
       views.set(key, [next, nextDetails]);
       for (const [res, at] of clients) {
-        if (keyOf(at) !== key) continue;
+        if (at !== key) continue;
         if (nextDetails !== before?.[1]) sendDetails(res);
         if (next !== before?.[0]) send(res);
       }

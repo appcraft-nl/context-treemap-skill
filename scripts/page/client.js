@@ -454,7 +454,7 @@ const store = (k, v) => { // the page's settings in localStorage: read with one 
  * @param {number | null} [item]
  */
 const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '')
-  + (shownSession || shownAgent ? '&' + viewValue(shownSession, shownAgent) : '');
+  + (shownView() && '&' + shownView());
 /** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 /** @param {ContentRow[]} list */
@@ -698,7 +698,7 @@ renderDetail();
 /** @param {PageNode} n */
 const names = (n) => path(n).slice(1).map((c) => c.name);
 /** @param {string[]} p */
-const hashFor = (p) => '#' + new URLSearchParams({ ...(shownSession && { session: shownSession }), ...(shownAgent && { agent: shownAgent }), ...(p.length && { path: p.join('>') }) });
+const hashFor = (p) => { const q = new URLSearchParams(shownView()); if (p.length) q.set('path', p.join('>')); return '#' + q; };
 /**
  * @param {string[]} p
  * @returns {PageNode}
@@ -737,7 +737,7 @@ const retoggle = () => {
   if ((location.hash || '#') !== h) location.replace(h);
 };
 for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
-/** @type {HTMLSelectElement} */ (byId('agent')).onchange = (e) => showAgent(/** @type {HTMLSelectElement} */ (e.target).value || null);
+/** @type {HTMLSelectElement} */ (byId('agent')).onchange = (e) => { location.hash = '#' + /** @type {HTMLSelectElement} */ (e.target).value; }; // its view (viewValue)
 addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
@@ -749,7 +749,7 @@ function connect() {
   if (!LIVE) return;
   events?.close();
   const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
-  const stream = events = new EventSource('/events' + (shownSession || shownAgent ? '?' + viewValue(shownSession, shownAgent) : ''));
+  const stream = events = new EventSource('/events' + (shownView() && '?' + shownView()));
   /** @param {boolean} on */
   const connected = (on) => { live.classList.toggle('on', on && !shownSession); label.textContent = !on ? 'reconnecting' : shownSession ? 'not live' : 'live'; };
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
@@ -758,7 +758,7 @@ function connect() {
   let last = pending ? '' : JSON.stringify(model); // the model without its details, as the server sends it
   live.hidden = false;
   stream.onopen = () => connected(true);
-  stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && (shownSession || shownAgent)) showView(null, null); };
+  stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && shownView()) showView(null, null); };
   stream.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
   stream.addEventListener('details', (e) => {
     const details = JSON.parse(e.data);

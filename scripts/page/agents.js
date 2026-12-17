@@ -41,6 +41,8 @@ function optionText(name, o, finished) { return [name, o.model, o.effort, o.usag
  * @param {string | null} agent
  */
 function viewValue(session, agent) { return String(new URLSearchParams({ ...(session && { session }), ...(agent && { agent }) })); }
+// The view shown, as viewValue names it: '' for the current session itself.
+function shownView() { return viewValue(shownSession, shownAgent); }
 /**
  * @param {string | null} session
  * @param {PickerAgent} a
@@ -67,7 +69,7 @@ function agentPicker() {
     + (DATA.sessions.length ? '<optgroup label="Earlier sessions">' + DATA.sessions.map((s) => '<option value="' + esc(viewValue(s.id, null)) + '" title="'
       + esc('An earlier session of this project, not live · its transcript is ' + fileSize(s.size)) + '">' + esc(sessionName(s)) + '</option>'
       + s.agents.map((a) => agentOption(s.id, a, agentName(a))).join('')).join('') + '</optgroup>' : '');
-  el.value = viewValue(shownSession, shownAgent);
+  el.value = shownView();
   el.title = DATA.viewNote || 'The main session, one of its subagents, or an earlier session';
 }
 // Switch to a subagent of the session shown (null: the session itself), at the top of its treemap; applyHash connects

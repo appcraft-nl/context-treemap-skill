@@ -700,6 +700,16 @@ test('the picker lists earlier sessions apart from main, with their subagents', 
   assert.deepEqual(labels[1], ['session=s-old&agent=b1', '\u00a0\u00a0↳ helper — Help out']);
 });
 
+// Picking an option opens the view its value names: an earlier session, one of its agents, or main.
+test('picking an earlier session or its agent opens that view', () => {
+  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const p = loadPage(data, { live: true }), pick = (value) => { p.el('agent').onchange({ target: { value } }); return p.location.hash; };
+  assert.equal(pick('session=s-old'), '#session=s-old');
+  assert.equal(pick('session=s-old&agent=b1'), '#session=s-old&agent=b1');
+  assert.equal(pick('agent=a1'), '#agent=a1');
+  assert.equal(pick(''), '#');
+});
+
 // A link into an earlier session's agent connects to that view and says, in the crumbs, which session it is.
 test('a deep link into an earlier session\'s subagent opens it', () => {
   const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };

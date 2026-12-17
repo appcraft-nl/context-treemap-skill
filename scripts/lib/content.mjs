@@ -111,13 +111,13 @@ const startText = (t) => (Array.isArray(t) ? t.map((b) => b.text ?? JSON.stringi
 const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? b.text
   : b.type === 'tool_reference' ? '[loaded tool ' + b.tool_name + ']' : '[' + b.type + ']')).join('\n') : JSON.stringify(c ?? ''));
 /** @param {string} t */
-const clipLine = (t, n = 160) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+export const clipLine = (t, n = 160) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 // The first line of a text worth showing; a JSON object (a tool schema) by its name.
 /**
  * @param {any} value
  * @returns {string}
  */
-function firstLine(value) {
+export function firstLine(value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
   if (/^\s*\{/.test(text)) try { const o = JSON.parse(text); if (typeof o.name === 'string') return o.name; } catch {}
   return clipLine(text.split('\n').map((l) => l.trim()).find((l) => l && !/^[{[]$/.test(l)) ?? '');

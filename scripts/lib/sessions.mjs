@@ -4,7 +4,8 @@ import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { agentTracker } from './agents.mjs';
 import { liveSession } from './messages.mjs';
-import { readEntries, readTranscript, subagentsOf } from './transcript.mjs';
+import { clipLine, firstLine } from './content.mjs';
+import { commandOf, readEntries, readTranscript, subagentsOf } from './transcript.mjs';
 /** @import { Entry, Live, ServedTx, SessionOption, TrackedAgent } from './types.js' */
 
 // The transcripts listed: the ones written to last, ordered by when they started. A project can hold hundreds.
@@ -13,13 +14,16 @@ const MAX_SESSIONS = 30;
 const HEAD_BYTES = 256 * 1024;
 
 // Returns earlierSessions(current): the other transcripts in the folder of `current`, newest first. The folder is
-// listed again only when a file was added (its mtime) or `current` changed, and each transcript's head is read once;
-// until either happens, the same array is returned. A transcript without a prompt (one that is still starting, or holds
-// only records) is left out.
+// listed again only when a file was added (its mtime) or `current` changed; until then, the same array is returned.
+// Each transcript's head is read once it has a prompt (again only when it grew until then), and its subagents again
+// only when it was written to. A transcript without a prompt (one that is still starting, or holds only records) is
+// left out.
 /** @returns {(current: string) => SessionOption[]} */
 export function sessionLister() {
-  /** @type {Map<string, Omit<SessionOption, 'size' | 'agents'> | null>} */
-  const heads = new Map(); // file -> what its head says, or null while it has no prompt
+  /** @type {Map<string, { size: number, head: Omit<SessionOption, 'size' | 'agents'> | null }>} */
+  const heads = new Map(); // file -> what its head says (null: no prompt yet), at what size
+  /** @type {Map<string, { mtime: number, agents: SessionOption['agents'] }>} */
+  const agentsOf = new Map(); // file -> its subagents, as of when it was last written
   let seen = '', /** @type {SessionOption[]} */ list = [];
   return function earlierSessions(current) {
     const dir = dirname(current);
@@ -37,11 +41,13 @@ export function sessionLister() {
     /** @type {SessionOption[]} */
     const out = [];
     for (const f of files.sort((a, b) => b.mtime - a.mtime).slice(0, MAX_SESSIONS)) {
-      let head = heads.get(f.file);
-      if (!head) { head = headOf(f.file); if (head) heads.set(f.file, head); }
-      if (!head) continue;
-      const agents = subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth }));
-      out.push({ ...head, size: f.size, agents });
+      let h = heads.get(f.file);
+      if (!h || (!h.head && h.size !== f.size)) heads.set(f.file, h = { size: f.size, head: headOf(f.file) });
+      if (!h.head) continue;
+      let a = agentsOf.get(f.file);
+      if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime,
+        agents: subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) });
+      out.push({ ...h.head, size: f.size, agents: a.agents });
     }
     list = out.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '') || a.id.localeCompare(b.id));
     return list;
@@ -72,16 +78,15 @@ export function promptOf(o) {
   const c = o.message?.content;
   const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')) : [];
   for (const t of texts) {
-    const command = t.match(/<command-name>\/?([^<]*)<\/command-name>/);
-    if (command) return clip('/' + command[1].trim() + ' ' + (t.match(/<command-args>([^<]*)<\/command-args>/)?.[1] ?? '').trim());
+    const command = commandOf(t);
+    if (command) return clipLine(('/' + command.name + ' ' + command.args).trim(), PROMPT_CHARS);
     if (/^\s*<(local-command|system-reminder|command-message)/.test(t)) continue;
-    const line = t.split('\n').map((l) => l.trim()).find(Boolean);
-    if (line) return clip(line);
+    const line = firstLine(t);
+    if (line) return clipLine(line, PROMPT_CHARS);
   }
   return '';
 }
-/** @param {string} t */
-const clip = (t, n = 80) => { t = t.trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+const PROMPT_CHARS = 80;
 
 // An earlier session as the page shows it: its transcript, the session it describes and its subagents, read once.
 /**

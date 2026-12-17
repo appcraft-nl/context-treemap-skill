@@ -173,6 +173,15 @@ export const isContextOutput = (o) => o.type === 'user' && typeof o.message?.con
  */
 export const loadedBy = (b) => (b.type === 'tool_result' && Array.isArray(b.content)
   ? b.content.filter((x) => x.type === 'tool_reference' && x.tool_name).map((x) => x.tool_name) : []);
+// A slash command as a user entry records it: its name (without the slash) and arguments; null for other text.
+/**
+ * @param {string} text
+ * @returns {{ name: string, args: string } | null}
+ */
+export function commandOf(text) {
+  const name = text.match(/<command-name>\/?([^<]+)<\/command-name>/)?.[1].trim();
+  return name ? { name, args: text.match(/<command-args>([^<]*)<\/command-args>/)?.[1].trim() ?? '' } : null;
+}
 // Attachments that are records for Claude Code itself rather than text sent to the model.
 export const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
 // Index just after the last compaction: everything earlier is no longer in context.

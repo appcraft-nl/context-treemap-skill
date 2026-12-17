@@ -277,6 +277,8 @@ export interface Inputs {
   sessions?: SessionOption[];
   /** An earlier session's view (or one of its agents'): that session's id. */
   earlier?: string;
+  /** The transcript is not the one /context describes (a subagent's, an earlier session's): its start is its own. */
+  foreign?: boolean;
   /** A subagent's view: the session's skills, which say where a skill the agent calls comes from (its ctx has none). */
   skillListing?: Group<LeafNode>[];
   /** The name of the project's folder, if the transcript says where the session ran. */
