@@ -11,5 +11,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["client.js", "globals.d.ts"]
+  "include": ["agents.js", "client.js", "globals.d.ts"]
 }

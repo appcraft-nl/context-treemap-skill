@@ -297,11 +297,22 @@ addEventListener('keydown', (e) => {
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
   if (view || detailOf(openRef)) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
+// The zoom path, once zoomed in (the context bar shows the total). A subagent's view starts with links back to the
+// session and to the agents that started it, and its root is named after the agent, also at the top.
 function crumbs() {
   const el = byId('crumbs'); el.innerHTML = '';
-  if (!viewRoot.parent) return; // only once zoomed in: the context bar shows the total
+  if (!viewRoot.parent && !shownAgent) return;
+  // main, then the agents that started the one shown, each a link to its view
+  for (const a of [null, ...agentChain(shownAgent).slice(0, -1)]) {
+    if (!shownAgent) break;
+    const link = document.createElement('a'); link.textContent = a ? a.name : 'main'; link.title = a ? a.description : mainTitle();
+    link.onclick = () => showAgent(a?.id ?? null);
+    el.append(link, ' › ');
+  }
+  const agentName = DATA.agents.find((a) => a.id === shownAgent)?.name ?? 'subagent';
   path(viewRoot).forEach((n, i, a) => {
-    const s = document.createElement(i < a.length - 1 ? 'a' : 'span'); s.textContent = n.name + ' (' + fmt(n.value) + ')';
+    const s = document.createElement(i < a.length - 1 ? 'a' : 'span');
+    s.textContent = (i === 0 && shownAgent ? agentName : n.name) + ' (' + fmt(n.value) + ')';
     if (i < a.length - 1) s.onclick = () => go(n);
     el.append(s); if (i < a.length - 1) el.append(' › ');
   });
@@ -311,14 +322,16 @@ function crumbs() {
 function panels() {
   byId('stat').innerHTML = /** @type {string[]} */ (DATA.header.filter(Boolean))
     .map((h) => (DATA.headerNotes?.[h] ? '<span title="' + esc(DATA.headerNotes[h]) + '">' + esc(h) + '</span>' : esc(h))).join(' · ');
+  byId('live').title = DATA.asOf;
   contextBar();
   const side = byId('side'), scroll = side.scrollTop;
   byId('sections').innerHTML = DATA.sidebar.map((s) => {
     const mx = Math.max(...s.rows.map((r) => r.value));
     return (s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + (s.note ? '<p class="note">' + esc(s.note) + '</p>' : '')
-      + s.rows.map((r) => row(r, mx, s.hue, { attrs: s.copyOfNodes ? ' data-cat="' + esc(r.name) + '"' : refAttr(r.ref), off: s.off })).join('');
+      + s.rows.map((r) => row(r, mx, s.hue, { attrs: s.copyOfNodes ? ' data-cat="' + esc(r.name) + '"' : agentAttr(r.agent) || refAttr(r.ref), off: s.off })).join('');
   }).join('');
   side.scrollTop = scroll;
+  agentPicker();
 }
 // The whole window as one bar: the categories in context, largest first and in their treemap colors, then the free
 // space left empty and the autocompact buffer hatched like the rows not in context. Deferred categories take no room.
@@ -426,7 +439,8 @@ const store = (k, v) => { // the page's settings in localStorage: read with one 
  * @param {string} key
  * @param {number | null} [item]
  */
-const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '');
+const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '')
+  + (shownAgent ? '&agent=' + encodeURIComponent(shownAgent) : '');
 /** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 /** @param {ContentRow[]} list */
@@ -480,6 +494,10 @@ dsort.onchange = () => { store('sort', dsort.value); if (view) renderDialog(view
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
 byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
+byId('dview').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-agent]'));
+  if (b) { closeDialog(); showAgent(b.dataset.agent ?? null); }
+});
 byId('dlist').addEventListener('click', (e) => {
   const r = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-item]'));
   if (r && view) select(view, Number(r.dataset.item));
@@ -543,6 +561,7 @@ async function loadItem(v) {
     v.cache.set(id, item);
   }
   el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+    + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')
     + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
       ? '<div class="kv">' + (Object.entries(x.input).map(([k, val]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof val === 'string' ? val : JSON.stringify(val, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
       : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
@@ -625,6 +644,8 @@ byId('side').addEventListener('click', (e) => {
   if (item) return view && openDialog(view, Number(item.dataset.item));
   const cat = at('[data-cat]');
   if (cat) return openCategory(/** @type {string} */ (cat.dataset.cat));
+  const agent = at('[data-agent]');
+  if (agent) return showAgent(agent.dataset.agent ?? null);
   const r = at('[data-ref]');
   if (r) openDetail(r.dataset.ref);
 });
@@ -662,8 +683,14 @@ renderDetail();
 // (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
 /** @param {PageNode} n */
 const names = (n) => path(n).slice(1).map((c) => c.name);
-/** @param {string[]} p */
-const hashFor = (p) => (p.length ? '#' + new URLSearchParams({ path: p.join('>') }) : '#');
+/**
+ * @param {string[]} p
+ * @param {string | null} [agent]
+ */
+const hashFor = (p, agent = shownAgent) => {
+  const q = new URLSearchParams({ ...(agent && { agent }), ...(p.length && { path: p.join('>') }) });
+  return '#' + q;
+};
 /**
  * @param {string[]} p
  * @returns {PageNode}
@@ -676,7 +703,12 @@ function resolve(p) { // deepest node along the named path that still exists
 /** @param {PageNode} node */
 function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
 function applyHash() {
-  const q = new URLSearchParams(location.hash.slice(1));
+  const q = new URLSearchParams(location.hash.slice(1)), agent = LIVE ? q.get('agent') || null : null;
+  if (agent !== shownAgent) { // another view: its own model comes over its own stream
+    shownAgent = agent;
+    view = null; openRef = null; closeDialog(); renderDetail(); agentPicker();
+    connect();
+  }
   tree ??= buildTree();
   viewRoot = resolve((q.get('path') || '').split('>').filter(Boolean));
   render();
@@ -694,28 +726,34 @@ addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
 // ---------- live updates: the server pushes the whole model on every change; the zoom path stays ----------
-if (LIVE) {
-  const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span')), events = new EventSource('/events');
+// One stream at a time, for the view shown: the session's, or a subagent's (/events?agent=). An agent the server no
+// longer knows answers 404, which closes the stream: the page goes back to the session.
+function connect() {
+  if (!LIVE) return;
+  events?.close();
+  const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
+  const stream = events = new EventSource('/events' + (shownAgent ? '?agent=' + encodeURIComponent(shownAgent) : ''));
   /** @param {boolean} on */
   const connected = (on) => { live.classList.toggle('on', on); label.textContent = on ? 'live' : 'reconnecting'; };
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
   const { details: _, ...model } = DATA;
-  let last = JSON.stringify(model); // the model without its details, as the server sends it
+  let last = shownAgent === DATA.agent ? JSON.stringify(model) : ''; // the model without its details, as the server sends it
   live.hidden = false;
-  events.onopen = () => connected(true);
-  events.onerror = () => connected(false);
-  events.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
-  events.addEventListener('details', (e) => {
+  stream.onopen = () => connected(true);
+  stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && shownAgent) showAgent(null); };
+  stream.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
+  stream.addEventListener('details', (e) => {
     const details = JSON.parse(e.data);
     if (JSON.stringify(details) === JSON.stringify(DATA.details)) return;
     DATA.details = details;
     panels(); renderDetail();
   });
-  events.onmessage = (e) => {
+  stream.onmessage = (e) => {
     if (e.data === last) return;
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
     panels(); retoggle(); blink(); refreshContent();
   };
 }
+if (!events) connect(); // applyHash connected already when the page opened on a subagent

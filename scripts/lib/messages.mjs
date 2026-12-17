@@ -231,12 +231,15 @@ function groupCalls(calls, filed) {
 /**
  * @param {Entry[]} entries
  * @param {number} start
+ * @param {boolean} agent a subagent's transcript, whose requests have an `agent:…` source
  * @returns {FirstRequest | null}
  */
-function firstRequest(entries, start) {
+function firstRequest(entries, start, agent) {
   const firstReply = entries.findIndex((o, i) => i >= start && o.type === 'assistant' && !o.isSidechain && o.message?.usage);
+  /** @type {(q: string) => boolean} */
+  const ownThread = agent ? (q) => q.startsWith('agent:') : (q) => q === 'repl_main_thread';
   const req = entries.slice(start, firstReply < 0 ? undefined : firstReply)
-    .find((o) => o.type === 'api-request' && (o.querySource ?? 'repl_main_thread') === 'repl_main_thread');
+    .find((o) => o.type === 'api-request' && ownThread(o.querySource ?? 'repl_main_thread'));
   if (!req || req.keep) return null; // `keep` > 0: earlier messages carried over, not in `tail`
   const shape = entries.find((o) => o.type === 'api-request-shape' && o.shapeHash === req.shapeHash)?.shape;
   if (!shape) return null;
@@ -600,21 +603,27 @@ function fitStart(live, req) {
   return { start, startInfo, details };
 }
 
+// `agent`: the transcript of a subagent (see subagentsOf). Every entry there is a sidechain entry, which in the
+// session's own transcript would be another conversation's: here it is the conversation.
 /**
  * @param {Entry[]} entries
+ * @param {{ agent?: boolean }} [opts]
  * @returns {Live}
  */
-export function liveSession(entries) {
+export function liveSession(entries, { agent = false } = {}) {
+  if (agent) entries = entries.map((o) => (o.isSidechain ? { ...o, isSidechain: false } : o));
   const start = contextStart(entries);
-  const exact = exactSplit(entries, start), req = exact && firstRequest(entries, start);
+  const exact = exactSplit(entries, start), req = exact && firstRequest(entries, start, agent);
   const fit = exact && req ? fitStart(exact, req) : null;
   const split = exact ?? estimateSplit(entries, start);
   const details = serverDetails(markLoaded(split.loaded, addDefinitions(entries, start, fit?.details ?? new Map())));
   for (const k in split.buckets) split.buckets[k] = Math.round(split.buckets[k]);
-  // The model of the latest reply: /model can switch it during the session (subagents and <synthetic> replies aside).
+  // The model and effort of the latest reply: /model and /effort can switch them during the session (subagents and
+  // <synthetic> replies aside).
   /** @param {Entry} o */
-  const isReply = (o) => o.type === 'assistant' && !o.isSidechain && o.message?.model && o.message.model !== '<synthetic>';
-  const model = entries.findLast(isReply)?.message?.model ?? null;
-  if (!exact) return { ...split, details, model };
-  return fit ? { ...exact, start: fit.start, startInfo: fit.startInfo, details, model } : { ...exact, details, model };
+  const isReply = (o) => o.type === 'assistant' && !o.isSidechain && o.message?.model !== '<synthetic>';
+  const model = entries.findLast((o) => isReply(o) && o.message?.model)?.message?.model ?? null;
+  const effort = entries.findLast((o) => isReply(o) && typeof o.effort === 'string')?.effort ?? null;
+  if (!exact) return { ...split, details, model, effort };
+  return fit ? { ...exact, start: fit.start, startInfo: fit.startInfo, details, model, effort } : { ...exact, details, model, effort };
 }

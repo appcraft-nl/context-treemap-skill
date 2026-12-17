@@ -1,11 +1,17 @@
 exports[`history across all projects: skills fired, never-fired skills, never-called servers 1`] = `
 {
   "header": [
-    "fixture-model",
     "saved /context output"
   ],
   "headerNotes": {},
   "usage": "41.2k / 200k (21%)",
+  "asOf": "",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "41.2k / 200k (21%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -442,18 +448,27 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": null
 }
 `;
 
 exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
 {
   "header": [
-    "fixture-model",
     "saved /context output"
   ],
   "headerNotes": {},
   "usage": "22.9k / 200k (11%)",
+  "asOf": "",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "22.9k / 200k (11%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -902,18 +917,25 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": null
 }
 `;
 
 exports[`live session with --fresh takes the categories from \`claude -p /context\` 1`] = `
 {
-  "header": [
-    "fixture-model",
-    "exact, last reply at 09:02 AM"
-  ],
+  "header": [],
   "headerNotes": {},
   "usage": "30k / 200k (15%)",
+  "asOf": "exact, last reply at 09:02 AM",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "30k (15%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -1486,18 +1508,25 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": "fixture-project"
 }
 `;
 
 exports[`live session with API usage (exact split) 1`] = `
 {
-  "header": [
-    "fixture-model",
-    "exact, last reply at 09:02 AM"
-  ],
+  "header": [],
   "headerNotes": {},
   "usage": "30k / 200k (15%)",
+  "asOf": "exact, last reply at 09:02 AM",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "30k (15%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -2063,21 +2092,29 @@ exports[`live session with API usage (exact split) 1`] = `
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": "fixture-project"
 }
 `;
 
 exports[`live session with a recorded first request (start split from api-request-shape) 1`] = `
 {
   "header": [
-    "fixture-model",
-    "exact, last reply at 09:02 AM",
     "start split from the first request (Claude Code 2.1.341)"
   ],
   "headerNotes": {
     "start split from the first request (Claude Code 2.1.341)": "How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate."
   },
   "usage": "30k / 200k (15%)",
+  "asOf": "exact, last reply at 09:02 AM",
+  "main": {
+    "model": "fixture-model",
+    "effort": "high",
+    "usage": "30k (15%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -2559,6 +2596,25 @@ exports[`live session with a recorded first request (start split from api-reques
       ]
     },
     {
+      "title": "Subagents",
+      "hue": 280,
+      "note": "The context of each subagent of this session, nested ones (↳) under the agent that started them: each has its own window, apart from this one. On the live page, pick one in the header to see its treemap.",
+      "rows": [
+        {
+          "name": "✓ lint-review · low · Review lint setup",
+          "value": 12540,
+          "agent": "a1",
+          "title": "lint-review: finished, low effort, 6% of the window · general-purpose"
+        },
+        {
+          "name": "↳ ✓ general-purpose · Reply nested",
+          "value": 8005,
+          "agent": "a2",
+          "title": "general-purpose: finished, 4% of the window · started by lint-review"
+        }
+      ]
+    },
+    {
       "title": "Loaded MCP tools by server",
       "hue": 12,
       "note": "Tools whose full definition is in context right now.",
@@ -2817,18 +2873,48 @@ exports[`live session with a recorded first request (start split from api-reques
       ]
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [
+    {
+      "id": "a1",
+      "name": "lint-review",
+      "description": "Review lint setup",
+      "finished": true,
+      "model": "fixture-model",
+      "effort": "low",
+      "parent": null,
+      "depth": 1,
+      "usage": "13k (6%)"
+    },
+    {
+      "id": "a2",
+      "name": "general-purpose",
+      "description": "Reply nested",
+      "finished": true,
+      "model": "fixture-model",
+      "effort": null,
+      "parent": "a1",
+      "depth": 2,
+      "usage": "8.0k (4%)"
+    }
+  ],
+  "agent": null,
+  "project": "fixture-project"
 }
 `;
 
 exports[`live session without usage (estimated split) 1`] = `
 {
-  "header": [
-    "fixture-model",
-    "estimated, transcript at 09:02 AM"
-  ],
+  "header": [],
   "headerNotes": {},
   "usage": "≈24k / 200k (12%)",
+  "asOf": "estimated, transcript at 09:02 AM",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "≈24k (12%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -3385,18 +3471,27 @@ exports[`live session without usage (estimated split) 1`] = `
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": "fixture-project"
 }
 `;
 
 exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated as deferred) 1`] = `
 {
   "header": [
-    "fixture-model",
     "saved /context output"
   ],
   "headerNotes": {},
   "usage": "22.9k / 200k (11%)",
+  "asOf": "",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "22.9k / 200k (11%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -3794,18 +3889,27 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": null
 }
 `;
 
 exports[`saved interactive /context output 1`] = `
 {
   "header": [
-    "fixture-model",
     "saved /context output"
   ],
   "headerNotes": {},
   "usage": "41.2k / 200k (21%)",
+  "asOf": "",
+  "main": {
+    "model": "fixture-model",
+    "effort": null,
+    "usage": "41.2k / 200k (21%)"
+  },
+  "viewNote": "",
   "nodes": [
     {
       "name": "System prompt",
@@ -4196,13 +4300,16 @@ exports[`saved interactive /context output 1`] = `
       "fileCount": 2
     }
   },
-  "editor": null
+  "editor": null,
+  "agents": [],
+  "agent": null,
+  "project": null
 }
 `;
 
 exports[`summary of a live session with a recorded first request 1`] = `
 # Context treemap
-fixture-model · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.341)
+fixture-model · high effort · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.341)
 Sizes are tokens unless a section says otherwise.
 
 ## Categories
@@ -4235,6 +4342,11 @@ This conversation so far. The total is exact; how it divides over these rows is 
 - Thinking: 100
 - Tool calls › skills: 68
 - System reminders & attachments: 49
+
+## Subagents
+The context of each subagent of this session, nested ones (↳) under the agent that started them: each has its own window, apart from this one. On the live page, pick one in the header to see its treemap.
+- ✓ lint-review · low · Review lint setup: 13k (lint-review: finished, low effort, 6% of the window · general-purpose)
+- ↳ ✓ general-purpose · Reply nested: 8.0k (general-purpose: finished, 4% of the window · started by lint-review)
 
 ## Loaded MCP tools by server
 Tools whose full definition is in context right now.

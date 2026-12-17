@@ -11,7 +11,7 @@ import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ServerResponse } from 'node:http' */
-/** @import { Data, ServeStart, ServedTx, ServerState } from './types.js' */
+/** @import { Data, ServeStart, ServedTx, ServerState, TrackedAgent } from './types.js' */
 
 // Serves the page at /, pushes the page model at /events (SSE) whenever the transcript changes, and the summary at
 // /summary. Claude Code appends to the transcript as replies, tool results and attachments arrive; each poll reads only
@@ -20,14 +20,17 @@ import { sourceHash, sourceStamp } from './version.mjs';
 // and the other inputs of the page model, the state file, its key, the command that starts this script (`argv`, for a
 // successor) and the script's version.
 /** @param {ServeStart} start */
-export async function serve({ live, md, inputs, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
+export async function serve({ live, md, inputs, trackAgents, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
   const tx = /** @type {ServedTx} */ (inputs.tx), contextPath = () => besideState(statePath, '.context.json');
   const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
   // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
   const follow = process.env[FOLLOW_ENV];
-  if (follow && follow !== tx.file && existsSync(follow)) { readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); }
-  /** @type {Set<ServerResponse>} */
-  const clients = new Set();
+  if (follow && follow !== tx.file && existsSync(follow)) {
+    readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); inputs.agents = trackAgents(tx.file);
+  }
+  // Each page's event stream, and the subagent it shows (null: the session itself; see /events?agent=).
+  /** @type {Map<ServerResponse, string | null>} */
+  const clients = new Map();
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
   /**
@@ -37,30 +40,53 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
   const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
   // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
   // 409 and the next run starts one.
-  let { data, warnings, restart: stale } = buildData(live, inputs), [json, detailsJson] = encode(data), port = 0;
+  let { data, warnings, restart: stale } = buildData(live, inputs), port = 0;
+  // The encoded model of each view a page shows: the session's (null), and each subagent's while a page shows it.
+  /** @type {Map<string | null, [string, string]>} */
+  const views = new Map([[null, encode(data)]]);
+  /** @param {string} id */
+  const agentOf = (id) => inputs.agents.find((t) => t.agent.id === id);
+  // The page model of a view, or null for an agent the session doesn't have (any more).
+  /**
+   * @param {string | null} id
+   * @returns {Data | null}
+   */
+  const viewModel = (id) => {
+    if (id == null) return data;
+    const t = agentOf(id);
+    return t ? buildData(t.live, { ...inputs, tx: t.tx, agent: t, main: data.main }).data : null;
+  };
   /** @type {NodeJS.Timeout | undefined} */
   let idle;
   /** @param {ServerResponse} res */
-  const send = (res) => res.write('data: ' + json + '\n\n');
+  const viewOf = (res) => views.get(clients.get(res) ?? null);
   /** @param {ServerResponse} res */
-  const sendDetails = (res) => res.write('event: details\ndata: ' + detailsJson + '\n\n');
+  const send = (res) => { const v = viewOf(res); if (v) res.write('data: ' + v[0] + '\n\n'); };
+  /** @param {ServerResponse} res */
+  const sendDetails = (res) => { const v = viewOf(res); if (v) res.write('event: details\ndata: ' + v[1] + '\n\n'); };
   const server = createServer((req, res) => {
     // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
     const url = new URL(/** @type {string} */ (req.url), 'http://localhost'), path = url.pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
-    else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full
-      const q = url.searchParams, items = tileItems(live, q.get('key') ?? '');
+    else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &agent=: of that subagent
+      const q = url.searchParams, agent = q.get('agent'), shown = agent ? agentOf(agent)?.live : live;
+      const items = shown ? tileItems(shown, q.get('key') ?? '') : [];
       const item = q.has('item') ? items[Number(q.get('item'))] : null;
-      const body = q.has('item') ? item && contentItem(item) : items.length && contentList(items);
+      /** @param {string | undefined} id */
+      const started = (id) => (id ? inputs.agents.find((t) => t.agent.toolUseId === id)?.agent.id : undefined);
+      const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
-    else if (path === '/events') {
+    else if (path === '/events') { // ?agent=<id>: a subagent's model instead of the session's
+      const agent = url.searchParams.get('agent') || null;
+      if (!views.has(agent)) { const model = viewModel(agent); if (model) views.set(agent, encode(model)); }
+      if (!views.has(agent)) return res.writeHead(404).end(); // the page goes back to the session
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('event: build\ndata: ' + JSON.stringify(build) + '\n\n'); // a page from another version reloads
+      clients.set(res, agent); keepAlive();
       sendDetails(res); send(res); // the page may be older than the model
-      clients.add(res); keepAlive();
       req.on('close', () => { clients.delete(res); keepAlive(); });
     } else res.writeHead(404).end();
   });
@@ -84,7 +110,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
     handingOver = true;
     claimState({ handingOver: true });
     server.close();
-    for (const c of clients) c.end();
+    for (const c of clients.keys()) c.end();
     const starting = startServer(argv, port, 'inherit', { [FOLLOW_ENV]: tx.file }); // its output goes to this one's log
     successor = starting.child;
     const ready = await starting;
@@ -111,24 +137,43 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
     return file;
   }
   // Each poll reads the new complete lines; another transcript, or one that was rewritten, is read from the start.
+  // The subagents' transcripts are read the same way (trackAgents); a change to any of them rebuilds the models.
+  /** @param {TrackedAgent[]} agents */
+  const agentsKey = (agents) => agents.map((t) => [t.agent.id, t.agent.name, t.agent.finished, t.tx.offset].join(':')).join('|');
+  let agentsSeen = agentsKey(inputs.agents);
   function update() {
     const file = nextTranscript(), switched = file !== tx.file;
+    let changed = true;
     try {
       const r = !switched && readEntries(file, tx.offset);
       if (!r || r.size < tx.offset) readTranscript(tx, file);
       else if (r.entries.length) { tx.entries.push(...r.entries); tx.offset = r.next; }
-      else return;
+      else changed = false;
     } catch { return; } // it may be mid-rename; the next poll retries
     if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
-    live = liveSession(tx.entries);
+    if (changed) live = liveSession(tx.entries);
+    inputs.agents = trackAgents(tx.file);
+    const agentsNow = agentsKey(inputs.agents);
+    if (!changed && agentsNow === agentsSeen) return;
+    agentsSeen = agentsNow;
     publish();
   }
-  // Rebuilds the page model and pushes what changed.
+  // Rebuilds the page model of every view a page shows and pushes what changed; views no page shows are dropped.
   function publish() {
     ({ data, restart: stale } = buildData(live, inputs));
-    const [next, nextDetails] = encode(data);
-    if (nextDetails !== detailsJson) { detailsJson = nextDetails; clients.forEach(sendDetails); }
-    if (next !== json) { json = next; clients.forEach(send); }
+    const shown = new Set([null, ...clients.values()]);
+    for (const id of views.keys()) if (!shown.has(id)) views.delete(id);
+    for (const id of shown) {
+      const model = viewModel(id), before = views.get(id);
+      if (!model) continue; // its page goes back to the session when it reconnects
+      const [next, nextDetails] = encode(model);
+      views.set(id, [next, nextDetails]);
+      for (const [res, at] of clients) {
+        if (at !== id) continue;
+        if (nextDetails !== before?.[1]) sendDetails(res);
+        if (next !== before?.[0]) send(res);
+      }
+    }
   }
   // `claude -p /context` can run before a slow MCP server connects, leaving its sizes estimated (≈). While a server is
   // missing, run it again in the background a few times, and take a run that lists every server the current one does
@@ -162,7 +207,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
   const releaseState = () => { if (readState(statePath)?.pid === process.pid) rmSync(statePath, { force: true }); };
   function shutdown() {
     successor?.kill(); // stopped while handing over: the run that stopped it starts the next server
-    for (const c of clients) c.end();
+    for (const c of clients.keys()) c.end();
     server.close();
     releaseState();
     process.exit(0);
@@ -182,7 +227,7 @@ export async function serve({ live, md, inputs, statePath, key, argv, version: {
   port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
   const url = 'http://127.0.0.1:' + port + '/';
   setInterval(() => { update(); checkScript(); }, POLL_MS);
-  setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
+  setInterval(() => clients.forEach((_, c) => c.write(': ping\n\n')), HEARTBEAT_MS).unref();
   process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
   keepAlive();
   claimState();

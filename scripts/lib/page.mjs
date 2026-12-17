@@ -1,5 +1,6 @@
 // The HTML page: page/'s files, with the page model and the helpers the page shares with the script (every export of
-// shared.mjs) written ahead of client.js, as their source.
+// shared.mjs) written ahead of the page's scripts, as their source. agents.js goes first: client.js draws as it loads,
+// and that reads the view agents.js keeps.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as shared from './shared.mjs';
@@ -17,7 +18,7 @@ let pageFiles;
  * @returns {string}
  */
 export function page(data, build) {
-  const files = pageFiles ??= Object.fromEntries(['index.html', 'style.css', 'client.js'].map((f) => [f, readFileSync(pageDir + f, 'utf8')]));
+  const files = pageFiles ??= Object.fromEntries(['index.html', 'style.css', 'agents.js', 'client.js'].map((f) => [f, readFileSync(pageDir + f, 'utf8')]));
   const prelude = [
     `let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`,
     `const LIVE = ${build != null};`,
@@ -26,5 +27,5 @@ export function page(data, build) {
   ].join('\n');
   return files['index.html']
     .replace('<link rel="stylesheet" href="style.css">', () => '<style>\n' + files['style.css'] + '</style>')
-    .replace('<script src="client.js"></script>', () => '<script>\n' + prelude + '\n' + files['client.js'] + '</script>');
+    .replace('<script src="client.js"></script>', () => '<script>\n' + prelude + '\n' + files['agents.js'] + files['client.js'] + '</script>');
 }

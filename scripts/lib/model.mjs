@@ -6,7 +6,7 @@ import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
 import { estTok, fmt, rowSize, rowTitle, serverLabel } from './shared.mjs';
 import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
-/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TreeNode, Unused } from './types.js' */
+/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TrackedAgent, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
 // servers whose sizes mcpSplit estimates from the definitions.
@@ -140,6 +140,7 @@ const NOTES = {
   toolsLoadedEstimated: 'Full definitions of tools that ToolSearch loaded, sized from /context, or that became available during the session.',
   startSplit: 'How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate.',
   atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
+  agentView: 'A subagent\'s own context window, from its transcript. The window size and autocompact buffer come from the session\'s /context, so they may not match the agent\'s model. The session\'s MCP servers, skills and history are left out: they are the session\'s.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
 
@@ -152,7 +153,7 @@ const NOTES = {
  * @param {Inputs} inputs
  * @returns {{ cats: LiveCategory[], used: number, counted: Set<string>, warnings?: string[] }}
  */
-function liveCategories(live, { ctx, tx }) {
+function liveCategories(live, { ctx, tx, agent }) {
   const { categories, mcp, toolSize, loadedTools, windowSize } = ctx;
   const loaded = [...live.loaded].map(([full, l]) => ({ full, at: l.at, value: Math.round(l.value ?? toolSize.get(full) ?? 0) })).filter((t) => t.value);
   // "Tools loaded this session" holds everything ToolSearch loaded since the last compaction, whenever /context ran.
@@ -166,7 +167,8 @@ function liveCategories(live, { ctx, tx }) {
    * @returns {Category}
    */
   const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
-  const cats = categories.map((c) => {
+  // A subagent's deferred tools are its own, not the session's that /context lists.
+  const cats = categories.filter((c) => !(agent && isDeferredCategory(c.name))).map((c) => {
     if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => /** @type {number} */ (toolSize.get(f))));
     // Loaded tools are in context now, so they leave the deferred ones, each with its share of the category (the tiles
     // are scaled to the category's total, so the others keep their size).
@@ -196,7 +198,8 @@ function liveCategories(live, { ctx, tx }) {
       } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - live.total - categoryValue(ctx, 'Autocompact buffer')) });
       else out.push(c);
     }
-    return { cats: out, used: live.total, counted: new Set(), warnings: startWarnings(live, ctx) };
+    // A subagent's first request need not list what the session's does (its tools and listings are its own).
+    return { cats: out, used: live.total, counted: new Set(), warnings: agent ? [] : startWarnings(live, ctx) };
   }
   for (const c of cats) {
     if (c.name === 'Messages') {
@@ -340,11 +343,13 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
  * @param {LiveCategory[]} cats
  * @param {Live | null} live
  * @param {History | null} history
+ * @param {TrackedAgent[]} agents
+ * @param {boolean} agentView the model shows a subagent
  * @param {SkillRef} skillRef
  * @param {Ctx} ctx
  * @returns {Section[]}
  */
-function sidebarSections(cats, live, history, skillRef, ctx) {
+function sidebarSections(cats, live, history, agents, agentView, skillRef, ctx) {
   const { mcp, skills } = ctx;
   /** @type {Section[]} */
   const sections = [];
@@ -372,6 +377,8 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
       ? 'This conversation so far. The total is exact; how it divides over these rows is a close estimate.'
       : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
   }
+  add('Subagents', 280, agentRows(agents, ctx.windowSize), 'The context of each subagent of this session, nested ones (↳) under the agent that started them: each has its own window, apart from this one. On the live page, pick one in the header to see its treemap.');
+  if (agentView) return sections; // the rest describes the session's servers, skills and history, from its /context
   const split = mcpSplit(live, ctx), servers = split ?? mcp.servers;
   // A size from a tool's definition rather than /context is `estimated`.
   /**
@@ -406,6 +413,22 @@ function sidebarSections(cats, live, history, skillRef, ctx) {
   if (history) sections.push(...usageSections(history, findUnused(history, servers, ctx), skillRef, !split && mcp.guessed));
   return sections;
 }
+// One row per subagent, as subagentsOf lists them (each nested agent after its parent, marked ↳ and indented by depth):
+// whether it finished (✓) or still runs (●), its name, effort and task, and its context now; its title spells the
+// status out, with its share of the window, its type and the agent that started it. `agent` names it for the page, which opens its treemap.
+/**
+ * @param {TrackedAgent[]} agents
+ * @param {number} windowSize
+ * @returns {Row[]}
+ */
+const agentRows = (agents, windowSize) => agents.map(({ agent: a, live, total }) => ({
+  name: nesting(a.depth) + (a.finished ? '✓ ' : '● ') + [a.name, a.effort, a.description].filter(Boolean).join(' · '), value: total, agent: a.id,
+  title: a.name + ': ' + (a.finished ? 'finished' : 'running') + (a.effort ? ', ' + a.effort + ' effort' : '') + ', '
+    + (live.exact ? '' : '≈') + Math.round(100 * total / windowSize) + '% of the window' + (a.agentType && a.agentType !== a.name ? ' · ' + a.agentType : '')
+    + (a.parent ? ' · started by ' + (agents.find((t) => t.agent.id === a.parent)?.agent.name ?? a.parent) : '') }));
+// The mark of a nested agent: none at depth 1, else ↳ after two non-breaking spaces per level below the first nested one.
+/** @param {number} depth */
+const nesting = (depth) => (depth > 1 ? '\u00a0\u00a0'.repeat(depth - 2) + '↳ ' : '');
 /**
  * @param {History} history
  * @param {Unused} u
@@ -445,8 +468,8 @@ function usageSections(history, u, skillRef, guessed) {
  * @param {Inputs} inputs
  * @returns {{ code: string, text: string, restart: boolean }[]}
  */
-function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
-  if (!live) return [];
+function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag, agent }) {
+  if (!live || agent) return [];
   const out = [];
   // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
   const contextModel = String(meta.Model ?? '').replace(/\[.*\]$/, '').trim();
@@ -468,29 +491,36 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
  * @returns {{ data: Data, warnings: string[], restart: boolean }}
  */
 export function buildData(live, inputs) {
-  const { ctx, history, fresh, editor } = inputs, { categories, skills, meta, windowSize } = ctx;
+  const { ctx, history, fresh, editor, agents, agent } = inputs, { categories, skills, meta, windowSize } = ctx;
+  /** @param {Live} l @param {number} total */
+  const share = (l, total) => (l.exact ? '' : '≈') + fmt(total) + ' (' + Math.round(100 * total / windowSize) + '%)';
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set() }; // used: shown only with live
   const details = new Map(live?.details), skillRef = addSkillDetails(details, skills);
   /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
   const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
+  // The model, its effort and the session's status are in the picker; the header has what else describes the figures.
   const data = {
-    header: live
-      ? [live.model ?? meta.Model,
-        live.time && (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time),
-        ...(startSplit ? [startSplit] : []),
-        ...drift.map((d) => d.text)]
-      : [meta.Model, fresh ? 'fresh session' : 'saved /context output'],
+    header: live ? [...(startSplit ? [startSplit] : []), ...drift.map((d) => d.text)] : [fresh ? 'fresh session' : 'saved /context output'],
     // Hover text for header items, by their text; not in the summary.
-    headerNotes: startSplit ? { [startSplit]: NOTES.startSplit } : {},
+    headerNotes: { ...(startSplit && { [startSplit]: NOTES.startSplit }) },
     // The used total and the window, shown over the sidebar's context bar rather than in the header.
     usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)' : meta.Tokens,
+    asOf: live?.time ? (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time) : '',
+    // The session in the picker; a subagent's view gets it from the session's page model.
+    main: inputs.main ?? (live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens }),
+    viewNote: agent ? NOTES.agentView : '',
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef, ctx)),
-    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, skillRef, ctx)],
+    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, agents, !!agent, skillRef, ctx)],
     // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
     details: Object.fromEntries(details),
     editor, // URL scheme for opening skill folders, or null
+    // The subagents the page can switch to, and the one it shows (null: the session); not in the summary.
+    agents: agents.map(({ agent: a, live: l, total }) => ({ id: a.id, name: a.name, description: a.description, finished: a.finished,
+      model: l.model ?? a.model, effort: a.effort ?? l.effort, parent: a.parent, depth: a.depth, usage: share(l, total) })),
+    agent: agent?.agent.id ?? null,
+    project: inputs.project ?? null,
   };
   return { data, warnings, restart: drift.some((d) => d.restart) };
 }
@@ -500,11 +530,10 @@ export function buildData(live, inputs) {
  * @param {Data} data
  * @returns {string}
  */
-export function summary({ header, usage, nodes, sidebar }) {
+export function summary({ header, usage, asOf, main, nodes, sidebar }) {
   /** @param {CategoryNode} n */
   const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
-  const [model, ...rest] = header; // the used total goes after the model, as the header had it before the context bar
-  const out = ['# Context treemap', [model, usage, ...rest].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
+  const out = ['# Context treemap', [main.model, main.effort && main.effort + ' effort', usage, asOf, ...header].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
     '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];
   const off = nodes.filter((n) => n.deferred || n.empty);
   if (off.length) out.push('', '## Not in context', sidebar.find((s) => s.off)?.note ?? 'None of this counts toward the total.', ...off.map(nodeLine));

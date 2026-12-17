@@ -1,4 +1,4 @@
-// What page() (lib/page.mjs) writes ahead of client.js: the page model and the helpers the page shares with the script.
+// What page() (lib/page.mjs) writes ahead of agents.js and client.js: the page model and the helpers the page shares with the script.
 import type * as Model from '../lib/types';
 import type * as Shared from '../lib/shared.mjs';
 
@@ -9,6 +9,8 @@ declare global {
   type ServerDetail = Model.ServerDetail;
   type SkillDetail = Model.SkillDetail;
   type Row = Model.Row;
+  type AgentOption = Model.AgentOption;
+  type MainOption = Model.MainOption;
   type NodeBase = Model.NodeBase;
   type CategoryNode = Model.CategoryNode;
   type CallStats = Model.CallStats;

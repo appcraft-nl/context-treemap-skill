@@ -15,12 +15,18 @@ import { fmt } from './shared.mjs';
  * @returns {Item[]}
  */
 export const tileItems = (live, key) => live.items?.get(key) ?? [];
-// The list the content view shows: one light row per item, without rendering its text.
+// The list the content view shows: one light row per item, without rendering its text. `agentOf` names the subagent
+// a call started (by the call's id), which the page offers to open.
+/** @typedef {(callId: string | undefined) => string | undefined} AgentOf */
 /**
  * @param {Item[]} items
+ * @param {AgentOf} [agentOf]
  * @returns {ContentRow[]}
  */
-export const contentList = (items) => items.map((x, i) => ({ i, time: x.time, summary: summaryOf(x), tokens: tokensOf(x), ...(isError(x) && { error: true }) }));
+export const contentList = (items, agentOf = () => undefined) => items.map((x, i) => {
+  const agent = 'input' in x ? agentOf(x.use?.id) : undefined;
+  return { i, time: x.time, summary: summaryOf(x), tokens: tokensOf(x), ...(isError(x) && { error: true }), ...(agent && { agent }) };
+});
 // A call (Item) has an input; a start text (StartItem) its text; any other item is a SplitItem.
 /**
  * @param {Item} x
@@ -47,9 +53,10 @@ function summaryOf(x) {
 const MAX_CHARS = 400000;
 /**
  * @param {Item} x
+ * @param {AgentOf} [agentOf]
  * @returns {ContentItem}
  */
-export function contentItem(x) {
+export function contentItem(x, agentOf = () => undefined) {
   /**
    * @param {string} label
    * @param {number | undefined} v
@@ -67,7 +74,8 @@ export function contentItem(x) {
     const [label, text] = 'text' in x ? ['Text', startText(x.text)] : x.attachment ? attachmentView(x.attachment) : blockView(x.block ?? { type: 'text' });
     sections = [section(label, x.v, text)];
   }
-  return { time: x.time, summary: summaryOf(x), sections, ...(isError(x) && { error: true }) };
+  const agent = 'input' in x ? agentOf(x.use?.id) : undefined;
+  return { time: x.time, summary: summaryOf(x), sections, ...(isError(x) && { error: true }), ...(agent && { agent }) };
 }
 /**
  * @param {Attachment} a

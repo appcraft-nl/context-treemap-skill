@@ -24,6 +24,7 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentTracker } from './lib/agents.mjs';
 import { contextModel, runContext } from './lib/context.mjs';
 import { scanHistory } from './lib/history.mjs';
 import { SERVER_ENV, besideState, readState, startServer, statePathOf } from './lib/instance.mjs';
@@ -168,7 +169,10 @@ else {
     fresh = true;
   }
 }
-const live = tx.entries ? liveSession(tx.entries) : null; // the server replaces it on every transcript change
+const live = tx.entries ? liveSession(tx.entries) : null;
+// The project's folder name, from where the session ran: the page's hover text for the main session.
+const cwd = tx.entries?.find((o) => typeof o.cwd === 'string')?.cwd, project = cwd ? basename(cwd) : null;
+const trackAgents = agentTracker(); // the server goes on reading the agents' transcripts where this left off // the server replaces it on every transcript change
 // The transcript can be large, and the items the split filed point into it: only the server needs them again.
 if (!isServer) { tx.entries = null; if (live) live.items = null; }
 const history = scanHistory(historyScope, days);
@@ -179,10 +183,11 @@ md = await md;
 const inputs = {
   ctx: contextModel(md) ?? fail('Could not find the "Estimated usage by category" table in the input.'),
   tx, history, fresh, freshFlag: flag('--fresh'), sessionFile, editor,
+  agents: tx.file ? trackAgents(tx.file) : [], agent: null, project,
 };
 
 // A server always reads its session's transcript, so `live` is set.
-if (isServer) await serve({ live: /** @type {Live} */ (live), md, inputs, statePath, key: serverKey(), argv, version: { dir: scriptDir, ...version() } });
+if (isServer) await serve({ live: /** @type {Live} */ (live), md, inputs, trackAgents, statePath, key: serverKey(), argv, version: { dir: scriptDir, ...version() } });
 else {
   const { data, warnings } = buildData(live, inputs);
   writeFileSync(outPath, page(data, null));

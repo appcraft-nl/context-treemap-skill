@@ -22,6 +22,28 @@ export interface Usage {
   cache_creation_input_tokens?: number;
   output_tokens_details?: { thinking_tokens?: number };
 }
+/** A subagent of the session (subagentsOf): its transcript, and what its .meta.json says of it. */
+export interface Subagent {
+  id: string;
+  file: string;
+  /** Its name (as Claude Code's agent switcher shows it), else its type, else its id. */
+  name: string;
+  /** Its task, as the Agent call described it. */
+  description: string;
+  agentType: string;
+  model: string | null;
+  finished: boolean;
+  /** Its reasoning effort (low, medium, high, …), if Claude Code recorded one. */
+  effort: string | null;
+  /** The id of the Agent tool call that started it, if one did (a forked skill has none). */
+  toolUseId: string | null;
+  /** The agent that started it, or null when the session did (or its parent isn't in the folder). */
+  parent: string | null;
+  /** 1 for an agent the session started, 2 for one such an agent started, … */
+  depth: number;
+}
+/** A subagent as the page follows it (agentTracker): its transcript as read so far, its session and the tokens in its context. */
+export interface TrackedAgent { agent: Subagent; tx: ServedTx; live: Live; total: number }
 /** The transcript the page shows and how far it has been read (see the launcher's `tx`). */
 export interface Tx { file: string | null; entries: Entry[] | null; offset: number; snapshotAt: number }
 
@@ -139,11 +161,11 @@ export interface SkillInfo {
  * the tokens it counted. */
 export type Item = SplitItem | StartItem | Call;
 /** A row of the live page's content list (/content, contentList in content.mjs). */
-export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true }
+export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true; /** The subagent an Agent call started. */ agent?: string }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */
 export interface ContentSection { label: string; tokens: number; text?: string; cut?: number; input?: Record<string, unknown> }
 /** One item in full (/content?i=, contentItem in content.mjs). */
-export interface ContentItem { time?: string; summary: string; error?: true; sections: ContentSection[] }
+export interface ContentItem { time?: string; summary: string; error?: true; sections: ContentSection[]; agent?: string }
 /** What a transcript entry or the first request put into context, weighted ≈ chars/4 (`w`), with the content block or
  * attachment it came from. Types, not interfaces, so that they are Items. */
 export type SplitItem = {
@@ -186,7 +208,7 @@ export interface FirstRequest {
   time?: string;
 }
 /** The splits before liveSession completes them. */
-export type Split<L extends Live> = Omit<L, 'items' | 'details' | 'model'> & { items: Map<string, Item[]> };
+export type Split<L extends Live> = Omit<L, 'items' | 'details' | 'model' | 'effort'> & { items: Map<string, Item[]> };
 /** add(name, text, child) of the first-request split: counts a text (none: nothing) under a category, and adds a leaf to it. */
 export type AddLeaf = (name: string, text?: any, child?: GroupedRow) => void;
 /** A listing sent as an attachment after the first reply (LATE_ATTACHMENTS): its category, its text and its leaves. */
@@ -222,6 +244,8 @@ interface LiveBase {
   items: Map<string, Item[]> | null;
   details: Map<string, Detail>;
   model: string | null;
+  /** The reasoning effort of the latest reply, if Claude Code recorded one. */
+  effort: string | null;
 }
 /** Tools, skills and slash commands the scanned transcripts used (scanHistory). */
 export interface History {
@@ -243,6 +267,14 @@ export interface Inputs {
   freshFlag: boolean;
   sessionFile: string | null;
   editor: string | null;
+  /** The session's subagents, as read so far. */
+  agents: TrackedAgent[];
+  /** The subagent the page model shows, or null for the session itself. */
+  agent: TrackedAgent | null;
+  /** A subagent's view: the main session's entry in the picker, from the session's own page model. */
+  main?: MainOption;
+  /** The name of the project's folder, if the transcript says where the session ran. */
+  project: string | null;
 }
 
 // ---------- the page model ----------
@@ -292,6 +324,8 @@ export interface Row {
   unsized?: number;
   /** `value` is what loading every tool would cost. */
   ifLoaded?: boolean;
+  /** A subagent's row: its id, which the page switches to. */
+  agent?: string;
 }
 export interface Section {
   title?: string;
@@ -309,12 +343,28 @@ export interface Data {
   header: (string | undefined)[];
   headerNotes: Record<string, string>;
   usage: string;
+  /** How current the figures are ("exact, last reply at 09:02"), or '' without a live session; the live dot's hover. */
+  asOf: string;
+  /** The main session, as the picker lists it. */
+  main: MainOption;
+  /** What a subagent's view shows, or '' for the session's; the picker's hover. */
+  viewNote: string;
   nodes: CategoryNode[];
   sidebar: Section[];
   details: Record<string, Detail>;
   /** URL scheme for opening skill folders, or null. */
   editor: string | null;
+  /** The subagents the live page can switch to. */
+  agents: AgentOption[];
+  /** The subagent this model shows, or null for the session. */
+  agent: string | null;
+  /** The project's folder name, or null. */
+  project: string | null;
 }
+/** The main session in the page's switcher: its context now as "30k (15%)" (or /context's figure without a live session). */
+export interface MainOption { model: string | null; effort: string | null; usage: string }
+/** A subagent in the page's switcher, as the main session. `parent` and `depth` place it in the tree of agents (see Subagent). */
+export interface AgentOption extends MainOption { id: string; name: string; description: string; finished: boolean; parent: string | null; depth: number }
 
 // ---------- the live server ----------
 /** What the launcher hands the server (serve): what it read, which the server owns from then on. */
@@ -323,6 +373,8 @@ export interface ServeStart {
   /** The /context output. */
   md: string;
   inputs: Inputs;
+  /** Reads the session's subagents on from where the launcher left off (agentTracker). */
+  trackAgents: (sessionFile: string) => TrackedAgent[];
   statePath: string;
   key: string;
   /** The command that starts this script, for a successor. */

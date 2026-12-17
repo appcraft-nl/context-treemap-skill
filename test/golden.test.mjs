@@ -11,6 +11,8 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeF
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { page } from '../scripts/lib/page.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '..', 'scripts', 'context-treemap.mjs');
@@ -104,7 +106,7 @@ test('estimated split counts attachments sent to the model, like the exact split
 
 test('exact split weighs redacted thinking like thinking when the reply has no thinking_tokens', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-redacted' });
-  assert.match(data.header[1], /^exact/);
+  assert.match(data.asOf, /^exact, last reply at /);
   const parts = data.nodes.find((n) => n.name === 'Messages').children;
   assert.ok(parts.find((c) => c.name === 'Thinking').value > 0, 'redacted thinking got no share of the reply');
 });
@@ -569,6 +571,26 @@ test('summary with history: never-fired skills and never-called servers', (t) =>
   t.assert.snapshot(runFull([join(fixtures, 'context-interactive.md'), '--history', 'all']).summary, asText);
 });
 
+test('the sidebar lists the session\'s subagents with their context, and the page model names them', () => {
+  const { data, summary } = runFull(['--history', 'none'], { sessionId: 'fixture-request' });
+  const rows = section(data, 'Subagents').rows;
+  // Its status and effort show in the row itself, not only on hover.
+  // A nested agent follows the agent that started it, marked ↳.
+  assert.deepEqual(rows.map((r) => [r.name, r.value, r.agent]), [['✓ lint-review · low · Review lint setup', 12540, 'a1'],
+    ['↳ ✓ general-purpose · Reply nested', 8005, 'a2']]);
+  assert.match(rows[0].title, /^lint-review: finished, low effort, 6% of the window · general-purpose$/);
+  assert.match(rows[1].title, /^general-purpose: finished, 4% of the window · started by lint-review$/);
+  // Each with its model and effort; the main session too, its effort from its latest reply (not a subagent's).
+  assert.deepEqual(data.agents, [
+    { id: 'a1', name: 'lint-review', description: 'Review lint setup', finished: true, model: 'fixture-model', effort: 'low', parent: null, depth: 1, usage: '13k (6%)' },
+    { id: 'a2', name: 'general-purpose', description: 'Reply nested', finished: true, model: 'fixture-model', effort: null, parent: 'a1', depth: 2, usage: '8.0k (4%)' },
+  ]);
+  assert.deepEqual(data.main, { model: 'fixture-model', effort: 'high', usage: '30k (15%)' });
+  assert.equal(data.agent, null);
+  assert.match(summary, /^## Subagents\n.*\n- ✓ lint-review · low · Review lint setup: 13k \(lint-review: finished, low effort/m);
+  assert.equal(section(run(['--history', 'none'], { sessionId: 'fixture-exact' }), 'Subagents'), undefined, 'none without subagents');
+});
+
 test('summary carries every category and the start-split warnings', () => {
   const { data, summary } = runFull(['--history', 'none'], { sessionId: 'fixture-request-drift' });
   for (const n of data.nodes) assert.match(summary, new RegExp('^- ' + n.name.replace(/[()]/g, '\\$&') + ': ', 'm'));
@@ -587,8 +609,8 @@ test('a static run after /clear shows the session it names', () => {
   assert.ok(!data.header.some((h) => /\/clear|newer \/context|model changed/.test(h)), data.header.join(' | '));
 });
 
-// The header names the model of the latest reply: /model can change it after /context ran, and with it the window.
-test('a model switch after /context shows in the header', () => {
+// The picker names the model of the latest reply: /model can change it after /context ran, and with it the window.
+test('a model switch after /context shows in the picker and the header', () => {
   // `models`: the model each main-chain reply records, in order; the sidechain reply and <synthetic> ones don't count.
   const withModels = (...models) => runEdited('fixture-exact', (src) => src.trim().split('\n').map((l) => {
     const o = JSON.parse(l);
@@ -596,10 +618,46 @@ test('a model switch after /context shows in the header', () => {
     return JSON.stringify(o);
   }).join('\n') + '\n');
   const same = withModels(...Array(5).fill('fixture-model'));
-  assert.equal(same.header[0], 'fixture-model');
+  assert.equal(same.main.model, 'fixture-model');
   assert.ok(!same.header.some((h) => /model changed/.test(h)));
 
   const switched = withModels('fixture-model', 'fixture-model', 'other-model', 'other-model');
-  assert.equal(switched.header[0], 'other-model');
+  assert.equal(switched.main.model, 'other-model');
+  assert.ok(!switched.header.includes('other-model'), 'the model is in the picker, not the header');
   assert.match(switched.header.at(-1), /^model changed since \/context \(was fixture-model\): the window size may differ/);
+});
+
+// The page's scripts run as it loads: they draw, read the URL and connect. Run them on a stand-in browser, where every
+// element, the canvas and the event stream accept whatever the page asks of them, so an error in that start (a script
+// that reads another's state before it exists, say) fails here and not only in a browser. Not how the page looks.
+// Each stand-in is callable and keeps what the page sets on it; read as a number or string it is 0.
+const standIn = () => {
+  const own = new Map();
+  return new Proxy(function () {}, {
+    get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : k === 'then' ? undefined
+      : own.has(k) ? own.get(k) : (own.set(k, standIn()), own.get(k))),
+    set: (_, k, v) => (own.set(k, v), true),
+    apply: () => standIn(),
+    construct: () => standIn(),
+  });
+};
+/** Loads a page model's page at `hash`, live or static; returns what its start and the callbacks it queued threw. */
+function loadPage(data, { live, hash = '' }) {
+  const script = page(data, live ? 'test-build' : null).match(/<script>\n([\s\S]*)<\/script>/)?.[1];
+  assert.ok(script, 'page has no inline script');
+  const queued = [], errors = [], queue = (f) => (queued.push(f), queued.length);
+  const g = { document: standIn(), localStorage: standIn(), navigator: standIn(), EventSource: standIn(),
+    location: { hash, reload() {} }, devicePixelRatio: 1, addEventListener() {}, URLSearchParams, structuredClone, Event: standIn(),
+    setTimeout: queue, clearTimeout() {}, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
+  g.window = g;
+  try { runInNewContext(script, g, { filename: 'page.js' }); } catch (e) { errors.push(e); }
+  for (const f of queued.splice(0)) try { f(); } catch (e) { errors.push(e); }
+  return errors;
+}
+
+test('the page starts without errors: static, live, and live on a nested subagent', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  assert.ok(data.agents.some((a) => a.depth > 1), 'the fixture has a nested agent');
+  for (const [live, hash] of [[false, ''], [true, ''], [true, '#agent=a2'], [true, '#path=Messages']])
+    assert.deepEqual(loadPage(data, { live, hash }).map(String), [], (live ? 'live' : 'static') + ' page at "' + hash + '"');
 });

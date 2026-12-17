@@ -1,8 +1,8 @@
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { walkFiles } from './util.mjs';
-/** @import { Block, Entry, Tx } from './types.js' */
+/** @import { Block, Entry, Subagent, Tx } from './types.js' */
 
 // Transcripts: finding the session's, reading them as JSONL, following /clear, and what their entries hold.
 export const projectsRoot = join(homedir(), '.claude', 'projects');
@@ -24,6 +24,59 @@ export function sessionTranscript() {
   if (existsSync(local)) return local;
   for (const d of readdirSync(projectsRoot)) { const p = join(projectsRoot, d, id + '.jsonl'); if (existsSync(p)) return p; }
   return null;
+}
+// The subagents of the session whose transcript is `file`: each writes a transcript of its own to
+// <session>/subagents/agent-<id>.jsonl, with what Claude Code knows of it (name, type, task, model, effort, the Agent
+// call that started it) in agent-<id>.meta.json.
+// An agent can start agents of its own: they are in the same folder, and their meta names the parent (parentAgentId).
+// Listed as a tree, each agent right after its parent, in the order they started; `depth` is 1 for an agent the session
+// started. An agent whose parent isn't there is listed at the top, and one whose meta can't be read by its id.
+/**
+ * @param {string} file
+ * @returns {Subagent[]}
+ */
+export function subagentsOf(file) {
+  const dir = join(dirname(file), basename(file, '.jsonl'), 'subagents');
+  /** @type {{ agent: Subagent, born: number }[]} */
+  const out = [];
+  let names;
+  try { names = readdirSync(dir); } catch { return []; }
+  for (const name of names) {
+    const m = name.match(/^agent-(.+)\.jsonl$/);
+    if (!m) continue;
+    const path = join(dir, name);
+    /** @type {Record<string, any>} */
+    let meta = {};
+    try { meta = JSON.parse(readFileSync(join(dir, 'agent-' + m[1] + '.meta.json'), 'utf8')); } catch {}
+    let born = 0;
+    try { born = statSync(path).birthtimeMs; } catch { continue; }
+    out.push({ born, agent: { id: m[1], file: path, name: meta.name ?? meta.agentType ?? m[1], description: meta.description ?? '',
+      agentType: meta.agentType ?? '', model: meta.model ?? null, finished: !!meta.finished, effort: meta.effort ?? null, toolUseId: meta.toolUseId ?? null,
+      parent: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : null, depth: 1 } });
+  }
+  const started = out.sort((a, b) => a.born - b.born || a.agent.id.localeCompare(b.agent.id)).map((x) => x.agent);
+  const ids = new Set(started.map((a) => a.id));
+  /** @type {Subagent[]} */
+  const tree = [];
+  /**
+   * @param {string | null} parent
+   * @param {number} depth
+   */
+  const add = (parent, depth) => {
+    for (const a of started) {
+      const p = a.parent && ids.has(a.parent) && a.parent !== a.id ? a.parent : null;
+      if (p !== parent || tree.includes(a)) continue;
+      tree.push(Object.assign(a, { parent: p, depth }));
+      add(a.id, depth + 1);
+    }
+  };
+  add(null, 1);
+  for (const a of started) { // parents in a cycle: none leads to the top, so the first that started goes there
+    if (tree.includes(a)) continue;
+    tree.push(Object.assign(a, { parent: null, depth: 1 }));
+    add(a.id, 2);
+  }
+  return tree;
 }
 /**
  * @param {Buffer} buf
