@@ -33,7 +33,8 @@ function agentPicker() {
   el.innerHTML = '<option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
     + DATA.agents.map((a) => '<option value="' + esc(a.id) + '" title="' + esc(a.description) + '">'
     + '\u00a0\u00a0'.repeat(a.depth) + '↳ ' // under main, a nested one under the agent that started it
-    + esc(optionText(a.name, a, a.finished)) + '</option>').join(''); // no ✓: the browser marks the selected one
+    // its name and task, as Claude Code's agent switcher shows them; no ✓: the browser marks the selected one
+    + esc(optionText(a.description ? a.name + ' — ' + a.description : a.name, a, a.finished)) + '</option>').join('');
   el.value = shownAgent ?? '';
   el.title = DATA.viewNote || 'The main session, or one of its subagents';
 }

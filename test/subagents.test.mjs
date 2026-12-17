@@ -45,6 +45,21 @@ test('nested agents follow their parent, whatever order they started in', () => 
   }
 });
 
+// A skill run as an agent is described as "/<name>": no task of its own to show next to the name.
+test('an agent has no description when it only repeats the name', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-agents-')), dir = join(tmp, 's', 'subagents');
+  try {
+    mkdirSync(dir, { recursive: true });
+    const agent = (id, meta) => { writeFileSync(join(dir, 'agent-' + id + '.jsonl'), ''); writeFileSync(join(dir, 'agent-' + id + '.meta.json'), JSON.stringify(meta)); };
+    agent('a1', { name: 'code-review', description: '/code-review' });
+    agent('a2', { agentType: 'general-purpose', description: ' general-purpose ' });
+    agent('a3', { agentType: 'general-purpose', description: ' Reuse review ' });
+    assert.deepEqual(subagentsOf(join(tmp, 's.jsonl')).map((a) => a.description).sort(), ['', '', 'Reuse review']);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('an agent transcript reads as its own conversation, with its own start split', () => {
   const live = liveSession(readEntries(agentFile).entries, { agent: true });
   assert.equal(live.exact, true);

@@ -676,11 +676,12 @@ test('the page starts without errors: static, live, and live on a nested subagen
 });
 
 // Every subagent is the session's: the picker lists each one under main, a nested one under the agent that started it.
+// Each names its task after its name, as Claude Code's agent switcher does.
 test('the picker indents every subagent under main', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
   const labels = [...html.matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map((m) => m[1].split(' · ')[0]);
-  assert.deepEqual(labels, ['main', '\u00a0\u00a0↳ lint-review', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose']);
+  assert.deepEqual(labels, ['main', '\u00a0\u00a0↳ lint-review — Review lint setup', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose — Reply nested']);
 });
 
 // A link to a subagent's zoom level opens there once the agent's model arrives, whatever the session's tree holds.

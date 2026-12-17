@@ -50,7 +50,10 @@ export function subagentsOf(file) {
     try { meta = JSON.parse(readFileSync(join(dir, 'agent-' + m[1] + '.meta.json'), 'utf8')); } catch {}
     let born = 0;
     try { born = statSync(path).birthtimeMs; } catch { continue; }
-    out.push({ born, agent: { id: m[1], file: path, name: meta.name ?? meta.agentType ?? m[1], description: meta.description ?? '',
+    const agentName = meta.name ?? meta.agentType ?? m[1];
+    // A skill run as an agent is described as "/<name>": that names it again rather than its task.
+    const task = typeof meta.description === 'string' ? meta.description.trim() : '';
+    out.push({ born, agent: { id: m[1], file: path, name: agentName, description: task === agentName || task === '/' + agentName ? '' : task,
       agentType: meta.agentType ?? '', model: meta.model ?? null, finished: !!meta.finished, effort: meta.effort ?? null, toolUseId: meta.toolUseId ?? null,
       parent: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : null, depth: 1 } });
   }
