@@ -1,7 +1,7 @@
 // The transcript view (/transcript): every entry of a session, or of a subagent, as rows in the order they were written.
-import { attachmentView, blockView, callSummary, firstLine, resultText, section } from './content.mjs';
+import { callSummary, contentItem, firstLine, resultText, section, summaryOf } from './content.mjs';
 import { estTok } from './shared.mjs';
-import { INTERNAL_ATTACHMENTS, commandOf } from './transcript.mjs';
+import { INTERNAL_ATTACHMENTS, commandOf, isAddedText } from './transcript.mjs';
 /** @import { AgentOf } from './content.mjs' */
 /** @import { Attachment, Block, ContentItem, Entry, Live, TimelineRow } from './types.js' */
 
@@ -21,109 +21,113 @@ import { INTERNAL_ATTACHMENTS, commandOf } from './transcript.mjs';
  * @returns {{ rows: TimelineRow[], full: (i: number) => ContentItem | null }}
  */
 export function timeline(entries, live, agentOf = () => undefined) {
-  const filed = filedBy(live);
+  const { byBlock, byEntry } = filedBy(live);
   /** @type {TimelineRow[]} */
   const rows = [];
   /** @type {Source[]} */
   const sources = [];
   /** @type {Map<string, number>} */
   const callRow = new Map(); // tool_use id -> its row
-  let at = 0; // the entry the rows come from
-  /**
-   * @param {Omit<TimelineRow, 'i' | 'at' | 'tokens'>} row
-   * @param {Source} src
-   * @param {object} counted what the split filed it by (a block or attachment), if anything
-   * @param {unknown} sized what to size it by when the split did not count it
-   */
-  const add = (row, src, counted, sized) => {
-    const f = filed.get(counted);
-    rows.push({ i: rows.length, at, ...row, tokens: Math.round(f ? f.tokens : estTok(typeof sized === 'string' ? sized : JSON.stringify(sized ?? ''))),
-      ...(f && { key: f.key }) });
-    sources.push(src);
-  };
-  entries.forEach((o, i) => {
-    at = i;
-    const time = o.timestamp;
-    if (o.type === 'attachment' && o.attachment && !INTERNAL_ATTACHMENTS.has(o.attachment.type) && !o.isSidechain) {
-      const a = o.attachment; // summed up as the content view does (summaryOf)
-      return add({ kind: 'attachment', time, summary: (a.type ?? 'attachment') + ' · ' + firstLine(a.content ?? a.text ?? '') }, { entry: o, attachment: a }, a, a);
-    }
+  entries.forEach((o, at) => {
+    /**
+     * @param {Omit<TimelineRow, 'i' | 'at' | 'tokens' | 'time'>} row
+     * @param {Omit<Source, 'entry'>} from
+     * @param {object} counted what the split filed it by (a block or attachment), if anything
+     * @param {unknown} [sized] what to size it by when the split did not count it
+     */
+    const add = (row, from, counted, sized = counted) => {
+      const f = byBlock.get(counted);
+      rows.push({ i: rows.length, at, ...row, time: o.timestamp, tokens: Math.round(f ? f.tokens : sizeOf(sized)), ...(f && { key: f.key }) });
+      sources.push({ entry: o, ...from });
+    };
+    if (o.type === 'attachment' && o.attachment && !INTERNAL_ATTACHMENTS.has(o.attachment.type) && !o.isSidechain)
+      return add({ kind: 'attachment', summary: summaryOf({ attachment: o.attachment, w: 0 }) }, { attachment: o.attachment }, o.attachment);
     if (o.type === 'system') {
+      if (o.subtype === 'compact_boundary') return add({ kind: 'compact', summary: 'Compacted: what came before is no longer in context' }, {}, o, '');
       const text = typeof o.content === 'string' ? o.content : '';
-      if (o.subtype === 'compact_boundary') return add({ kind: 'compact', time, summary: 'Compacted: what came before is no longer in context' }, { entry: o }, o, '');
-      return add({ kind: 'system', time, summary: [o.subtype, firstLine(text)].filter(Boolean).join(' · ') }, { entry: o }, o, text);
+      return add({ kind: 'system', summary: [o.subtype, firstLine(text)].filter(Boolean).join(' · ') }, {}, o, text);
     }
-    if ((o.type !== 'user' && o.type !== 'assistant') || o.isSidechain) return add({ kind: 'raw', time, summary: rawSummary(o) }, { entry: o }, o, o);
+    if ((o.type !== 'user' && o.type !== 'assistant') || o.isSidechain) return add({ kind: 'raw', summary: rawSummary(o) }, {}, o);
     const c = o.message?.content;
     if (typeof c === 'string') {
       const command = commandOf(c);
-      const kind = o.type === 'assistant' ? 'reply' : o.isMeta || o.isCompactSummary || /^\s*<(local-command|system-reminder)/.test(c) ? 'system' : 'prompt';
-      return add({ kind, time, summary: command ? ('/' + command.name + ' ' + command.args).trim() : firstLine(c) }, { entry: o }, filed.byEntry.get(at) ?? o, c);
+      const kind = o.type === 'assistant' ? 'reply' : isAddedText(o, c) ? 'system' : 'prompt';
+      return add({ kind, summary: command ? ('/' + command.name + ' ' + command.args).trim() : firstLine(c) }, {}, byEntry.get(at) ?? o, c);
     }
     for (const b of Array.isArray(c) ? c : []) {
-      const src = { entry: o, block: b };
       if (b.type === 'tool_use') {
         callRow.set(b.id, rows.length);
         const agent = agentOf(b.id);
-        add({ kind: 'call', time, summary: b.name + ' · ' + callSummary(b.input ?? {}), tool: b.name, ...(agent && { agent }) }, src, b, b.input);
+        add({ kind: 'call', summary: b.name + ' · ' + callSummary(b.input ?? {}), tool: b.name, ...(agent && { agent }) }, { block: b }, b, b.input);
       } else if (b.type === 'tool_result') {
-        const call = callRow.get(b.tool_use_id), use = call != null ? rows[call] : null;
-        add({ kind: 'result', time, summary: (use?.tool ? use.tool + ' · ' : '') + firstLine(resultText(b.content)), ...(call != null && { answers: call }),
-          ...(use?.tool && { tool: use.tool }), ...(b.is_error && { error: true }) }, src, b, b.content);
+        const call = callRow.get(b.tool_use_id), tool = call != null ? rows[call].tool : undefined;
+        add({ kind: 'result', summary: (tool ? tool + ' · ' : '') + firstLine(resultText(b.content)), ...(call != null && { answers: call }),
+          ...(tool && { tool }), ...(b.is_error && { error: true }) }, { block: b }, b, b.content);
       } else {
         const kind = b.type === 'thinking' || b.type === 'redacted_thinking' ? 'thinking' : o.type === 'assistant' ? 'reply' : o.isMeta ? 'system' : 'prompt';
-        add({ kind, time, summary: firstLine(blockView(b)[1]) }, src, b, b);
+        add({ kind, summary: summaryOf({ block: b, w: 0 }) }, { block: b }, b);
       }
     }
   });
-  return { rows, full: (i) => (rows[i] ? fullRow(rows[i], sources[i]) : null) };
+  return { rows, full: fullOf(rows, sources) };
+}
+
+// An entry or block never changes once read: its size ≈ chars/4 is worked out once.
+/** @type {WeakMap<object, number>} */
+const sizes = new WeakMap();
+/** @param {unknown} x */
+function sizeOf(x) {
+  if (typeof x !== 'object' || x === null) return estTok(typeof x === 'string' ? x : JSON.stringify(x ?? ''));
+  let n = sizes.get(x);
+  if (n === undefined) sizes.set(x, n = estTok(JSON.stringify(x)));
+  return n;
 }
 
 // What the split filed, by the block or attachment it came from (and by entry index, for a message whose content is
 // a string, which the split wraps in a block of its own): the content key of its tile and the tokens it counted there.
-/**
- * @param {Live} live
- * @returns {Map<unknown, { key: string, tokens: number }> & { byEntry: Map<number, object> }}
- */
+// An attachment whose listing the split shares out over several tiles is chipped with the first.
+/** @param {Live} live */
 function filedBy(live) {
   /** @type {Map<unknown, { key: string, tokens: number }>} */
-  const out = new Map();
+  const byBlock = new Map();
   /** @type {Map<number, object>} */
   const byEntry = new Map();
   for (const [key, items] of live.items ?? []) {
     for (const x of items) {
       if ('input' in x) { // a call: its input and its result
-        if (x.use) out.set(x.use, { key, tokens: x.input });
-        if (x.res) out.set(x.res, { key, tokens: x.result });
+        if (x.use) byBlock.set(x.use, { key, tokens: x.input });
+        if (x.res) byBlock.set(x.res, { key, tokens: x.result });
         continue;
       }
       if ('text' in x) continue; // a text of the first request: not an entry
       const from = x.attachment ?? x.block;
-      if (!from || out.has(from)) continue;
-      out.set(from, { key, tokens: x.v ?? 0 });
-      const at = /** @type {{ at?: number }} */ (x).at;
-      if (at != null && x.block) byEntry.set(at, x.block);
+      if (!from || byBlock.has(from)) continue;
+      byBlock.set(from, { key, tokens: x.v ?? 0 });
+      if ('at' in x && typeof x.at === 'number' && x.block) byEntry.set(x.at, x.block);
     }
   }
-  return Object.assign(out, { byEntry });
+  return { byBlock, byEntry };
 }
 // A record of Claude Code's own, by its type and what names it.
 /** @param {Entry} o */
 const rawSummary = (o) => [o.isSidechain ? 'sidechain ' + (o.type ?? '') : o.type ?? 'entry', o.subtype, o.attachment?.type].filter(Boolean).join(' · ');
 
-// A row in full, in the format of /content's items, so the page draws both the same way.
+// Each row in full, in the format of /content's items, so the page draws both the same way. Only the rows and what
+// they were made from are kept for it, not what the build worked with.
 /**
- * @param {TimelineRow} row
- * @param {Source} src
- * @returns {ContentItem}
+ * @param {TimelineRow[]} rows
+ * @param {Source[]} sources
+ * @returns {(i: number) => ContentItem | null}
  */
-function fullRow(row, { entry, block, attachment }) {
+const fullOf = (rows, sources) => (i) => {
+  const row = rows[i], src = sources[i];
+  if (!row) return null;
+  const { entry, block, attachment } = src;
   const base = { time: row.time, summary: row.summary, ...(row.error && { error: /** @type {true} */ (true) }), ...(row.agent && { agent: row.agent }) };
+  if (row.kind === 'call') return { ...base, sections: [{ label: 'Input', tokens: row.tokens, input: block?.input ?? {} }] };
+  if (row.kind === 'result') return { ...base, sections: [section('Result', row.tokens, resultText(block?.content))] };
+  if (attachment || block) return { ...contentItem({ attachment, block, v: row.tokens, w: 0, time: row.time }), summary: row.summary };
   if (row.kind === 'raw') return { ...base, sections: [section('JSON', 0, JSON.stringify(entry, null, 2))] };
-  if (row.kind === 'call' && block) return { ...base, sections: [{ label: 'Input', tokens: row.tokens, input: block.input ?? {} }] };
-  if (row.kind === 'result' && block) return { ...base, sections: [section('Result', row.tokens, resultText(block.content))] };
-  if (attachment) { const [label, text] = attachmentView(attachment); return { ...base, sections: [section(label, row.tokens, text)] }; }
-  if (block) { const [label, text] = blockView(block); return { ...base, sections: [section(label, row.tokens, text)] }; }
   const c = entry.message?.content ?? entry.content;
   return { ...base, sections: [section('Text', row.tokens, typeof c === 'string' ? c : JSON.stringify(c ?? entry, null, 2))] };
-}
+};

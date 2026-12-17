@@ -80,4 +80,8 @@ function showAgent(id) { showView(shownSession, id); }
  * @param {string | null} session
  * @param {string | null} agent
  */
-function showView(session, agent) { location.hash = '#' + viewValue(session, agent); }
+function showView(session, agent) {
+  const q = new URLSearchParams(viewValue(session, agent));
+  if (transcriptShown) q.set('transcript', '1'); // the transcript stays open, for the view switched to
+  location.hash = '#' + q;
+}

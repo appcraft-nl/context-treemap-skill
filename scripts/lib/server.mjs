@@ -111,8 +111,17 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   function timelineOf({ live: shown, inputs: { tx: shownTx, agents } }) {
     const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries);
     let t = timelines.get(entries);
-    if (t?.live !== shown) timelines.set(entries, t = { live: shown, rows: timeline(entries, shown, (id) => (id ? agents.find((a) => a.agent.toolUseId === id)?.agent.id : undefined)) });
+    if (t?.live !== shown) timelines.set(entries, t = { live: shown, rows: timeline(entries, shown, startedBy(agents)) });
     return t.rows;
+  }
+  // The subagent a call started, by the call's id, among a view's agents.
+  /**
+   * @param {TrackedAgent[]} agents
+   * @returns {(callId: string | undefined) => string | undefined}
+   */
+  function startedBy(agents) {
+    const ids = new Map(agents.map((t) => [t.agent.toolUseId, t.agent.id]));
+    return (id) => (id ? ids.get(id) : undefined);
   }
   /** @param {URLSearchParams} q */
   const viewAt = (q) => ({ session: q.get('session') || null, agent: q.get('agent') || null });
@@ -134,8 +143,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       const q = url.searchParams, shown = source(viewAt(q));
       const items = shown ? tileItems(shown.live, q.get('key') ?? '') : [];
       const item = q.has('item') ? items[Number(q.get('item'))] : null;
-      /** @param {string | undefined} id */
-      const started = (id) => (id ? shown?.inputs.agents.find((t) => t.agent.toolUseId === id)?.agent.id : undefined);
+      const started = startedBy(shown?.inputs.agents ?? []);
       const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }

@@ -660,7 +660,7 @@ function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Erro
     streams.push(s);
     return s;
   }
-  function IntersectionObserver(callback) { const o = { callback, observed: [], observe: (el) => o.observed.push(el), disconnect() {} }; observers.push(o); return o; }
+  function IntersectionObserver(callback) { const o = { callback, observed: [], observe: (el) => o.observed.push(el), unobserve: (el) => o.observed.splice(o.observed.indexOf(el), 1), disconnect() {} }; observers.push(o); return o; }
   const fetchJson = (url) => { fetched.push(url); return Promise.resolve(fetch(url)).then((body) => ({ ok: body != null, json: async () => body })); };
   const g = { document, localStorage: standIn(), navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
     location, devicePixelRatio: 1, addEventListener() {}, URLSearchParams, structuredClone, Event: standIn(),

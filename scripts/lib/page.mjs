@@ -10,6 +10,8 @@ import * as shared from './shared.mjs';
 const pageDir = fileURLToPath(new URL('../page/', import.meta.url));
 /** @type {Record<string, string> | undefined} */
 let pageFiles;
+// The page's scripts, in the order they are inlined.
+const SCRIPTS = ['agents.js', 'transcript.js', 'client.js'];
 // `build`: the script version of a live page, which follows the server's /events stream and reloads when the server
 // runs another version; null for a static page.
 /**
@@ -18,7 +20,7 @@ let pageFiles;
  * @returns {string}
  */
 export function page(data, build) {
-  const files = pageFiles ??= Object.fromEntries(['index.html', 'style.css', 'agents.js', 'transcript.js', 'client.js'].map((f) => [f, readFileSync(pageDir + f, 'utf8')]));
+  const files = pageFiles ??= Object.fromEntries(['index.html', 'style.css', ...SCRIPTS].map((f) => [f, readFileSync(pageDir + f, 'utf8')]));
   const prelude = [
     `let DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`,
     `const LIVE = ${build != null};`,
@@ -27,5 +29,5 @@ export function page(data, build) {
   ].join('\n');
   return files['index.html']
     .replace('<link rel="stylesheet" href="style.css">', () => '<style>\n' + files['style.css'] + '</style>')
-    .replace('<script src="client.js"></script>', () => '<script>\n' + prelude + '\n' + files['agents.js'] + files['transcript.js'] + files['client.js'] + '</script>');
+    .replace('<script src="client.js"></script>', () => '<script>\n' + prelude + '\n' + SCRIPTS.map((f) => files[f]).join('') + '</script>');
 }

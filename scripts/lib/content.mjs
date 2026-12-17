@@ -42,7 +42,7 @@ const tokensOf = (x) => ('input' in x ? Math.round(x.input) + (x.res ? Math.roun
  * @param {Item} x
  * @returns {string}
  */
-function summaryOf(x) {
+export function summaryOf(x) {
   if ('input' in x) return callSummary(x.use?.input ?? {});
   if ('text' in x) return x.text?.name ?? firstLine(startText(x.text)); // a tool schema by its name
   if (x.attachment) return (x.attachment.type ?? 'attachment') + ' · ' + firstLine(x.attachment.content ?? x.attachment.text ?? '');
@@ -81,12 +81,12 @@ export function contentItem(x, agentOf = () => undefined) {
  * @param {Attachment} a
  * @returns {[string, string]}
  */
-export const attachmentView = (a) => [a.type ?? 'attachment', LATE_ATTACHMENTS[a.type]?.text(a) ?? JSON.stringify(a, null, 2)];
+const attachmentView = (a) => [a.type ?? 'attachment', LATE_ATTACHMENTS[a.type]?.text(a) ?? JSON.stringify(a, null, 2)];
 /**
  * @param {Block} b
  * @returns {[string, string]}
  */
-export function blockView(b) {
+function blockView(b) {
   switch (b.type) {
     case 'text': return ['Text', b.text ?? ''];
     case 'image': return ['image', '[image' + (b.source?.media_type ? ', ' + b.source.media_type : '')

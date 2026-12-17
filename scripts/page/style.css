@@ -70,11 +70,11 @@
   #dview h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 6px; }
   #dview h4:first-of-type { margin-top:4px; }
   #dview .sum { font:12px ui-monospace, monospace; color:var(--dim); word-break:break-all; margin:0 0 4px; }
-  #dview pre { font:12px/1.5 ui-monospace, monospace; margin:0; padding:8px 10px; background:#14171d; border:1px solid var(--line);
+  :is(#dview, #tlist) pre { font:12px/1.5 ui-monospace, monospace; margin:0; padding:8px 10px; background:#14171d; border:1px solid var(--line);
                border-radius:4px; white-space:pre; overflow:auto; tab-size:4; }
   #dlg.wrap #dview pre { white-space:pre-wrap; word-break:break-word; }
-  #dview .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; }
-  #dview .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:5px; }
+  :is(#dview, #tlist) .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; }
+  :is(#dview, #tlist) .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:5px; }
   #dview .kv pre { padding:4px 8px; }
   #detail pre.json { font:11px/1.4 ui-monospace, monospace; white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto; margin:6px 0 0; }
   #detail summary { cursor:pointer; color:var(--dim); font-size:12px; margin-top:6px; }
@@ -109,6 +109,5 @@
   #tlist .v { margin-left:auto; font-variant-numeric:tabular-nums; }
   #tlist .s { font:12px ui-monospace, monospace; margin:3px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #tlist .err .s { color:#f29b9b; }
-  #tlist pre { font:12px/1.5 ui-monospace, monospace; margin:4px 0; padding:6px 10px; background:#14171d; border:1px solid var(--line); border-radius:4px; white-space:pre-wrap; word-break:break-word; max-height:60vh; overflow:auto; }
-  #tlist .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; } #tlist .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:9px; }
+  #tlist pre { margin:4px 0; white-space:pre-wrap; word-break:break-word; max-height:60vh; } /* else as #dview's */
   #tbtn[hidden] { display:none; }

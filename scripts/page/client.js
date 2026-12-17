@@ -577,10 +577,19 @@ async function loadItem(v) {
   }
   el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')
-    + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + (x.input
-      ? '<div class="kv">' + (Object.entries(x.input).map(([k, val]) => '<code>' + esc(k) + '</code><pre>' + esc(typeof val === 'string' ? val : JSON.stringify(val, null, 2)) + '</pre>').join('') || '<code>(no arguments)</code><span></span>') + '</div>'
-      : '<pre>' + esc(x.text) + '</pre>' + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : ''))).join('');
+    + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x)).join('');
   el.scrollTop = 0;
+}
+// An item's section: a call's input as one row per argument, or a text. `pre` draws each text (the transcript cuts
+// long ones short).
+/**
+ * @param {ContentItem['sections'][number]} x
+ * @param {(text: string) => string} [pre]
+ */
+function sectionHtml(x, pre = (t) => '<pre>' + esc(t) + '</pre>') {
+  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + esc(k) + '</code>' + pre(typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('')
+    || '<code>(no arguments)</code><span></span>') + '</div>';
+  return pre(x.text ?? '') + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
 }
 /** @param {KeyboardEvent} e */
 function dialogKey(e) {
@@ -745,6 +754,7 @@ const retoggle = () => {
 };
 for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
 byId('tbtn').hidden = !LIVE;
+wireTranscript();
 byId('tbtn').onclick = () => setTranscriptHash(true);
 /** @type {HTMLSelectElement} */ (byId('agent')).onchange = (e) => { location.hash = '#' + /** @type {HTMLSelectElement} */ (e.target).value; }; // its view (viewValue)
 addEventListener('resize', () => scheduleRender(80));

@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { agentTracker } from './agents.mjs';
 import { liveSession } from './messages.mjs';
 import { clipLine, firstLine } from './content.mjs';
-import { commandOf, readEntries, readTranscript, subagentsOf } from './transcript.mjs';
+import { commandOf, isAddedText, readEntries, readTranscript, subagentsOf } from './transcript.mjs';
 /** @import { Entry, Live, ServedTx, SessionOption, TrackedAgent } from './types.js' */
 
 // The transcripts listed: the ones written to last, ordered by when they started. A project can hold hundreds.
@@ -74,13 +74,13 @@ function headOf(file) {
  * @returns {string}
  */
 export function promptOf(o) {
-  if (o.type !== 'user' || o.isMeta || o.isSidechain || o.isCompactSummary) return '';
+  if (o.type !== 'user' || o.isSidechain || isAddedText(o, '')) return '';
   const c = o.message?.content;
   const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')) : [];
   for (const t of texts) {
     const command = commandOf(t);
     if (command) return clipLine(('/' + command.name + ' ' + command.args).trim(), PROMPT_CHARS);
-    if (/^\s*<(local-command|system-reminder|command-message)/.test(t)) continue;
+    if (isAddedText(o, t)) continue;
     const line = firstLine(t);
     if (line) return clipLine(line, PROMPT_CHARS);
   }

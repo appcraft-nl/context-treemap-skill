@@ -182,6 +182,14 @@ export function commandOf(text) {
   const name = text.match(/<command-name>\/?([^<]+)<\/command-name>/)?.[1].trim();
   return name ? { name, args: text.match(/<command-args>([^<]*)<\/command-args>/)?.[1].trim() ?? '' } : null;
 }
+// Text that Claude Code sent in the user's name rather than what they typed: a caveat, command output, a reminder.
+// `o` is a user entry that carries it; a meta entry or a compaction summary is Claude Code's whatever its text.
+/**
+ * @param {Entry} o
+ * @param {string} text
+ * @returns {boolean}
+ */
+export const isAddedText = (o, text) => !!(o.isMeta || o.isCompactSummary) || /^\s*<(local-command|system-reminder|command-message)/.test(text);
 // Attachments that are records for Claude Code itself rather than text sent to the model.
 export const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
 // Index just after the last compaction: everything earlier is no longer in context.
