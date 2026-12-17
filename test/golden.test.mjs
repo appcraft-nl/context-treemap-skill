@@ -684,6 +684,34 @@ test('the picker indents every subagent under main', () => {
   assert.deepEqual(labels, ['main', '\u00a0\u00a0↳ lint-review — Review lint setup', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose — Reply nested']);
 });
 
+// Earlier sessions sit in a group of their own below main, each named by date and first prompt, with its agents under it.
+const earlier = { id: 's-old', time: '2026-01-10T09:30:00.000Z', prompt: 'Fix the login bug', size: 120000,
+  agents: [{ id: 'b1', name: 'helper', description: 'Help out', finished: true, parent: null, depth: 1 }] };
+test('the picker lists earlier sessions apart from main, with their subagents', () => {
+  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
+  const [current, group] = html.split('<optgroup label="Earlier sessions">');
+  assert.ok(group, 'no group for earlier sessions: ' + html);
+  assert.equal([...current.matchAll(/<option/g)].length, 3, 'main and its two agents come first');
+  const labels = [...group.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1].replace(/&amp;/g, '&'), m[2]]);
+  assert.equal(labels.length, 2);
+  assert.equal(labels[0][0], 'session=s-old');
+  assert.match(labels[0][1], /Jan.*10.* — Fix the login bug$/);
+  assert.deepEqual(labels[1], ['session=s-old&agent=b1', '\u00a0\u00a0↳ helper — Help out']);
+});
+
+// A link into an earlier session's agent connects to that view and says, in the crumbs, which session it is.
+test('a deep link into an earlier session\'s subagent opens it', () => {
+  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const hash = '#' + new URLSearchParams({ session: 's-old', agent: 'b1', path: 'Messages' });
+  const p = loadPage(data, { live: true, hash });
+  assert.deepEqual(p.errors.map(String), []);
+  assert.equal(p.streams.at(-1).url, '/events?session=s-old&agent=b1');
+  p.streams.at(-1).send({ ...data, session: 's-old', agent: 'b1' });
+  assert.deepEqual(p.errors.map(String), []);
+  assert.equal(p.location.hash, hash);
+});
+
 // A link to a subagent's zoom level opens there once the agent's model arrives, whatever the session's tree holds.
 test('a deep link into a subagent keeps its zoom path until the agent\'s model arrives', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });

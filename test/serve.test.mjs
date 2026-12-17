@@ -709,6 +709,60 @@ test('a skill an agent calls shows where it comes from, as in the session', asyn
   }
 });
 
+// The project's other transcripts are earlier sessions: the picker lists them, and each is served from its transcript
+// with its own subagents, but never as the current session.
+test('--serve lists the project\'s earlier sessions and serves each one, with its subagents', async () => {
+  const { dir, cli, cleanup } = sandbox();
+  try {
+    copyFileSync(join(fixtureDir, 'fixture-request.jsonl'), join(dir, 'fixture-request.jsonl'));
+    cpSync(join(fixtureDir, 'fixture-request'), join(dir, 'fixture-request'), { recursive: true });
+    copyFileSync(join(fixtureDir, 'fixture-estimate.jsonl'), join(dir, 'fixture-estimate.jsonl'));
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    const main = await events.next();
+    assert.equal(main.session, null);
+    assert.deepEqual(main.sessions.map((s) => s.id).sort(), ['fixture-estimate', 'fixture-request'], 'the current session is not listed');
+    const request = main.sessions.find((s) => s.id === 'fixture-request');
+    assert.ok(request.prompt && request.time, JSON.stringify(request));
+    assert.deepEqual(request.agents.map((a) => [a.id, a.depth]), [['a1', 1], ['a2', 2]]);
+
+    // An earlier session: its own start split, its own subagents, the picker as the current session's page has it.
+    const earlier = subscribe(url + 'events?session=fixture-request'), model = await earlier.next();
+    earlier.close();
+    assert.equal(model.session, 'fixture-request');
+    assert.equal(model.agent, null);
+    assert.deepEqual(model.sessions, main.sessions);
+    assert.deepEqual(model.main, main.main);
+    assert.equal(model.header[0], 'earlier session, not live');
+    assert.ok(model.nodes.some((n) => n.name === 'System prompt'), 'the start split from its recorded first request');
+    assert.deepEqual(model.sidebar.find((s) => s.title === 'Subagents').rows.map((r) => r.agent), ['a1', 'a2']);
+    const calls = await get(url + 'content?session=fixture-request&key=' + encodeURIComponent('bucket:Your messages & commands'));
+    assert.equal(calls.status, 200);
+    assert.ok(JSON.parse(calls.body).length);
+
+    // One of its subagents.
+    const agent = subscribe(url + 'events?session=fixture-request&agent=a1'), agentModel = await agent.next();
+    agent.close();
+    assert.equal(agentModel.session, 'fixture-request');
+    assert.equal(agentModel.agent, 'a1');
+    assert.match(agentModel.usage, /^13k \//);
+    assert.equal((await get(url + 'content?session=fixture-request&agent=a1&key=' + encodeURIComponent('calls:Read'))).status, 200);
+
+    // Without a recorded first request: one "At start" tile, none of the current session's /context categories.
+    const est = subscribe(url + 'events?session=fixture-estimate'), estModel = await est.next();
+    est.close();
+    const own = new Set(['Messages', 'At start', 'Tools loaded this session', 'Free space', 'Autocompact buffer']);
+    assert.deepEqual(estModel.nodes.map((n) => n.name).filter((n) => !own.has(n)), []);
+
+    for (const q of ['session=nope', 'session=fixture-exact', 'session=..%2Ffixture-exact', 'session=fixture-request&agent=nope'])
+      assert.equal((await get(url + 'events?' + q)).status, 404, q);
+    assert.equal((await get(url + 'content?session=nope&key=calls:Read')).status, 404);
+    events.close();
+  } finally {
+    cleanup();
+  }
+});
+
 test('--serve refuses a saved /context dump', () => {
   const { cli, cleanup } = sandbox();
   try {
