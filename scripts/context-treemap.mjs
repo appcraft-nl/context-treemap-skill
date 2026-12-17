@@ -169,10 +169,11 @@ else {
     fresh = true;
   }
 }
-const live = tx.entries ? liveSession(tx.entries) : null;
+const live = tx.entries ? liveSession(tx.entries) : null; // the server replaces it on every transcript change
 // The project's folder name, from where the session ran: the page's hover text for the main session.
 const cwd = tx.entries?.find((o) => typeof o.cwd === 'string')?.cwd, project = cwd ? basename(cwd) : null;
-const trackAgents = agentTracker(); // the server goes on reading the agents' transcripts where this left off // the server replaces it on every transcript change
+const trackAgents = agentTracker(); // the server goes on reading the agents' transcripts where this left off
+const agents = tx.file ? trackAgents(tx.file) : []; // read while `claude -p /context` runs
 // The transcript can be large, and the items the split filed point into it: only the server needs them again.
 if (!isServer) { tx.entries = null; if (live) live.items = null; }
 const history = scanHistory(historyScope, days);
@@ -183,7 +184,7 @@ md = await md;
 const inputs = {
   ctx: contextModel(md) ?? fail('Could not find the "Estimated usage by category" table in the input.'),
   tx, history, fresh, freshFlag: flag('--fresh'), sessionFile, editor,
-  agents: tx.file ? trackAgents(tx.file) : [], agent: null, project,
+  agents, agent: null, project,
 };
 
 // A server always reads its session's transcript, so `live` is set.

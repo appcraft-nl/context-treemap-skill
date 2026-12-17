@@ -302,14 +302,13 @@ addEventListener('keydown', (e) => {
 function crumbs() {
   const el = byId('crumbs'); el.innerHTML = '';
   if (!viewRoot.parent && !shownAgent) return;
+  const chain = agentChain(shownAgent), agentName = chain.at(-1)?.name ?? 'subagent';
   // main, then the agents that started the one shown, each a link to its view
-  for (const a of [null, ...agentChain(shownAgent).slice(0, -1)]) {
-    if (!shownAgent) break;
+  if (shownAgent) for (const a of [null, ...chain.slice(0, -1)]) {
     const link = document.createElement('a'); link.textContent = a ? a.name : 'main'; link.title = a ? a.description : mainTitle();
     link.onclick = () => showAgent(a?.id ?? null);
     el.append(link, ' › ');
   }
-  const agentName = DATA.agents.find((a) => a.id === shownAgent)?.name ?? 'subagent';
   path(viewRoot).forEach((n, i, a) => {
     const s = document.createElement(i < a.length - 1 ? 'a' : 'span');
     s.textContent = (i === 0 && shownAgent ? agentName : n.name) + ' (' + fmt(n.value) + ')';
@@ -701,39 +700,33 @@ function resolve(p) { // deepest node along the named path that still exists
   for (const name of p) { const c = n.children?.find((k) => k.name === name && k.children); if (!c) break; n = c; }
   return n;
 }
-// The zoom path the URL asks for while the shown view's model has not arrived yet (null once it has): it is resolved
-// against that model.
-/** @type {string[] | null} */
-let wanted = null;
+// DATA is not yet the shown view's model: its stream has not sent it. Meanwhile the treemap and sidebar are empty, so
+// nothing of the previous view can be clicked, and the URL keeps the zoom path for when the model arrives.
+let pending = false;
+const hashPath = () => (new URLSearchParams(location.hash.slice(1)).get('path') || '').split('>').filter(Boolean);
 /** @param {PageNode} node */
 function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
 function applyHash() {
-  const q = new URLSearchParams(location.hash.slice(1)), agent = LIVE ? q.get('agent') || null : null;
-  const p = (q.get('path') || '').split('>').filter(Boolean);
-  if (agent !== shownAgent) { // another view: its own model comes over its own stream
-    shownAgent = agent;
+  const agent = LIVE ? new URLSearchParams(location.hash.slice(1)).get('agent') || null : null, switched = agent !== shownAgent;
+  if (switched) { // another view: its own model comes over its own stream
+    shownAgent = agent; pending ||= DATA.agent !== agent;
     view = null; openRef = null; closeDialog(); renderDetail(); agentPicker();
-    connect();
+    if (pending) { DATA = { ...DATA, nodes: [], sidebar: [] }; tree = buildTree(); panels(); }
   }
-  if (wanted || DATA.agent !== shownAgent) { // until its model arrives, no tiles or rows of the previous view to click on
-    if (!wanted) { DATA = { ...DATA, nodes: [], sidebar: [] }; tree = buildTree(); panels(); }
-    wanted = p;
-  }
+  if (switched || !events) connect();
   tree ??= buildTree();
-  viewRoot = resolve(p);
+  viewRoot = resolve(hashPath());
   render();
 }
 addEventListener('hashchange', applyHash);
-// Toggles change the tree but not the place: keep the zoom path, without a new history entry.
-/** @param {string[] | null} [keep] the path to keep (default: the one shown) */
-const retoggle = (keep = wanted) => {
-  keep ??= names(viewRoot);
-  tree = buildTree(); viewRoot = resolve(keep); render();
-  if (wanted) return; // the URL keeps the path until the view's model arrives
+// Toggles and new models change the tree but not the place: keep the zoom path, without a new history entry.
+const retoggle = () => {
+  tree = buildTree(); viewRoot = resolve(hashPath()); render();
+  if (pending) return;
   const h = hashFor(names(viewRoot));
   if ((location.hash || '#') !== h) location.replace(h);
 };
-for (const id of ['deferred', 'free']) byId(id).onchange = () => retoggle();
+for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
 addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
@@ -750,7 +743,7 @@ function connect() {
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
   const { details: _, ...model } = DATA;
-  let last = shownAgent === DATA.agent ? JSON.stringify(model) : ''; // the model without its details, as the server sends it
+  let last = pending ? '' : JSON.stringify(model); // the model without its details, as the server sends it
   live.hidden = false;
   stream.onopen = () => connected(true);
   stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && shownAgent) showAgent(null); };
@@ -765,8 +758,7 @@ function connect() {
     if (e.data === last) return;
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
-    const keep = wanted; wanted = null; // the shown view's model is here
-    panels(); retoggle(keep); blink(); refreshContent();
+    pending = false;
+    panels(); retoggle(); blink(); refreshContent();
   };
 }
-if (!events) connect(); // applyHash connected already when the page opened on a subagent

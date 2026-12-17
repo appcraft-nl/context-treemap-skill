@@ -606,14 +606,15 @@ function fitStart(live, req) {
 }
 
 // `agent`: the transcript of a subagent (see subagentsOf). Every entry there is a sidechain entry, which in the
-// session's own transcript would be another conversation's: here it is the conversation.
+// session's own transcript would be another conversation's: here it is the conversation, so the flag is cleared (in
+// place: the entries are the agent's own, and are read again as it grows).
 /**
  * @param {Entry[]} entries
  * @param {{ agent?: boolean }} [opts]
  * @returns {Live}
  */
 export function liveSession(entries, { agent = false } = {}) {
-  if (agent) entries = entries.map((o) => (o.isSidechain ? { ...o, isSidechain: false } : o));
+  if (agent) for (const o of entries) o.isSidechain = false;
   const start = contextStart(entries);
   const exact = exactSplit(entries, start), req = exact && firstRequest(entries, start, agent);
   const fit = exact && req ? fitStart(exact, req) : null;

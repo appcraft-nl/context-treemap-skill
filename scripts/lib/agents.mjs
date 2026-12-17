@@ -1,7 +1,7 @@
 // The session's subagents as the page shows them: each one's transcript, read as it grows, and what it holds now.
 import { liveSession } from './messages.mjs';
 import { readEntries, subagentsOf } from './transcript.mjs';
-import { sumLeaves } from './util.mjs';
+import { sum, sumLeaves } from './util.mjs';
 /** @import { Live, ServedTx, TrackedAgent } from './types.js' */
 
 // Returns agents(sessionFile): the session's subagents (subagentsOf), each with its transcript (`tx`) and the session it
@@ -10,11 +10,13 @@ import { sumLeaves } from './util.mjs';
 /** @returns {(sessionFile: string) => TrackedAgent[]} */
 export function agentTracker() {
   /** @type {Map<string, TrackedAgent>} */
-  const seen = new Map();
+  let seen = new Map();
   return function agents(sessionFile) {
-    const list = subagentsOf(sessionFile), out = [];
-    for (const agent of list) {
+    /** @type {Map<string, TrackedAgent>} */
+    const next = new Map();
+    for (const agent of subagentsOf(sessionFile)) {
       let t = seen.get(agent.file);
+      const fresh = !t;
       if (!t) {
         /** @type {ServedTx} */
         const tx = { file: agent.file, entries: [], offset: 0, snapshotAt: -1 };
@@ -24,16 +26,15 @@ export function agentTracker() {
       try {
         let r = readEntries(agent.file, t.tx.offset);
         if (r.size < t.tx.offset) { t.tx.entries = []; r = readEntries(agent.file, 0); }
-        if (r.entries.length || !seen.has(agent.file)) {
+        if (r.entries.length || fresh) {
           t.tx.entries.push(...r.entries); t.tx.offset = r.next;
           t.live = liveSession(t.tx.entries, { agent: true }); t.total = totalOf(t.live);
         }
       } catch {} // gone, or mid-write: the next call reads it again
-      out.push(t);
+      next.set(agent.file, t);
     }
-    for (const file of seen.keys()) if (!out.some((t) => t.tx.file === file)) seen.delete(file);
-    for (const t of out) seen.set(t.tx.file, t);
-    return out;
+    seen = next;
+    return [...next.values()];
   };
 }
 // What an agent's context holds now: exact from its last reply, else the estimated split.
@@ -41,4 +42,4 @@ export function agentTracker() {
  * @param {Live} live
  * @returns {number}
  */
-const totalOf = (live) => (live.exact ? live.total : Object.values(live.buckets).reduce((s, v) => s + v, 0) + sumLeaves(live.tools));
+const totalOf = (live) => (live.exact ? live.total : sum(Object.values(live.buckets), (v) => v) + sumLeaves(live.tools));

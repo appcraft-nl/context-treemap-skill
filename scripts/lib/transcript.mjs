@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { walkFiles } from './util.mjs';
+import { getOrInsert, walkFiles } from './util.mjs';
 /** @import { Block, Entry, Subagent, Tx } from './types.js' */
 
 // Transcripts: finding the session's, reading them as JSONL, following /clear, and what their entries hold.
@@ -55,26 +55,28 @@ export function subagentsOf(file) {
       parent: typeof meta.parentAgentId === 'string' ? meta.parentAgentId : null, depth: 1 } });
   }
   const started = out.sort((a, b) => a.born - b.born || a.agent.id.localeCompare(b.agent.id)).map((x) => x.agent);
+  // Each agent under its parent, or at the top when it names none, itself, or one that isn't listed.
   const ids = new Set(started.map((a) => a.id));
+  for (const a of started) if (!a.parent || !ids.has(a.parent) || a.parent === a.id) a.parent = null;
+  /** @type {Map<string | null, Subagent[]>} */
+  const children = new Map();
+  for (const a of started) getOrInsert(children, a.parent, () => []).push(a);
   /** @type {Subagent[]} */
   const tree = [];
+  const placed = new Set();
   /**
-   * @param {string | null} parent
+   * @param {Subagent} a
    * @param {number} depth
    */
-  const add = (parent, depth) => {
-    for (const a of started) {
-      const p = a.parent && ids.has(a.parent) && a.parent !== a.id ? a.parent : null;
-      if (p !== parent || tree.includes(a)) continue;
-      tree.push(Object.assign(a, { parent: p, depth }));
-      add(a.id, depth + 1);
-    }
+  const add = (a, depth) => {
+    if (placed.has(a)) return;
+    placed.add(a); tree.push(Object.assign(a, { depth }));
+    for (const c of children.get(a.id) ?? []) add(c, depth + 1);
   };
-  add(null, 1);
+  for (const a of children.get(null) ?? []) add(a, 1);
   for (const a of started) { // parents in a cycle: none leads to the top, so the first that started goes there
-    if (tree.includes(a)) continue;
-    tree.push(Object.assign(a, { parent: null, depth: 1 }));
-    add(a.id, 2);
+    if (placed.has(a)) continue;
+    a.parent = null; add(a, 1);
   }
   return tree;
 }

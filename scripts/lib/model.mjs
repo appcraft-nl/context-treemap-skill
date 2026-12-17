@@ -427,8 +427,14 @@ function sidebarSections(cats, live, history, agents, agentView, skillRef, ctx) 
 const agentRows = (agents, windowSize) => agents.map(({ agent: a, live, total }) => ({
   name: nesting(a.depth) + (a.finished ? '✓ ' : '● ') + [a.name, a.effort, a.description].filter(Boolean).join(' · '), value: total, agent: a.id,
   title: a.name + ': ' + (a.finished ? 'finished' : 'running') + (a.effort ? ', ' + a.effort + ' effort' : '') + ', '
-    + (live.exact ? '' : '≈') + Math.round(100 * total / windowSize) + '% of the window' + (a.agentType && a.agentType !== a.name ? ' · ' + a.agentType : '')
+    + (live.exact ? '' : '≈') + pct(total, windowSize) + ' of the window' + (a.agentType && a.agentType !== a.name ? ' · ' + a.agentType : '')
     + (a.parent ? ' · started by ' + (agents.find((t) => t.agent.id === a.parent)?.agent.name ?? a.parent) : '') }));
+// A size as a share of the window.
+/**
+ * @param {number} n
+ * @param {number} windowSize
+ */
+const pct = (n, windowSize) => Math.round(100 * n / windowSize) + '%';
 // The mark of a nested agent: none at depth 1, else ↳ after two non-breaking spaces per level below the first nested one.
 /** @param {number} depth */
 const nesting = (depth) => (depth > 1 ? '\u00a0\u00a0'.repeat(depth - 2) + '↳ ' : '');
@@ -496,7 +502,7 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag, agent 
 export function buildData(live, inputs) {
   const { ctx, history, fresh, editor, agents, agent } = inputs, { categories, skills, meta, windowSize } = ctx;
   /** @param {Live} l @param {number} total */
-  const share = (l, total) => (l.exact ? '' : '≈') + fmt(total) + ' (' + Math.round(100 * total / windowSize) + '%)';
+  const share = (l, total) => (l.exact ? '' : '≈') + fmt(total) + ' (' + pct(total, windowSize) + ')';
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set() }; // used: shown only with live
   const details = new Map(live?.details), skillRef = addSkillDetails(details, skills);
   /** @param {string} t */
@@ -509,7 +515,7 @@ export function buildData(live, inputs) {
     // Hover text for header items, by their text; not in the summary.
     headerNotes: { ...(startSplit && { [startSplit]: NOTES.startSplit }) },
     // The used total and the window, shown over the sidebar's context bar rather than in the header.
-    usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + Math.round(100 * used / windowSize) + '%)' : meta.Tokens,
+    usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + pct(used, windowSize) + ')' : meta.Tokens,
     asOf: live?.time ? (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time) : '',
     // The session in the picker; a subagent's view gets it from the session's page model.
     main: inputs.main ?? (live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens }),
