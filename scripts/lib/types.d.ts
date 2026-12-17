@@ -271,8 +271,12 @@ export interface Inputs {
   agents: TrackedAgent[];
   /** The subagent the page model shows, or null for the session itself. */
   agent: TrackedAgent | null;
-  /** A subagent's view: the main session's entry in the picker, from the session's own page model. */
-  main?: MainOption;
+  /** Every view but the session's own: the picker, from the session's own page model. */
+  picker?: Picker;
+  /** The project's earlier sessions, for the picker (the live server lists them). */
+  sessions?: SessionOption[];
+  /** An earlier session's view (or one of its agents'): that session's id. */
+  earlier?: string;
   /** A subagent's view: the session's skills, which say where a skill the agent calls comes from (its ctx has none). */
   skillListing?: Group<LeafNode>[];
   /** The name of the project's folder, if the transcript says where the session ran. */
@@ -358,6 +362,10 @@ export interface Data {
   editor: string | null;
   /** The subagents the live page can switch to. */
   agents: AgentOption[];
+  /** The project's earlier sessions the live page can switch to, newest first. */
+  sessions: SessionOption[];
+  /** The earlier session this model shows (or one of its agents), or null for the current one. */
+  session: string | null;
   /** The subagent this model shows, or null for the session. */
   agent: string | null;
   /** The project's folder name, or null. */
@@ -365,8 +373,15 @@ export interface Data {
 }
 /** The main session in the page's switcher: its context now as "30k (15%)" (or /context's figure without a live session). */
 export interface MainOption { model: string | null; effort: string | null; usage: string }
-/** A subagent in the page's switcher, as the main session. `parent` and `depth` place it in the tree of agents (see Subagent). */
-export interface AgentOption extends MainOption { id: string; name: string; description: string; finished: boolean; parent: string | null; depth: number }
+/** A subagent as its meta describes it. `parent` and `depth` place it in the tree of agents (see Subagent). */
+export interface PickerAgent { id: string; name: string; description: string; finished: boolean; parent: string | null; depth: number }
+/** A subagent of the current session in the page's switcher, with its context now, as the main session. */
+export interface AgentOption extends MainOption, PickerAgent {}
+/** An earlier session of the project in the switcher (earlierSessions): when it started (ISO), its first prompt, the
+ * size of its transcript in bytes and its subagents, as their metas describe them. */
+export interface SessionOption { id: string; time: string | null; prompt: string; size: number; agents: PickerAgent[] }
+/** What the page's switcher lists, the same in every view. */
+export interface Picker { main: MainOption; agents: AgentOption[]; sessions: SessionOption[] }
 
 // ---------- the live server ----------
 /** What the launcher hands the server (serve): what it read, which the server owns from then on. */

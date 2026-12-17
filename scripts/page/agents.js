@@ -1,17 +1,29 @@
-// The page's subagents: the header's picker and the agents behind the breadcrumbs. Function declarations only, which
-// hoist: client.js keeps the view the page shows (shownAgent) and runs the page, so the order the two files are inlined
-// in does not matter.
-// The agent `id` and the agents that started it, outermost first ([] for the session).
+// The page's sessions and subagents: the header's picker and the agents behind the breadcrumbs. Function declarations
+// only, which hoist: client.js keeps the view the page shows (shownSession, shownAgent) and runs the page, so the order
+// the two files are inlined in does not matter.
+// The earlier session `id`, as the picker lists it.
+/** @param {string | null} id */
+function sessionOption(id) { return id == null ? undefined : DATA.sessions.find((s) => s.id === id); }
+// The agent `id` of the session shown and the agents that started it, outermost first ([] for the session).
 /**
  * @param {string | null} id
- * @returns {AgentOption[]}
+ * @returns {PickerAgent[]}
  */
 function agentChain(id) {
-  /** @type {AgentOption[]} */
+  const agents = shownSession == null ? DATA.agents : sessionOption(shownSession)?.agents ?? [];
+  /** @type {PickerAgent[]} */
   const chain = [];
-  for (let a = DATA.agents.find((x) => x.id === id); a && !chain.includes(a); a = DATA.agents.find((x) => x.id === a?.parent)) chain.unshift(a);
+  for (let a = agents.find((x) => x.id === id); a && !chain.includes(a); a = agents.find((x) => x.id === a?.parent)) chain.unshift(a);
   return chain;
 }
+// How the picker and the breadcrumbs name an earlier session: when it started and its first prompt.
+/** @param {SessionOption} s */
+function sessionName(s) {
+  const time = s.time ? new Date(s.time).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return [time, s.prompt].filter(Boolean).join(' — ');
+}
+/** @param {number} bytes */
+function fileSize(bytes) { return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' kB'; }
 // "main" is what Claude Code's agent switcher calls the session itself.
 function mainTitle() { return 'The main session' + (DATA.project ? ' — ' + DATA.project : ''); }
 /** @param {string | undefined} id */
@@ -23,21 +35,47 @@ function agentAttr(id) { return LIVE && id ? ' data-agent="' + esc(id) + '"' : '
  * @param {boolean} [finished] a subagent's status
  */
 function optionText(name, o, finished) { return [name, o.model, o.effort, o.usage, finished == null ? '' : finished ? 'finished' : 'running'].filter(Boolean).join(' · '); }
-// The header's picker: the session, then each subagent. On the live page once the session has a subagent; until then,
-// and on a static page, the session's line as text.
+// An option's value: the view it shows, as the URL hash names it.
+/**
+ * @param {string | null} session
+ * @param {string | null} agent
+ */
+function viewValue(session, agent) { return String(new URLSearchParams({ ...(session && { session }), ...(agent && { agent }) })); }
+/**
+ * @param {string | null} session
+ * @param {PickerAgent} a
+ * @param {string} text
+ */
+function agentOption(session, a, text) {
+  return '<option value="' + esc(viewValue(session, a.id)) + '" title="' + esc(a.description) + '">'
+    + '\u00a0\u00a0'.repeat(a.depth) + '↳ ' + esc(text) + '</option>'; // under its session, a nested one under the agent that started it
+}
+// A subagent's name and task, as Claude Code's agent switcher shows them.
+/** @param {PickerAgent} a */
+function agentName(a) { return a.description ? a.name + ' — ' + a.description : a.name; }
+// The header's picker: the session (main) and each of its subagents, then the project's earlier sessions, each with
+// its subagents. On the live page once there is more than the session to pick; until then, and on a static page, the
+// session's line as text.
 function agentPicker() {
   const el = /** @type {HTMLSelectElement} */ (byId('agent')), text = byId('view');
-  el.hidden = !LIVE || !DATA.agents?.length;
+  el.hidden = !LIVE || !(DATA.agents.length || DATA.sessions.length);
   text.hidden = !el.hidden;
   if (el.hidden) { text.textContent = optionText('main', DATA.main); text.title = mainTitle(); return; }
   el.innerHTML = '<option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
-    + DATA.agents.map((a) => '<option value="' + esc(a.id) + '" title="' + esc(a.description) + '">'
-    + '\u00a0\u00a0'.repeat(a.depth) + '↳ ' // under main, a nested one under the agent that started it
-    // its name and task, as Claude Code's agent switcher shows them; no ✓: the browser marks the selected one
-    + esc(optionText(a.description ? a.name + ' — ' + a.description : a.name, a, a.finished)) + '</option>').join('');
-  el.value = shownAgent ?? '';
-  el.title = DATA.viewNote || 'The main session, or one of its subagents';
+    // no ✓: the browser marks the selected one
+    + DATA.agents.map((a) => agentOption(null, a, optionText(agentName(a), a, a.finished))).join('')
+    + (DATA.sessions.length ? '<optgroup label="Earlier sessions">' + DATA.sessions.map((s) => '<option value="' + esc(viewValue(s.id, null)) + '" title="'
+      + esc('An earlier session of this project, not live · its transcript is ' + fileSize(s.size)) + '">' + esc(sessionName(s)) + '</option>'
+      + s.agents.map((a) => agentOption(s.id, a, agentName(a))).join('')).join('') + '</optgroup>' : '');
+  el.value = viewValue(shownSession, shownAgent);
+  el.title = DATA.viewNote || 'The main session, one of its subagents, or an earlier session';
 }
-// Switch to a subagent (null: the session), at the top of its treemap; applyHash connects to its stream.
+// Switch to a subagent of the session shown (null: the session itself), at the top of its treemap; applyHash connects
+// to its stream.
 /** @param {string | null} id */
-function showAgent(id) { location.hash = hashFor([], id); }
+function showAgent(id) { showView(shownSession, id); }
+/**
+ * @param {string | null} session
+ * @param {string | null} agent
+ */
+function showView(session, agent) { location.hash = '#' + viewValue(session, agent); }

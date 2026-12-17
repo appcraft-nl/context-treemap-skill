@@ -8,7 +8,10 @@
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 /** @param {unknown} s */
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => /** @type {Record<string, string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-// The view the page shows: the session (null) or one of its subagents (see agents.js), set from the URL hash (applyHash).
+// The view the page shows, set from the URL hash (applyHash): the current session (shownSession null) or an earlier
+// one, and the session itself (shownAgent null) or one of its subagents (see agents.js).
+/** @type {string | null} */
+let shownSession = null;
 /** @type {string | null} */
 let shownAgent = null;
 /** @type {EventSource | null} */
@@ -302,21 +305,27 @@ addEventListener('keydown', (e) => {
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
   if (view || detailOf(openRef)) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
-// The zoom path, once zoomed in (the context bar shows the total). A subagent's view starts with links back to the
-// session and to the agents that started it, and its root is named after the agent, also at the top.
+// The zoom path, once zoomed in (the context bar shows the total). Another view than the current session's starts with
+// links back to it, to the earlier session shown and to the agents that started the one shown, and its root is named
+// after the agent or earlier session, also at the top.
 function crumbs() {
   const el = byId('crumbs'); el.innerHTML = '';
-  if (!viewRoot.parent && !shownAgent) return;
-  const chain = agentChain(shownAgent), agentName = chain.at(-1)?.name ?? 'subagent';
-  // main, then the agents that started the one shown, each a link to its view
-  if (shownAgent) for (const a of [null, ...chain.slice(0, -1)]) {
-    const link = document.createElement('a'); link.textContent = a ? a.name : 'main'; link.title = a ? a.description : mainTitle();
-    link.onclick = () => showAgent(a?.id ?? null);
-    el.append(link, ' › ');
-  }
+  if (!viewRoot.parent && !shownAgent && !shownSession) return;
+  const chain = agentChain(shownAgent), session = sessionOption(shownSession);
+  const sessionText = session ? sessionName(session) + ' (earlier, not live)' : 'earlier session';
+  const rootName = shownAgent ? chain.at(-1)?.name ?? 'subagent' : shownSession ? sessionText : null;
+  /**
+   * @param {string} text
+   * @param {string} title
+   * @param {() => void} open
+   */
+  const link = (text, title, open) => { const a = document.createElement('a'); a.textContent = text; a.title = title; a.onclick = open; el.append(a, ' › '); };
+  if (shownAgent || shownSession) link('main', mainTitle(), () => showView(null, null));
+  if (shownAgent && shownSession) link(sessionText, 'An earlier session of this project', () => showView(shownSession, null));
+  if (shownAgent) for (const a of chain.slice(0, -1)) link(a.name, a.description, () => showAgent(a.id));
   path(viewRoot).forEach((n, i, a) => {
     const s = document.createElement(i < a.length - 1 ? 'a' : 'span');
-    s.textContent = (i === 0 && shownAgent ? agentName : n.name) + ' (' + fmt(n.value) + ')';
+    s.textContent = (i === 0 && rootName ? rootName : n.name) + ' (' + fmt(n.value) + ')';
     if (i < a.length - 1) s.onclick = () => go(n);
     el.append(s); if (i < a.length - 1) el.append(' › ');
   });
@@ -445,7 +454,7 @@ const store = (k, v) => { // the page's settings in localStorage: read with one 
  * @param {number | null} [item]
  */
 const contentUrl = (key, item) => '/content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : '')
-  + (shownAgent ? '&agent=' + encodeURIComponent(shownAgent) : '');
+  + (shownSession || shownAgent ? '&' + viewValue(shownSession, shownAgent) : '');
 /** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 /** @param {ContentRow[]} list */
@@ -688,14 +697,8 @@ renderDetail();
 // (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
 /** @param {PageNode} n */
 const names = (n) => path(n).slice(1).map((c) => c.name);
-/**
- * @param {string[]} p
- * @param {string | null} [agent]
- */
-const hashFor = (p, agent = shownAgent) => {
-  const q = new URLSearchParams({ ...(agent && { agent }), ...(p.length && { path: p.join('>') }) });
-  return '#' + q;
-};
+/** @param {string[]} p */
+const hashFor = (p) => '#' + new URLSearchParams({ ...(shownSession && { session: shownSession }), ...(shownAgent && { agent: shownAgent }), ...(p.length && { path: p.join('>') }) });
 /**
  * @param {string[]} p
  * @returns {PageNode}
@@ -712,9 +715,11 @@ const hashPath = () => (new URLSearchParams(location.hash.slice(1)).get('path') 
 /** @param {PageNode} node */
 function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
 function applyHash() {
-  const agent = LIVE ? new URLSearchParams(location.hash.slice(1)).get('agent') || null : null, switched = agent !== shownAgent;
+  const q = new URLSearchParams(location.hash.slice(1));
+  const session = LIVE ? q.get('session') || null : null, agent = LIVE ? q.get('agent') || null : null;
+  const switched = session !== shownSession || agent !== shownAgent;
   if (switched) { // another view: its own model comes over its own stream
-    shownAgent = agent; pending ||= DATA.agent !== agent;
+    shownSession = session; shownAgent = agent; pending ||= DATA.session !== session || DATA.agent !== agent;
     view = null; openRef = null; closeDialog(); renderDetail(); agentPicker();
     if (pending) { DATA = { ...DATA, nodes: [], sidebar: [] }; tree = buildTree(); panels(); }
   }
@@ -737,22 +742,23 @@ addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
 // ---------- live updates: the server pushes the whole model on every change; the zoom path stays ----------
-// One stream at a time, for the view shown: the session's, or a subagent's (/events?agent=). An agent the server no
-// longer knows answers 404, which closes the stream: the page goes back to the session.
+// One stream at a time, for the view shown: the session's, an earlier session's (/events?session=) or a subagent's
+// (&agent=). A view the server no longer knows answers 404, which closes the stream: the page goes back to the session.
+// An earlier session's model changes only with the picker: its indicator says it is not live.
 function connect() {
   if (!LIVE) return;
   events?.close();
   const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
-  const stream = events = new EventSource('/events' + (shownAgent ? '?agent=' + encodeURIComponent(shownAgent) : ''));
+  const stream = events = new EventSource('/events' + (shownSession || shownAgent ? '?' + viewValue(shownSession, shownAgent) : ''));
   /** @param {boolean} on */
-  const connected = (on) => { live.classList.toggle('on', on); label.textContent = on ? 'live' : 'reconnecting'; };
+  const connected = (on) => { live.classList.toggle('on', on && !shownSession); label.textContent = !on ? 'reconnecting' : shownSession ? 'not live' : 'live'; };
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
   const { details: _, ...model } = DATA;
   let last = pending ? '' : JSON.stringify(model); // the model without its details, as the server sends it
   live.hidden = false;
   stream.onopen = () => connected(true);
-  stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && shownAgent) showAgent(null); };
+  stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && (shownSession || shownAgent)) showView(null, null); };
   stream.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
   stream.addEventListener('details', (e) => {
     const details = JSON.parse(e.data);

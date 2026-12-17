@@ -1,17 +1,20 @@
 // The live server (--serve).
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
 import { contentItem, contentList, tileItems } from './content.mjs';
 import { contextModel, runContext } from './context.mjs';
 import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
 import { liveSession } from './messages.mjs';
-import { agentInputs, buildData, missingServers, summary } from './model.mjs';
+import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
+import { readEarlier, sessionLister } from './sessions.mjs';
 import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ServerResponse } from 'node:http' */
-/** @import { Data, ServeStart, ServedTx, ServerState, TrackedAgent } from './types.js' */
+/** @import { Data, Inputs, Live, Picker, ServeStart, ServedTx, ServerState, TrackedAgent } from './types.js' */
+/** @typedef {{ session: string | null, agent: string | null }} View a view a page shows: an earlier session's (or the current one's: null), or one of its subagents' (or none: null) */
 
 // Serves the page at /, pushes the page model at /events (SSE) whenever the transcript changes, and the summary at
 // /summary. Claude Code appends to the transcript as replies, tool results and attachments arrive; each poll reads only
@@ -28,9 +31,12 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   if (follow && follow !== tx.file && existsSync(follow)) {
     readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); inputs.agents = trackAgents(tx.file);
   }
-  // Each page's event stream, and the subagent it shows (null: the session itself; see /events?agent=).
-  /** @type {Map<ServerResponse, string | null>} */
+  // Each page's event stream, and the view it shows (see /events).
+  /** @type {Map<ServerResponse, View>} */
   const clients = new Map();
+  // The project's earlier sessions, for the picker; listed again as transcripts are added (see update).
+  const earlierSessions = sessionLister();
+  inputs.sessions = earlierSessions(tx.file);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change.
   /**
@@ -41,25 +47,51 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
   // 409 and the next run starts one.
   let { data, warnings, restart: stale } = buildData(live, inputs), port = 0;
-  // The encoded model of each view a page shows: the session's (null), and each subagent's while a page shows it.
-  /** @type {Map<string | null, [string, string]>} */
-  const views = new Map([[null, encode(data)]]);
-  /** @param {string} id */
-  const agentOf = (id) => inputs.agents.find((t) => t.agent.id === id);
-  // The page model of a view, or null for an agent the session doesn't have (any more).
+  // The encoded model of each view a page shows, by its key: the session's, and each other one while a page shows it.
+  /** @param {View} v */
+  const keyOf = (v) => JSON.stringify([v.session, v.agent]);
+  const MAIN = keyOf({ session: null, agent: null });
+  /** @type {Map<string, [string, string]>} */
+  const views = new Map([[MAIN, encode(data)]]);
+  // The earlier sessions pages show, each read once (readEarlier): they no longer change.
+  /** @type {Map<string, ReturnType<typeof readEarlier>>} */
+  const earlier = new Map();
+  /** @returns {Picker} */
+  const picker = () => ({ main: data.main, agents: data.agents, sessions: data.sessions });
+  // What a view shows and the inputs of its page model, or null for a session the picker doesn't list or an agent its
+  // session doesn't have (any more).
   /**
-   * @param {string | null} id
+   * @param {View} v
+   * @returns {{ live: Live, inputs: Inputs } | null}
+   */
+  function source(v) {
+    let session = { live, inputs };
+    if (v.session != null) {
+      const id = v.session;
+      if (!inputs.sessions?.some((s) => s.id === id)) return null;
+      let e = earlier.get(id);
+      if (!e) { try { e = readEarlier(join(dirname(tx.file), id + '.jsonl')); } catch { return null; } earlier.set(id, e); }
+      session = { live: e.live, inputs: earlierInputs(id, e, inputs, picker()) };
+    }
+    if (v.agent == null) return session;
+    const t = session.inputs.agents.find((a) => a.agent.id === v.agent);
+    return t ? { live: t.live, inputs: agentInputs(t, session.inputs, picker()) } : null;
+  }
+  /**
+   * @param {View} v
    * @returns {Data | null}
    */
-  const viewModel = (id) => {
-    if (id == null) return data;
-    const t = agentOf(id);
-    return t ? buildData(t.live, agentInputs(t, inputs, data.main)).data : null;
+  const viewModel = (v) => {
+    if (v.session == null && v.agent == null) return data;
+    const s = source(v);
+    return s && buildData(s.live, s.inputs).data;
   };
+  /** @param {URLSearchParams} q */
+  const viewAt = (q) => ({ session: q.get('session') || null, agent: q.get('agent') || null });
   /** @type {NodeJS.Timeout | undefined} */
   let idle;
   /** @param {ServerResponse} res */
-  const viewOf = (res) => views.get(clients.get(res) ?? null);
+  const viewOf = (res) => { const v = clients.get(res); return views.get(v ? keyOf(v) : MAIN); };
   /** @param {ServerResponse} res */
   const send = (res) => { const v = viewOf(res); if (v) res.write('data: ' + v[0] + '\n\n'); };
   /** @param {ServerResponse} res */
@@ -70,22 +102,22 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     const url = new URL(/** @type {string} */ (req.url), 'http://localhost'), path = url.pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
     else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
-    else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &agent=: of that subagent
-      const q = url.searchParams, agent = q.get('agent'), shown = agent ? agentOf(agent)?.live : live;
-      const items = shown ? tileItems(shown, q.get('key') ?? '') : [];
+    else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &session=, &agent=: of that view
+      const q = url.searchParams, shown = source(viewAt(q));
+      const items = shown ? tileItems(shown.live, q.get('key') ?? '') : [];
       const item = q.has('item') ? items[Number(q.get('item'))] : null;
       /** @param {string | undefined} id */
-      const started = (id) => (id ? inputs.agents.find((t) => t.agent.toolUseId === id)?.agent.id : undefined);
+      const started = (id) => (id ? shown?.inputs.agents.find((t) => t.agent.toolUseId === id)?.agent.id : undefined);
       const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
-    else if (path === '/events') { // ?agent=<id>: a subagent's model instead of the session's
-      const agent = url.searchParams.get('agent') || null;
-      if (!views.has(agent)) { const model = viewModel(agent); if (model) views.set(agent, encode(model)); }
-      if (!views.has(agent)) return res.writeHead(404).end(); // the page goes back to the session
+    else if (path === '/events') { // ?session=<id>: an earlier session's model instead of this one's; &agent=<id>: of its subagent
+      const view = viewAt(url.searchParams), key = keyOf(view);
+      if (!views.has(key)) { const model = viewModel(view); if (model) views.set(key, encode(model)); }
+      if (!views.has(key)) return res.writeHead(404).end(); // the page goes back to the session
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('event: build\ndata: ' + JSON.stringify(build) + '\n\n'); // a page from another version reloads
-      clients.set(res, agent); keepAlive();
+      clients.set(res, view); keepAlive();
       sendDetails(res); send(res); // the page may be older than the model
       req.on('close', () => { clients.delete(res); keepAlive(); });
     } else res.writeHead(404).end();
@@ -153,29 +185,32 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
     if (changed) live = liveSession(tx.entries);
     inputs.agents = trackAgents(tx.file);
-    const agentsNow = agentsKey(inputs.agents);
-    if (!changed && agentsNow === agentsSeen) return;
-    agentsSeen = agentsNow;
+    const agentsNow = agentsKey(inputs.agents), sessions = earlierSessions(tx.file);
+    if (!changed && agentsNow === agentsSeen && sessions === inputs.sessions) return;
+    agentsSeen = agentsNow; inputs.sessions = sessions;
     publish();
   }
-  // Rebuilds the page model of every view a page shows and pushes what changed; views no page shows are dropped.
-  // The streams of an agent the session no longer has end: the page reconnects, gets a 404 and goes back to the session.
+  // Rebuilds the page model of every view a page shows and pushes what changed; views and earlier sessions no page
+  // shows are dropped. The streams of a view that is gone (an agent the session no longer has, a session no longer
+  // listed) end: the page reconnects, gets a 404 and goes back to the session.
   function publish() {
     ({ data, restart: stale } = buildData(live, inputs));
-    const shown = new Set([null, ...clients.values()]);
-    for (const id of views.keys()) if (!shown.has(id)) views.delete(id);
-    for (const id of shown) {
-      const model = viewModel(id), before = views.get(id);
+    /** @type {Map<string, View>} */
+    const shown = new Map([[MAIN, { session: null, agent: null }], ...[...clients.values()].map((v) => /** @type {[string, View]} */ ([keyOf(v), v]))]);
+    for (const key of views.keys()) if (!shown.has(key)) views.delete(key);
+    for (const id of earlier.keys()) if (![...shown.values()].some((v) => v.session === id)) earlier.delete(id);
+    for (const [key, view] of shown) {
+      const model = viewModel(view), before = views.get(key);
       if (!model) {
-        views.delete(id);
-        for (const [res, at] of clients) if (at === id) { clients.delete(res); res.end(); }
+        views.delete(key);
+        for (const [res, at] of clients) if (keyOf(at) === key) { clients.delete(res); res.end(); }
         keepAlive();
         continue;
       }
       const [next, nextDetails] = encode(model);
-      views.set(id, [next, nextDetails]);
+      views.set(key, [next, nextDetails]);
       for (const [res, at] of clients) {
-        if (at !== id) continue;
+        if (keyOf(at) !== key) continue;
         if (nextDetails !== before?.[1]) sendDetails(res);
         if (next !== before?.[0]) send(res);
       }

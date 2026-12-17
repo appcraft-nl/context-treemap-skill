@@ -6,7 +6,7 @@ import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
 import { estTok, fmt, rowSize, rowTitle, serverLabel } from './shared.mjs';
 import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
-/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, MainOption, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TrackedAgent, TreeNode, Unused } from './types.js' */
+/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Picker, Row, Section, ServerCost, SkillRef, StartedLive, TrackedAgent, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
 // servers whose sizes mcpSplit estimates from the definitions.
@@ -141,7 +141,8 @@ const NOTES = {
   startSplit: 'How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate.',
   atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
   agentView: 'A subagent\'s own context window, from its transcript. The window size and autocompact buffer come from the session\'s /context, so they may not match the agent\'s model. The session\'s MCP servers, skills and history are left out: they are the session\'s.',
-  agentAtStart: 'The subagent\'s context at its first reply: its system prompt, tool schemas, first prompt and listings. Its transcript does not record the request it sent, so this is not split up.',
+  agentAtStart: 'The context at the first reply: the system prompt, tool schemas, first prompt and listings. The transcript does not record the request that was sent, so this is not split up.',
+  earlierView: 'An earlier session of this project, from its transcript: not live. The window size and autocompact buffer come from the current session\'s /context, so they may not match its model. MCP servers, skills and history are left out: they are the current session\'s.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
 
@@ -154,7 +155,7 @@ const NOTES = {
  * @param {Inputs} inputs
  * @returns {{ cats: LiveCategory[], used: number, counted: Set<string>, warnings?: string[] }}
  */
-function liveCategories(live, { ctx, tx, agent }) {
+function liveCategories(live, { ctx, tx, agent, earlier }) {
   const { categories, mcp, toolSize, loadedTools, windowSize } = ctx;
   const loaded = [...live.loaded].map(([full, l]) => ({ full, at: l.at, value: Math.round(l.value ?? toolSize.get(full) ?? 0) })).filter((t) => t.value);
   // "Tools loaded this session" holds everything ToolSearch loaded since the last compaction, whenever /context ran.
@@ -198,12 +199,13 @@ function liveCategories(live, { ctx, tx, agent }) {
       } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - live.total - categoryValue(ctx, 'Autocompact buffer')) });
       else out.push(c);
     }
-    // A subagent's first request need not list what the session's does (its tools and listings are its own).
-    return { cats: out, used: live.total, counted: new Set(), warnings: agent ? [] : startWarnings(live, ctx) };
+    // A subagent's first request need not list what the session's does (its tools and listings are its own), and an
+    // earlier session's what this one's /context does.
+    return { cats: out, used: live.total, counted: new Set(), warnings: agent || earlier ? [] : startWarnings(live, ctx) };
   }
   for (const c of cats) {
     if (c.name === 'Messages') {
-      if (atStart) out.push({ name: agent ? 'At start' : 'Other at start', value: atStart });
+      if (atStart) out.push({ name: agent || earlier ? 'At start' : 'Other at start', value: atStart });
       out.push({ ...c, value: msgs, parts });
       if (loadedTotal) out.push({ name: 'Tools loaded this session', value: loadedTotal, loaded });
     } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - used - categoryValue(ctx, 'Autocompact buffer')) });
@@ -488,25 +490,41 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
   return out;
 }
 
-// The inputs of a subagent's page model: the session's, with what describes the session rather than the agent left out.
-// Its deferred tools, MCP servers, skills and history are its own, not the session's that /context lists; nor are the
-// fixed categories, so its start is its recorded first request, else one tile ("At start"). The session's skill listing
-// still names where a skill the agent calls comes from (skillListing). The /context snapshot is the session's, so the
-// agent's view does not drift from it.
+// The inputs of the page model of a transcript other than the session's, the one /context describes: the session's,
+// with what describes it rather than that transcript left out. Its deferred tools, MCP servers, skills and history are
+// not the session's that /context lists; nor are the fixed categories, so its start is its recorded first request,
+// else one tile ("At start"). The session's skill listing still names where a skill it calls comes from
+// (skillListing). The /context snapshot is the session's, so the view does not drift from it.
 /**
- * @param {TrackedAgent} t
  * @param {Inputs} inputs the session's
- * @param {MainOption} main the session's entry in the picker, from its page model
+ * @param {Partial<Inputs> & { tx: Inputs['tx'], picker: Picker }} own what the view has of its own
  * @returns {Inputs}
  */
-export function agentInputs(t, inputs, main) {
+function otherInputs(inputs, own) {
   const { ctx } = inputs;
   return {
-    ...inputs, tx: t.tx, agent: t, main, history: null, sessionFile: t.tx.file, freshFlag: true, skillListing: ctx.skills,
+    ...inputs, history: null, sessionFile: own.tx.file, freshFlag: true, skillListing: inputs.skillListing ?? ctx.skills, ...own,
     ctx: { ...ctx, meta: {}, categories: ctx.categories.filter((c) => c.name === 'Messages' || isEmptyCategory(c.name)), skills: [],
       mcp: { listsAll: false, guessed: false, servers: [], moreTools: null, moreServers: null } },
   };
 }
+// A subagent's page model: of the session's, or of an earlier session's (`inputs` from earlierInputs).
+/**
+ * @param {TrackedAgent} t
+ * @param {Inputs} inputs its session's
+ * @param {Picker} picker the picker, from the current session's page model
+ * @returns {Inputs}
+ */
+export const agentInputs = (t, inputs, picker) => otherInputs(inputs, { tx: t.tx, agent: t, picker });
+// An earlier session's page model: its transcript and subagents (readEarlier), under the id the picker lists it by.
+/**
+ * @param {string} id
+ * @param {{ tx: Inputs['tx'], agents: TrackedAgent[] }} session
+ * @param {Inputs} inputs the current session's
+ * @param {Picker} picker the picker, from the current session's page model
+ * @returns {Inputs}
+ */
+export const earlierInputs = (id, { tx, agents }, inputs, picker) => otherInputs(inputs, { tx, agents, agent: null, earlier: id, picker });
 
 // The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
 // Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
@@ -520,6 +538,14 @@ export function buildData(live, inputs) {
   /** @param {Live} l @param {number} total */
   const share = (l, total) => (l.exact ? '' : '≈') + fmt(total) + ' (' + pct(total, windowSize) + ')';
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set() }; // used: shown only with live
+  // What the page's picker lists: the session, its subagents and the earlier sessions; any other view has it from the session's.
+  /** @type {Picker} */
+  const picker = inputs.picker ?? {
+    main: live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens },
+    agents: agents.map(({ agent: a, live: l, total }) => ({ id: a.id, name: a.name, description: a.description, finished: a.finished,
+      model: l.model ?? a.model, effort: a.effort ?? l.effort, parent: a.parent, depth: a.depth, usage: share(l, total) })),
+    sessions: inputs.sessions ?? [],
+  };
   const details = new Map(live?.details), skillRef = addSkillDetails(details, inputs.skillListing ?? skills);
   /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -527,23 +553,25 @@ export function buildData(live, inputs) {
   const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
   // The model, its effort and the session's status are in the picker; the header has what else describes the figures.
   const data = {
-    header: live ? [...(startSplit ? [startSplit] : []), ...drift.map((d) => d.text)] : [fresh ? 'fresh session' : 'saved /context output'],
+    header: live ? [...(inputs.earlier ? ['earlier session, not live'] : []), ...(startSplit ? [startSplit] : []), ...drift.map((d) => d.text)] : [fresh ? 'fresh session' : 'saved /context output'],
     // Hover text for header items, by their text; not in the summary.
     headerNotes: { ...(startSplit && { [startSplit]: NOTES.startSplit }) },
     // The used total and the window, shown over the sidebar's context bar rather than in the header.
     usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + pct(used, windowSize) + ')' : meta.Tokens,
     asOf: live?.time ? (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time) : '',
-    // The session in the picker; a subagent's view gets it from the session's page model.
-    main: inputs.main ?? (live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens }),
-    viewNote: agent ? NOTES.agentView : '',
+    // The session in the picker.
+    main: picker.main,
+    viewNote: agent ? NOTES.agentView : inputs.earlier ? NOTES.earlierView : '',
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef, ctx)),
     sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, agents, skillRef, ctx)],
     // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
     details: Object.fromEntries(details),
     editor, // URL scheme for opening skill folders, or null
-    // The subagents the page can switch to, and the one it shows (null: the session); not in the summary.
-    agents: agents.map(({ agent: a, live: l, total }) => ({ id: a.id, name: a.name, description: a.description, finished: a.finished,
-      model: l.model ?? a.model, effort: a.effort ?? l.effort, parent: a.parent, depth: a.depth, usage: share(l, total) })),
+    // The subagents and earlier sessions the page can switch to, and the ones it shows (null: the current session, and
+    // no subagent); not in the summary.
+    agents: picker.agents,
+    sessions: picker.sessions,
+    session: inputs.earlier ?? null,
     agent: agent?.agent.id ?? null,
     project: inputs.project ?? null,
   };

@@ -450,6 +450,8 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": null
 }
@@ -919,6 +921,8 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": null
 }
@@ -1510,6 +1514,8 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": "fixture-project"
 }
@@ -2094,6 +2100,8 @@ exports[`live session with API usage (exact split) 1`] = `
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": "fixture-project"
 }
@@ -2898,6 +2906,8 @@ exports[`live session with a recorded first request (start split from api-reques
       "usage": "8.0k (4%)"
     }
   ],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": "fixture-project"
 }
@@ -3473,6 +3483,8 @@ exports[`live session without usage (estimated split) 1`] = `
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": "fixture-project"
 }
@@ -3891,6 +3903,8 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": null
 }
@@ -4302,6 +4316,8 @@ exports[`saved interactive /context output 1`] = `
   },
   "editor": null,
   "agents": [],
+  "sessions": [],
+  "session": null,
   "agent": null,
   "project": null
 }
