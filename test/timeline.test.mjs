@@ -1,0 +1,47 @@
+// The transcript view's rows (timeline.mjs) on the fixture sessions: every entry in file order, each block its own
+// row, results paired with their calls, rows chipped with the tile that counts them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { liveSession } from '../scripts/lib/messages.mjs';
+import { timeline } from '../scripts/lib/timeline.mjs';
+import { readEntries } from '../scripts/lib/transcript.mjs';
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'home', '.claude', 'projects', '-fixture-project');
+const rowsOf = (file, opts) => { const entries = readEntries(join(dir, file)).entries; return timeline(entries, liveSession(entries, opts)); };
+
+for (const file of ['fixture-exact.jsonl', 'fixture-estimate.jsonl', 'fixture-request.jsonl', 'fixture-request/subagents/agent-a1.jsonl']) {
+  test('timeline rows: ' + file, (t) => {
+    const { rows } = rowsOf(file, { agent: file.includes('subagents') });
+    // File order: the entry indices never go back, and every entry has a row.
+    assert.ok(rows.every((r, i) => i === r.i && (i === 0 || r.at >= rows[i - 1].at)));
+    assert.equal(new Set(rows.map((r) => r.at)).size, readEntries(join(dir, file)).entries.length);
+    // A result follows the call it answers, which names the same tool.
+    for (const r of rows.filter((r) => r.answers != null)) {
+      assert.equal(rows[r.answers].kind, 'call');
+      assert.ok(r.answers < r.i);
+      assert.equal(rows[r.answers].tool, r.tool);
+    }
+    t.assert.snapshot(rows.map((r) => [r.at, r.kind, r.summary, r.tokens, r.key ?? '', r.answers ?? '']));
+  });
+}
+
+test('a row in full has the content view\'s sections', () => {
+  const { rows, full } = rowsOf('fixture-exact.jsonl');
+  const call = rows.find((r) => r.kind === 'call' && r.tool === 'mcp__acme__search');
+  assert.deepEqual(full(call.i).sections, [{ label: 'Input', tokens: call.tokens, input: { q: 'docs' } }]);
+  const result = rows.find((r) => r.answers === call.i);
+  assert.equal(full(result.i).sections[0].label, 'Result');
+  assert.match(full(result.i).sections[0].text, /^Result line about the fixture docs/);
+  const raw = rows.find((r) => r.kind === 'raw');
+  assert.equal(JSON.parse(full(raw.i).sections[0].text).type, raw.summary.split(' · ')[0].replace('sidechain ', ''));
+  assert.equal(full(rows.length), null);
+});
+
+test('a call that started a subagent names it', () => {
+  const entries = readEntries(join(dir, 'fixture-request.jsonl')).entries;
+  const { rows } = timeline(entries, liveSession(entries), (id) => (id ? 'agent-of-' + id : undefined));
+  const calls = rows.filter((r) => r.kind === 'call');
+  assert.ok(calls.length && calls.every((r) => r.agent?.startsWith('agent-of-')));
+});

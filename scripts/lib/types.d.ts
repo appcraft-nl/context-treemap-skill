@@ -160,6 +160,26 @@ export interface SkillInfo {
 /** Something the split filed under a tile: a message, block, attachment or tool call (SplitItem, StartItem, Call), with
  * the tokens it counted. */
 export type Item = SplitItem | StartItem | Call;
+/** A row of the transcript view (timeline.mjs): what an entry, or one block of it, is. */
+export interface TimelineRow {
+  i: number;
+  /** The index of its entry in the transcript. */
+  at: number;
+  time?: string;
+  kind: 'prompt' | 'reply' | 'thinking' | 'call' | 'result' | 'attachment' | 'system' | 'compact' | 'raw';
+  summary: string;
+  /** What the tile that counts it counted for it, else ≈ chars/4. */
+  tokens: number;
+  /** The content key of the tile that counts it (see tileItems), if one does. */
+  key?: string;
+  /** A call's tool, and a result's. */
+  tool?: string;
+  /** A result: the row of the call it answers. */
+  answers?: number;
+  error?: true;
+  /** A call that started a subagent: its id. */
+  agent?: string;
+}
 /** A row of the live page's content list (/content, contentList in content.mjs). */
 export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true; /** The subagent an Agent call started. */ agent?: string }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */

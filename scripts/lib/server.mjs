@@ -9,6 +9,7 @@ import { liveSession } from './messages.mjs';
 import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
 import { readEarlier, sessionLister } from './sessions.mjs';
+import { timeline } from './timeline.mjs';
 import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
@@ -103,6 +104,16 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (model === undefined) e.models.set(v.agent, model = build());
     return model && { ...model, ...picker() };
   };
+  // The transcript view's rows of each transcript a page asked for, rebuilt only when it grew (or was read again).
+  /** @type {WeakMap<object, { live: Live, rows: ReturnType<typeof timeline> }>} */
+  const timelines = new WeakMap();
+  /** @param {{ live: Live, inputs: Inputs }} s */
+  function timelineOf({ live: shown, inputs: { tx: shownTx, agents } }) {
+    const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries);
+    let t = timelines.get(entries);
+    if (t?.live !== shown) timelines.set(entries, t = { live: shown, rows: timeline(entries, shown, (id) => (id ? agents.find((a) => a.agent.toolUseId === id)?.agent.id : undefined)) });
+    return t.rows;
+  }
   /** @param {URLSearchParams} q */
   const viewAt = (q) => ({ session: q.get('session') || null, agent: q.get('agent') || null });
   /** @type {NodeJS.Timeout | undefined} */
@@ -127,6 +138,12 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       const started = (id) => (id ? shown?.inputs.agents.find((t) => t.agent.toolUseId === id)?.agent.id : undefined);
       const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
+    }
+    else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total; &entry=N: one row in full; &session=, &agent=: of that view
+      const q = url.searchParams, shown = source(viewAt(q)), rows = shown && timelineOf(shown);
+      const from = Math.max(0, Number(q.get('from')) || 0), limit = Math.min(500, Number(q.get('limit')) || 200);
+      const body = !rows ? null : q.has('entry') ? rows.full(Number(q.get('entry'))) : { total: rows.rows.length, rows: rows.rows.slice(from, from + limit) };
+      res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     }
     else if (path === '/events') { // ?session=<id>: an earlier session's model instead of this one's; &agent=<id>: of its subagent
       const view = viewAt(url.searchParams), key = keyOf(view);

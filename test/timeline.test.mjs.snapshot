@@ -1,0 +1,755 @@
+exports[`timeline rows: fixture-estimate.jsonl 1`] = `
+[
+  [
+    0,
+    "prompt",
+    "An old prompt from before the compaction.",
+    11,
+    "",
+    ""
+  ],
+  [
+    1,
+    "reply",
+    "An old reply.",
+    10,
+    "",
+    ""
+  ],
+  [
+    2,
+    "compact",
+    "Compacted: what came before is no longer in context",
+    0,
+    "",
+    ""
+  ],
+  [
+    3,
+    "system",
+    "Summary of the earlier conversation: the user set up the fixture project.",
+    19,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    4,
+    "prompt",
+    "Find the docs, then lint the project.",
+    10,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    5,
+    "attachment",
+    "todo · Reminder: keep the todo list current.",
+    17,
+    "bucket:System reminders & attachments",
+    ""
+  ],
+  [
+    6,
+    "raw",
+    "attachment · deferred_tools_record",
+    50,
+    "",
+    ""
+  ],
+  [
+    7,
+    "thinking",
+    "I need the acme search tool first, so load it.",
+    12,
+    "bucket:Thinking",
+    ""
+  ],
+  [
+    8,
+    "call",
+    "ToolSearch · select:mcp__acme__search",
+    9,
+    "calls:ToolSearch",
+    ""
+  ],
+  [
+    9,
+    "result",
+    "ToolSearch · [loaded tool mcp__acme__search]",
+    0,
+    "calls:ToolSearch",
+    8
+  ],
+  [
+    10,
+    "reply",
+    "Searching the docs.",
+    5,
+    "bucket:Claude's replies",
+    ""
+  ],
+  [
+    10,
+    "call",
+    "mcp__acme__search · docs",
+    3,
+    "calls:mcp__acme__search",
+    ""
+  ],
+  [
+    11,
+    "result",
+    "mcp__acme__search · Result line about the fixture docs. Result line about the fixture docs. Result line about the fixture docs. Result line about the fixture docs. Result line abo…",
+    495,
+    "calls:mcp__acme__search",
+    11
+  ],
+  [
+    12,
+    "call",
+    "Skill · demo-skill",
+    6,
+    "calls:Skill › demo-skill",
+    ""
+  ],
+  [
+    13,
+    "result",
+    "Skill · Launching skill: demo-skill",
+    7,
+    "calls:Skill › demo-skill",
+    13
+  ],
+  [
+    14,
+    "prompt",
+    "Here is a screenshot of the lint output.",
+    10,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    14,
+    "prompt",
+    "[image, image/png, 0 KB]",
+    1500,
+    "bucket:Images",
+    ""
+  ],
+  [
+    15,
+    "thinking",
+    "[redacted thinking]",
+    6,
+    "bucket:Thinking",
+    ""
+  ],
+  [
+    15,
+    "reply",
+    "The screenshot shows two lint warnings in the fixture project; both are about unused imports.",
+    24,
+    "bucket:Claude's replies",
+    ""
+  ],
+  [
+    16,
+    "attachment",
+    "diagnostics · Two lint warnings: unused imports in src/a.ts and src/b.ts.",
+    24,
+    "bucket:System reminders & attachments",
+    ""
+  ],
+  [
+    17,
+    "prompt",
+    "## Context Usage",
+    363,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    18,
+    "prompt",
+    "Thanks. Now list my notes.",
+    7,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    19,
+    "call",
+    "mcp__claude_ai_Notes__list_notes · {}",
+    1,
+    "calls:mcp__claude_ai_Notes__list_notes",
+    ""
+  ],
+  [
+    20,
+    "result",
+    "mcp__claude_ai_Notes__list_notes · Note A; Note B; Note C.",
+    6,
+    "calls:mcp__claude_ai_Notes__list_notes",
+    22
+  ],
+  [
+    21,
+    "raw",
+    "sidechain assistant",
+    64,
+    "",
+    ""
+  ],
+  [
+    22,
+    "reply",
+    "You have three notes.",
+    6,
+    "bucket:Claude's replies",
+    ""
+  ]
+]
+`;
+
+exports[`timeline rows: fixture-exact.jsonl 1`] = `
+[
+  [
+    0,
+    "prompt",
+    "An old prompt from before the compaction.",
+    11,
+    "",
+    ""
+  ],
+  [
+    1,
+    "reply",
+    "An old reply.",
+    10,
+    "",
+    ""
+  ],
+  [
+    2,
+    "compact",
+    "Compacted: what came before is no longer in context",
+    0,
+    "",
+    ""
+  ],
+  [
+    3,
+    "system",
+    "Summary of the earlier conversation: the user set up the fixture project.",
+    19,
+    "",
+    ""
+  ],
+  [
+    4,
+    "prompt",
+    "Find the docs, then lint the project.",
+    10,
+    "",
+    ""
+  ],
+  [
+    5,
+    "attachment",
+    "todo · Reminder: keep the todo list current.",
+    17,
+    "",
+    ""
+  ],
+  [
+    6,
+    "raw",
+    "attachment · deferred_tools_record",
+    49,
+    "",
+    ""
+  ],
+  [
+    7,
+    "thinking",
+    "I need the acme search tool first, so load it.",
+    100,
+    "bucket:Thinking",
+    ""
+  ],
+  [
+    8,
+    "call",
+    "ToolSearch · select:mcp__acme__search",
+    200,
+    "calls:ToolSearch",
+    ""
+  ],
+  [
+    9,
+    "result",
+    "ToolSearch · [loaded tool mcp__acme__search]",
+    15,
+    "",
+    8
+  ],
+  [
+    10,
+    "reply",
+    "Searching the docs.",
+    75,
+    "bucket:Claude's replies",
+    ""
+  ],
+  [
+    10,
+    "call",
+    "mcp__acme__search · docs",
+    45,
+    "calls:mcp__acme__search",
+    ""
+  ],
+  [
+    11,
+    "result",
+    "mcp__acme__search · Result line about the fixture docs. Result line about the fixture docs. Result line about the fixture docs. Result line about the fixture docs. Result line abo…",
+    610,
+    "calls:mcp__acme__search",
+    11
+  ],
+  [
+    12,
+    "call",
+    "Skill · demo-skill",
+    60,
+    "calls:Skill › demo-skill",
+    ""
+  ],
+  [
+    13,
+    "result",
+    "Skill · Launching skill: demo-skill",
+    8,
+    "calls:Skill › demo-skill",
+    13
+  ],
+  [
+    14,
+    "prompt",
+    "Here is a screenshot of the lint output.",
+    11,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    14,
+    "prompt",
+    "[image, image/png, 0 KB]",
+    1691,
+    "bucket:Images",
+    ""
+  ],
+  [
+    15,
+    "reply",
+    "The screenshot shows two lint warnings in the fixture project; both are about unused imports.",
+    200,
+    "bucket:Claude's replies",
+    ""
+  ],
+  [
+    16,
+    "attachment",
+    "diagnostics · Two lint warnings: unused imports in src/a.ts and src/b.ts.",
+    49,
+    "bucket:System reminders & attachments",
+    ""
+  ],
+  [
+    17,
+    "prompt",
+    "## Context Usage",
+    737,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    18,
+    "prompt",
+    "Thanks. Now list my notes.",
+    14,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    19,
+    "call",
+    "mcp__claude_ai_Notes__list_notes · {}",
+    80,
+    "calls:mcp__claude_ai_Notes__list_notes",
+    ""
+  ],
+  [
+    20,
+    "result",
+    "mcp__claude_ai_Notes__list_notes · Note A; Note B; Note C.",
+    300,
+    "calls:mcp__claude_ai_Notes__list_notes",
+    21
+  ],
+  [
+    21,
+    "raw",
+    "sidechain assistant",
+    92,
+    "",
+    ""
+  ],
+  [
+    22,
+    "reply",
+    "You have three notes.",
+    40,
+    "bucket:Claude's replies",
+    ""
+  ]
+]
+`;
+
+exports[`timeline rows: fixture-request.jsonl 1`] = `
+[
+  [
+    0,
+    "prompt",
+    "An old prompt from before the compaction.",
+    11,
+    "",
+    ""
+  ],
+  [
+    1,
+    "raw",
+    "api-request-shape",
+    78,
+    "",
+    ""
+  ],
+  [
+    2,
+    "raw",
+    "api-request-blob",
+    61,
+    "",
+    ""
+  ],
+  [
+    3,
+    "raw",
+    "api-request-blob",
+    2644,
+    "",
+    ""
+  ],
+  [
+    4,
+    "raw",
+    "api-request",
+    61,
+    "",
+    ""
+  ],
+  [
+    5,
+    "reply",
+    "An old reply.",
+    10,
+    "",
+    ""
+  ],
+  [
+    6,
+    "compact",
+    "Compacted: what came before is no longer in context",
+    0,
+    "",
+    ""
+  ],
+  [
+    7,
+    "system",
+    "Summary of the earlier conversation: the user set up the fixture project.",
+    19,
+    "",
+    ""
+  ],
+  [
+    8,
+    "prompt",
+    "Find the docs, then lint the project.",
+    10,
+    "",
+    ""
+  ],
+  [
+    9,
+    "attachment",
+    "todo · Reminder: keep the todo list current.",
+    17,
+    "",
+    ""
+  ],
+  [
+    10,
+    "raw",
+    "attachment · deferred_tools_record",
+    49,
+    "",
+    ""
+  ],
+  [
+    11,
+    "raw",
+    "api-request-shape",
+    7920,
+    "",
+    ""
+  ],
+  [
+    12,
+    "raw",
+    "api-request-blob",
+    1319,
+    "",
+    ""
+  ],
+  [
+    13,
+    "raw",
+    "api-request",
+    57,
+    "",
+    ""
+  ],
+  [
+    14,
+    "raw",
+    "api-request",
+    60,
+    "",
+    ""
+  ],
+  [
+    15,
+    "thinking",
+    "I need the acme search tool first, so load it.",
+    100,
+    "bucket:Thinking",
+    ""
+  ],
+  [
+    16,
+    "call",
+    "ToolSearch · select:mcp__acme__search",
+    200,
+    "calls:ToolSearch",
+    ""
+  ],
+  [
+    17,
+    "result",
+    "ToolSearch · [loaded tool mcp__acme__search]",
+    15,
+    "",
+    16
+  ],
+  [
+    18,
+    "reply",
+    "Searching the docs.",
+    75,
+    "bucket:Claude's replies",
+    ""
+  ],
+  [
+    18,
+    "call",
+    "mcp__acme__search · docs",
+    45,
+    "calls:mcp__acme__search",
+    ""
+  ],
+  [
+    19,
+    "result",
+    "mcp__acme__search · Result line about the fixture docs. Result line about the fixture docs. Result line about the fixture docs. Result line about the fixture docs. Result line abo…",
+    610,
+    "calls:mcp__acme__search",
+    19
+  ],
+  [
+    20,
+    "call",
+    "Skill · demo-skill",
+    60,
+    "calls:Skill › demo-skill",
+    ""
+  ],
+  [
+    21,
+    "result",
+    "Skill · Launching skill: demo-skill",
+    8,
+    "calls:Skill › demo-skill",
+    21
+  ],
+  [
+    22,
+    "prompt",
+    "Here is a screenshot of the lint output.",
+    11,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    22,
+    "prompt",
+    "[image, image/png, 0 KB]",
+    1691,
+    "bucket:Images",
+    ""
+  ],
+  [
+    23,
+    "reply",
+    "The screenshot shows two lint warnings in the fixture project; both are about unused imports.",
+    200,
+    "bucket:Claude's replies",
+    ""
+  ],
+  [
+    24,
+    "attachment",
+    "diagnostics · Two lint warnings: unused imports in src/a.ts and src/b.ts.",
+    49,
+    "bucket:System reminders & attachments",
+    ""
+  ],
+  [
+    25,
+    "prompt",
+    "## Context Usage",
+    737,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    26,
+    "prompt",
+    "Thanks. Now list my notes.",
+    14,
+    "bucket:Your messages & commands",
+    ""
+  ],
+  [
+    27,
+    "call",
+    "mcp__claude_ai_Notes__list_notes · {}",
+    80,
+    "calls:mcp__claude_ai_Notes__list_notes",
+    ""
+  ],
+  [
+    28,
+    "result",
+    "mcp__claude_ai_Notes__list_notes · Note A; Note B; Note C.",
+    300,
+    "calls:mcp__claude_ai_Notes__list_notes",
+    29
+  ],
+  [
+    29,
+    "raw",
+    "sidechain assistant",
+    96,
+    "",
+    ""
+  ],
+  [
+    30,
+    "reply",
+    "You have three notes.",
+    40,
+    "bucket:Claude's replies",
+    ""
+  ]
+]
+`;
+
+exports[`timeline rows: fixture-request/subagents/agent-a1.jsonl 1`] = `
+[
+  [
+    0,
+    "prompt",
+    "Review the lint setup and report what it checks.",
+    12,
+    "",
+    ""
+  ],
+  [
+    1,
+    "raw",
+    "api-request-shape",
+    1996,
+    "",
+    ""
+  ],
+  [
+    2,
+    "raw",
+    "api-request-blob",
+    359,
+    "",
+    ""
+  ],
+  [
+    3,
+    "raw",
+    "api-request-blob",
+    80,
+    "",
+    ""
+  ],
+  [
+    4,
+    "raw",
+    "api-request",
+    79,
+    "",
+    ""
+  ],
+  [
+    5,
+    "call",
+    "Read · .eslintrc.json · /work/fixture-project",
+    40,
+    "calls:Read",
+    ""
+  ],
+  [
+    6,
+    "result",
+    "Read · { \\"rules\\": { \\"no-unused-vars\\": \\"warn\\" } } lint config line. lint config line. lint config line. lint config line. lint config line. lint config line. lint conf…",
+    470,
+    "calls:Read",
+    5
+  ],
+  [
+    7,
+    "reply",
+    "The lint setup checks for unused variables.",
+    30,
+    "bucket:Claude's replies",
+    ""
+  ]
+]
+`;

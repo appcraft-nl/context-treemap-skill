@@ -388,7 +388,7 @@ test('a server of another script version is replaced on the same port, so an ope
 
 // Waits until `check` returns true, for up to `ms`.
 async function until(check, ms = 8000) {
-  for (const end = Date.now() + ms; !check(); await new Promise((r) => setTimeout(r, 50)))
+  for (const end = Date.now() + ms; !(await check()); await new Promise((r) => setTimeout(r, 50)))
     if (Date.now() > end) throw new Error('timed out');
 }
 
@@ -758,6 +758,43 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
       assert.equal((await get(url + 'events?' + q)).status, 404, q);
     assert.equal((await get(url + 'content?session=nope&key=calls:Read')).status, 404);
     events.close();
+  } finally {
+    cleanup();
+  }
+});
+
+// The transcript view: every entry in order, a page at a time, one row in full, a subagent's own; the rows grow with the
+// transcript.
+test('--serve serves the transcript as rows, in pages, in full, and per subagent', async () => {
+  const { dir, transcript, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const json = async (q) => { const r = await get(url + 'transcript?' + q); return { status: r.status, body: JSON.parse(r.body) }; };
+    const all = (await json('from=0&limit=500')).body;
+    assert.equal(all.total, all.rows.length);
+    const page = (await json('from=5&limit=3')).body;
+    assert.equal(page.total, all.total);
+    assert.deepEqual(page.rows, all.rows.slice(5, 8));
+    const call = all.rows.find((r) => r.kind === 'call' && r.key);
+    const full = (await json('entry=' + call.i)).body;
+    assert.equal(full.sections[0].label, 'Input');
+    assert.equal(full.summary, call.summary);
+    assert.equal((await json('entry=' + all.total)).status, 404);
+    assert.equal((await json('entry=x')).status, 404);
+
+    // A new reply is a new row at the end.
+    appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm7', role: 'assistant', content: [{ type: 'text', text: 'One more.' }],
+      usage: { input_tokens: 10, cache_read_input_tokens: 30090, cache_creation_input_tokens: 0, output_tokens: 60 } } }));
+    let grown;
+    await until(async () => (grown = (await json('from=0')).body).total === all.total + 1);
+    assert.equal(grown.rows.at(-1).summary, 'One more.');
+
+    fixtureAgent(dir, 'a1');
+    let agent;
+    await until(async () => (agent = await json('agent=a1')).status === 200);
+    assert.ok(agent.body.rows.some((r) => r.kind === 'call' && r.tool === 'Read'), 'the agent\'s own transcript');
+    assert.equal((await json('agent=nope')).status, 404);
+    assert.equal((await json('session=nope')).status, 404);
   } finally {
     cleanup();
   }

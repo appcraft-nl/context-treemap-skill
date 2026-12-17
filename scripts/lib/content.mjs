@@ -52,19 +52,19 @@ function summaryOf(x) {
 // A text past MAX_CHARS is cut, as a page can't show megabytes in one block anyway.
 const MAX_CHARS = 400000;
 /**
+ * @param {string} label
+ * @param {number | undefined} v
+ * @param {string} text
+ * @returns {ContentSection}
+ */
+export const section = (label, v, text) => ({ label, tokens: Math.round(v ?? 0),
+  ...(text.length > MAX_CHARS ? { text: text.slice(0, MAX_CHARS), cut: text.length - MAX_CHARS } : { text }) });
+/**
  * @param {Item} x
  * @param {AgentOf} [agentOf]
  * @returns {ContentItem}
  */
 export function contentItem(x, agentOf = () => undefined) {
-  /**
-   * @param {string} label
-   * @param {number | undefined} v
-   * @param {string} text
-   * @returns {ContentSection}
-   */
-  const section = (label, v, text) => ({ label, tokens: Math.round(v ?? 0),
-    ...(text.length > MAX_CHARS ? { text: text.slice(0, MAX_CHARS), cut: text.length - MAX_CHARS } : { text }) });
   /** @type {ContentSection[]} */
   let sections;
   if ('input' in x) {
@@ -81,12 +81,12 @@ export function contentItem(x, agentOf = () => undefined) {
  * @param {Attachment} a
  * @returns {[string, string]}
  */
-const attachmentView = (a) => [a.type ?? 'attachment', LATE_ATTACHMENTS[a.type]?.text(a) ?? JSON.stringify(a, null, 2)];
+export const attachmentView = (a) => [a.type ?? 'attachment', LATE_ATTACHMENTS[a.type]?.text(a) ?? JSON.stringify(a, null, 2)];
 /**
  * @param {Block} b
  * @returns {[string, string]}
  */
-function blockView(b) {
+export function blockView(b) {
   switch (b.type) {
     case 'text': return ['Text', b.text ?? ''];
     case 'image': return ['image', '[image' + (b.source?.media_type ? ', ' + b.source.media_type : '')
@@ -108,7 +108,7 @@ const startText = (t) => (Array.isArray(t) ? t.map((b) => b.text ?? JSON.stringi
  * @param {any} c
  * @returns {string}
  */
-const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? b.text
+export const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? b.text
   : b.type === 'tool_reference' ? '[loaded tool ' + b.tool_name + ']' : '[' + b.type + ']')).join('\n') : JSON.stringify(c ?? ''));
 /** @param {string} t */
 export const clipLine = (t, n = 160) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
@@ -128,7 +128,7 @@ export function firstLine(value) {
  * @param {Record<string, any>} input
  * @returns {string}
  */
-function callSummary(input) {
+export function callSummary(input) {
   const file = input.file_path ?? input.notebook_path;
   if (typeof file === 'string') {
     const from = input.offset ?? 1, lines = input.limit ? ' ' + from + '–' + (from + input.limit - 1) : input.offset ? ' from ' + from : '';
