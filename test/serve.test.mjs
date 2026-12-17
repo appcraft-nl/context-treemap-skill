@@ -682,6 +682,33 @@ test('an agent without a recorded first request shows only its own context, not 
   }
 });
 
+// The session's skill listing names where a skill comes from; an agent that calls the skill shows that as well, though
+// its sidebar leaves the session's skills out.
+test('a skill an agent calls shows where it comes from, as in the session', async () => {
+  const { dir, cli, cleanup } = sandbox();
+  try {
+    cpSync(join(here, 'fixtures', 'skills'), join(dir, '..', '..', 'skills'), { recursive: true }); // the user's skills
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    await events.next();
+    const agents = fixtureAgent(dir, 'a1');
+    const sidechain = { isSidechain: true, agentId: 'a1', sessionId: 'fixture-request', timestamp: '2026-01-15T09:01:30.000Z' };
+    appendFileSync(join(agents, 'agent-a1.jsonl'), line({ ...sidechain, type: 'assistant', message: { id: 'am3', role: 'assistant', model: 'fixture-model',
+      content: [{ type: 'tool_use', id: 'atu-skill', name: 'Skill', input: { skill: 'demo-skill' } }],
+      usage: { input_tokens: 10, cache_read_input_tokens: 12600, cache_creation_input_tokens: 0, output_tokens: 20 } } })
+      + line({ ...sidechain, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'atu-skill', content: [{ type: 'text', text: 'Launching skill: demo-skill' }] }] } }));
+    while (!(await events.next()).agents.length);
+    const source = events.details['skill:demo-skill']?.source;
+    assert.ok(source, 'the session lists demo-skill with its source');
+    const agent = subscribe(url + 'events?agent=a1'), model = await agent.next();
+    agent.close(); events.close();
+    assert.equal(agent.details['skill:demo-skill']?.source, source);
+    assert.ok(!model.sidebar.some((s) => s.title === 'Heaviest skills'), model.sidebar.map((s) => s.title).join(', '));
+  } finally {
+    cleanup();
+  }
+});
+
 test('--serve refuses a saved /context dump', () => {
   const { cli, cleanup } = sandbox();
   try {

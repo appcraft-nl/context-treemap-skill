@@ -273,6 +273,8 @@ export interface Inputs {
   agent: TrackedAgent | null;
   /** A subagent's view: the main session's entry in the picker, from the session's own page model. */
   main?: MainOption;
+  /** A subagent's view: the session's skills, which say where a skill the agent calls comes from (its ctx has none). */
+  skillListing?: Group<LeafNode>[];
   /** The name of the project's folder, if the transcript says where the session ran. */
   project: string | null;
 }

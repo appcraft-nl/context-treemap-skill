@@ -5,7 +5,7 @@ import { contentItem, contentList, tileItems } from './content.mjs';
 import { contextModel, runContext } from './context.mjs';
 import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
 import { liveSession } from './messages.mjs';
-import { buildData, missingServers, summary } from './model.mjs';
+import { agentInputs, buildData, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
 import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
@@ -54,7 +54,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   const viewModel = (id) => {
     if (id == null) return data;
     const t = agentOf(id);
-    return t ? buildData(t.live, { ...inputs, tx: t.tx, agent: t, main: data.main }).data : null;
+    return t ? buildData(t.live, agentInputs(t, inputs, data.main)).data : null;
   };
   /** @type {NodeJS.Timeout | undefined} */
   let idle;

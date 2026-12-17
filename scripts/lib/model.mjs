@@ -6,7 +6,7 @@ import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
 import { estTok, fmt, rowSize, rowTitle, serverLabel } from './shared.mjs';
 import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
-/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TrackedAgent, TreeNode, Unused } from './types.js' */
+/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, MainOption, McpServer, McpTool, NodeBase, Row, Section, ServerCost, SkillRef, StartedLive, TrackedAgent, TreeNode, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
 // servers whose sizes mcpSplit estimates from the definitions.
@@ -170,9 +170,7 @@ function liveCategories(live, { ctx, tx, agent }) {
   const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
   /** @param {Category} c */
   const isFixed = (c) => !outOfContext(c.name) && c.name !== 'Messages';
-  // A subagent's deferred tools are its own, not the session's that /context lists. Without its recorded first request,
-  // nothing says what its start held: the session's fixed categories are not its, so its start is one tile.
-  const cats = categories.filter((c) => !(agent && (isDeferredCategory(c.name) || (!live.start && isFixed(c))))).map((c) => {
+  const cats = categories.map((c) => {
     if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => /** @type {number} */ (toolSize.get(f))));
     // Loaded tools are in context now, so they leave the deferred ones, each with its share of the category (the tiles
     // are scaled to the category's total, so the others keep their size).
@@ -347,12 +345,11 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
  * @param {Live | null} live
  * @param {History | null} history
  * @param {TrackedAgent[]} agents
- * @param {boolean} agentView the model shows a subagent
  * @param {SkillRef} skillRef
  * @param {Ctx} ctx
  * @returns {Section[]}
  */
-function sidebarSections(cats, live, history, agents, agentView, skillRef, ctx) {
+function sidebarSections(cats, live, history, agents, skillRef, ctx) {
   const { mcp, skills } = ctx;
   /** @type {Section[]} */
   const sections = [];
@@ -381,7 +378,6 @@ function sidebarSections(cats, live, history, agents, agentView, skillRef, ctx) 
       : 'This conversation so far, estimated from the text of the transcript (it has no exact token counts yet).');
   }
   add('Subagents', 280, agentRows(agents, ctx.windowSize), 'The context of each subagent of this session, nested ones (↳) under the agent that started them: each has its own window, apart from this one. On the live page, pick one in the header to see its treemap.');
-  if (agentView) return sections; // the rest describes the session's servers, skills and history, from its /context
   const split = mcpSplit(live, ctx), servers = split ?? mcp.servers;
   // A size from a tool's definition rather than /context is `estimated`.
   /**
@@ -477,8 +473,8 @@ function usageSections(history, u, skillRef, guessed) {
  * @param {Inputs} inputs
  * @returns {{ code: string, text: string, restart: boolean }[]}
  */
-function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag, agent }) {
-  if (!live || agent) return [];
+function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
+  if (!live) return [];
   const out = [];
   // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
   const contextModel = String(meta.Model ?? '').replace(/\[.*\]$/, '').trim();
@@ -490,6 +486,26 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag, agent 
   if (tx.entries && !freshFlag && tx.entries.findLastIndex(isContextOutput) > tx.snapshotAt)
     out.push({ code: 'context', restart: true, text: 'newer /context output: run with --serve again to use it' });
   return out;
+}
+
+// The inputs of a subagent's page model: the session's, with what describes the session rather than the agent left out.
+// Its deferred tools, MCP servers, skills and history are its own, not the session's that /context lists; nor are the
+// fixed categories, so its start is its recorded first request, else one tile ("At start"). The session's skill listing
+// still names where a skill the agent calls comes from (skillListing). The /context snapshot is the session's, so the
+// agent's view does not drift from it.
+/**
+ * @param {TrackedAgent} t
+ * @param {Inputs} inputs the session's
+ * @param {MainOption} main the session's entry in the picker, from its page model
+ * @returns {Inputs}
+ */
+export function agentInputs(t, inputs, main) {
+  const { ctx } = inputs;
+  return {
+    ...inputs, tx: t.tx, agent: t, main, history: null, sessionFile: t.tx.file, freshFlag: true, skillListing: ctx.skills,
+    ctx: { ...ctx, meta: {}, categories: ctx.categories.filter((c) => c.name === 'Messages' || isEmptyCategory(c.name)), skills: [],
+      mcp: { listsAll: false, guessed: false, servers: [], moreTools: null, moreServers: null } },
+  };
 }
 
 // The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
@@ -504,7 +520,7 @@ export function buildData(live, inputs) {
   /** @param {Live} l @param {number} total */
   const share = (l, total) => (l.exact ? '' : '≈') + fmt(total) + ' (' + pct(total, windowSize) + ')';
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set() }; // used: shown only with live
-  const details = new Map(live?.details), skillRef = addSkillDetails(details, skills);
+  const details = new Map(live?.details), skillRef = addSkillDetails(details, inputs.skillListing ?? skills);
   /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
@@ -521,7 +537,7 @@ export function buildData(live, inputs) {
     main: inputs.main ?? (live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens }),
     viewNote: agent ? NOTES.agentView : '',
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef, ctx)),
-    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, agents, !!agent, skillRef, ctx)],
+    sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, agents, skillRef, ctx)],
     // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
     details: Object.fromEntries(details),
     editor, // URL scheme for opening skill folders, or null
