@@ -1,6 +1,5 @@
 // The HTML page: page/'s files, with the page model and the helpers the page shares with the script (every export of
-// shared.mjs) written ahead of the page's scripts, as their source. agents.js goes first: client.js draws as it loads,
-// and that reads the view agents.js keeps.
+// shared.mjs) written ahead of the page's scripts, as their source. agents.js only declares; client.js runs the page.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as shared from './shared.mjs';

@@ -1,10 +1,6 @@
-// The page's subagents: which view it shows, the header's picker and the agents behind the breadcrumbs.
-// page() (lib/page.mjs) inlines this ahead of client.js, so its state exists before client.js first draws; its functions
-// call client.js's helpers (byId, esc, hashFor) only once the page runs.
-/** @type {string | null} */
-let shownAgent = null;
-/** @type {EventSource | null} */
-let events = null; // the shown view's stream (see connect in client.js)
+// The page's subagents: the header's picker and the agents behind the breadcrumbs. Function declarations only, which
+// hoist: client.js keeps the view the page shows (shownAgent) and runs the page, so the order the two files are inlined
+// in does not matter.
 // The agent `id` and the agents that started it, outermost first ([] for the session).
 /**
  * @param {string | null} id
@@ -17,16 +13,16 @@ function agentChain(id) {
   return chain;
 }
 // "main" is what Claude Code's agent switcher calls the session itself.
-const mainTitle = () => 'The main session' + (DATA.project ? ' — ' + DATA.project : '');
+function mainTitle() { return 'The main session' + (DATA.project ? ' — ' + DATA.project : ''); }
 /** @param {string | undefined} id */
-const agentAttr = (id) => (LIVE && id ? ' data-agent="' + esc(id) + '"' : '');
+function agentAttr(id) { return LIVE && id ? ' data-agent="' + esc(id) + '"' : ''; }
 // How the picker names the session or a subagent: its model, effort and context now, and whether an agent still runs.
 /**
  * @param {string} name
  * @param {MainOption} o
  * @param {boolean} [finished] a subagent's status
  */
-const optionText = (name, o, finished) => [name, o.model, o.effort, o.usage, finished == null ? '' : finished ? 'finished' : 'running'].filter(Boolean).join(' · ');
+function optionText(name, o, finished) { return [name, o.model, o.effort, o.usage, finished == null ? '' : finished ? 'finished' : 'running'].filter(Boolean).join(' · '); }
 // The header's picker: the session, then each subagent. On the live page once the session has a subagent; until then,
 // and on a static page, the session's line as text.
 function agentPicker() {
@@ -41,8 +37,6 @@ function agentPicker() {
   el.value = shownAgent ?? '';
   el.title = DATA.viewNote || 'The main session, or one of its subagents';
 }
-// client.js's byId is declared after this file runs.
-/** @type {HTMLSelectElement} */ (document.getElementById('agent')).onchange = (e) => showAgent(/** @type {HTMLSelectElement} */ (e.target).value || null);
 // Switch to a subagent (null: the session), at the top of its treemap; applyHash connects to its stream.
 /** @param {string | null} id */
 function showAgent(id) { location.hash = hashFor([], id); }

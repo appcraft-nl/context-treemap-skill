@@ -8,6 +8,11 @@
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 /** @param {unknown} s */
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => /** @type {Record<string, string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// The view the page shows: the session (null) or one of its subagents (see agents.js), set from the URL hash (applyHash).
+/** @type {string | null} */
+let shownAgent = null;
+/** @type {EventSource | null} */
+let events = null; // the shown view's stream (see connect)
 /** @type {Record<string, number>} */
 const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
   'MCP server instructions':35, 'Custom agents':280, 'Memory files':130, 'Skills':55, 'Messages':330, 'Free space':0, 'Autocompact buffer':0,
@@ -727,6 +732,7 @@ const retoggle = () => {
   if ((location.hash || '#') !== h) location.replace(h);
 };
 for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
+/** @type {HTMLSelectElement} */ (byId('agent')).onchange = (e) => showAgent(/** @type {HTMLSelectElement} */ (e.target).value || null);
 addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
