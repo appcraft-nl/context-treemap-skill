@@ -3,25 +3,29 @@
 // has a fixed label for its kind and, when a tile counts it, a chip with that tile's name in its hue, which opens it.
 // The URL hash carries transcript=1 (applyHash opens and closes it). It is inlined ahead of client.js, which calls it
 // as it starts: its state and constants exist by then, and it uses client.js's only once called.
-// `loaded`: the rows in the list; `asked`: the rows whose text was fetched (or is being).
+// `rows`: the rows in the list, as the server built them (`version`) for its transcript (`file`); `tree`: the tree their
+// chips were drawn from; `asked`: the rows whose text was fetched (or is being).
 /**
- * @typedef {{ loaded: number, total: number, loading: boolean, view: string, asked: Set<number>,
- *   seen: IntersectionObserver, more: IntersectionObserver }} TranscriptState
+ * @typedef {{ rows: TimelineRow[], total: number, loading: boolean, view: string, file: string | null, version: number,
+ *   tree: PageNode | null, asked: Set<number>, seen: IntersectionObserver, more: IntersectionObserver }} TranscriptState
  */
+/** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[] }} TranscriptPage */
 /** @type {TranscriptState | null} */
 let transcriptState = null;
 // Whether the hash asks for the dialog (see applyHash and hashFor).
 let transcriptShown = false;
 const TRANSCRIPT_PAGE = 200, TRANSCRIPT_CUT = 3000;
 
-// Open or close the dialog as the hash says; another view's transcript starts over.
+// Open or close the dialog as the hash says; another view's transcript starts over, and the same one, shown again,
+// catches up with what it gained meanwhile.
 /** @param {boolean} show */
 function syncTranscript(show) {
   transcriptShown = show;
   const el = byId('tdlg');
   if (!show) { el.hidden = true; return; }
-  if (transcriptState?.view !== shownView()) resetTranscript();
-  if (el.hidden) { el.hidden = false; tip.style.display = 'none'; }
+  const fresh = transcriptState?.view !== shownView();
+  if (fresh) resetTranscript();
+  if (el.hidden) { el.hidden = false; tip.style.display = 'none'; if (!fresh) refreshTranscript(); }
 }
 function resetTranscript() {
   transcriptState?.seen.disconnect(); transcriptState?.more.disconnect();
@@ -29,7 +33,7 @@ function resetTranscript() {
   list.innerHTML = '<div id="tmore" class="note">Loading…</div>';
   list.classList.toggle('showraw', /** @type {HTMLInputElement} */ (byId('traw')).checked);
   const s = transcriptState = {
-    loaded: 0, total: 0, loading: false, view: shownView(), asked: new Set(),
+    rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, tree, asked: new Set(),
     // A row on screen gets its text, once; the marker at the end, the next page.
     seen: new IntersectionObserver((xs) => {
       for (const x of xs) if (x.isIntersecting) { s.seen.unobserve(x.target); loadRowText(s, Number(/** @type {HTMLElement} */ (x.target).dataset.i)); }
@@ -51,33 +55,66 @@ const transcriptUrl = (more = '') => '/transcript?' + [shownView(), more].filter
 async function loadRows(s, follow) {
   if (s.loading) return;
   s.loading = true;
-  /** @type {{ total: number, rows: TimelineRow[] } | null} */
-  let page = null;
-  try { const r = await fetch(transcriptUrl('from=' + s.loaded + '&limit=' + TRANSCRIPT_PAGE)); if (r.ok) page = await r.json(); } catch {}
+  const page = await fetchRows(s.rows.length, TRANSCRIPT_PAGE);
   s.loading = false;
   if (s !== transcriptState) return;
   const list = byId('tlist'), marker = byId('tmore');
   if (!page) { marker.textContent = 'Could not reach the live server.'; return; }
-  s.total = page.total;
+  // Another transcript (the session /clear started), or this one rewritten: start over.
+  if ((s.file != null && page.file !== s.file) || page.total < s.rows.length) return resetTranscript();
+  s.file = page.file; s.total = page.total;
+  // Rebuilt since the rows on screen came: their chips, sizes and links may have changed.
+  if (s.version && page.version !== s.version && s.rows.length) await refetchRows(s);
+  s.version = page.version;
   for (const row of page.rows) {
-    s.loaded++;
+    s.rows.push(row);
     const el = document.createElement('div');
     el.className = 'trow k-' + row.kind + (row.error ? ' err' : '');
     el.dataset.i = String(row.i);
-    el.innerHTML = rowHead(row) + '<div class="tbody"></div>';
+    el.innerHTML = '<div class="th">' + rowHead(row) + '</div><div class="tbody"></div>';
     list.insertBefore(el, marker);
     if (row.kind !== 'raw' || list.classList.contains('showraw')) s.seen.observe(el);
   }
-  marker.textContent = s.loaded < s.total ? 'Loading…' : '';
+  marker.textContent = s.rows.length < s.total ? 'Loading…' : '';
   byId('tnote').textContent = s.total + ' rows';
   if (follow) list.scrollTop = list.scrollHeight;
   // Still room on screen: the marker stays in view and observers don't fire again for it.
-  if (s.loaded < s.total && marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400) loadRows(s, follow);
+  if (s.rows.length < s.total && marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400) loadRows(s, follow);
 }
-// The live page got a new model: rows the transcript gained since are appended, if the list has them all.
+/**
+ * @param {number} from
+ * @param {number} limit
+ * @returns {Promise<TranscriptPage | null>}
+ */
+async function fetchRows(from, limit) {
+  try { const r = await fetch(transcriptUrl('from=' + from + '&limit=' + limit)); if (r.ok) return await r.json(); } catch {}
+  return null;
+}
+// The rows on screen as the server has them now, their heads drawn again.
+/** @param {TranscriptState} s */
+async function refetchRows(s) {
+  for (let from = 0; from < s.rows.length; from += 500) {
+    const page = await fetchRows(from, 500);
+    if (!page || s !== transcriptState) return;
+    for (const row of page.rows) if (row.i < s.rows.length) s.rows[row.i] = row;
+  }
+  redrawHeads(s);
+}
+/** @param {TranscriptState} s */
+function redrawHeads(s) {
+  s.tree = tree;
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (byId('tlist').querySelectorAll('.trow'))) {
+    const row = s.rows[Number(el.dataset.i)], head = el.querySelector('.th');
+    if (row && head) head.innerHTML = rowHead(row);
+  }
+}
+// The live page got a new model: rows drawn before its tree came get their chips, and rows the transcript gained
+// since are appended, if the list has them all.
 function refreshTranscript() {
   const s = transcriptState;
-  if (!s || !transcriptShown || s.loaded < s.total) return;
+  if (!s || !transcriptShown) return;
+  if (s.tree !== tree) redrawHeads(s);
+  if (s.rows.length < s.total) return;
   const list = byId('tlist');
   loadRows(s, list.scrollTop + list.clientHeight >= list.scrollHeight - 8);
 }
@@ -107,7 +144,8 @@ function nodeFor(key) {
   }
   return contentIndex.nodes.get(key) ?? null;
 }
-// A row's text, fetched once; a long one is cut until "show all".
+// A row's text, fetched once; a long one is cut until "show all". A row whose fetch failed is tried again a little
+// later, if it is on screen then.
 /**
  * @param {TranscriptState} s
  * @param {number} i
@@ -119,15 +157,17 @@ async function loadRowText(s, i) {
   let item = null;
   try { const r = await fetch(transcriptUrl('entry=' + i)); if (r.ok) item = await r.json(); } catch {}
   if (s !== transcriptState) return;
-  if (!item) { s.asked.delete(i); return; }
-  const body = byId('tlist').querySelector('.trow[data-i="' + i + '"] .tbody');
+  const row = byId('tlist').querySelector('.trow[data-i="' + i + '"]');
+  if (!item) { s.asked.delete(i); setTimeout(() => { if (row && s === transcriptState) s.seen.observe(row); }, 5000); return; }
+  const body = row?.querySelector('.tbody');
   if (body) body.innerHTML = item.sections.map((x) => sectionHtml(x, cutText)).join('');
 }
 /** @param {string} text */
 function cutText(text) {
   if (text.length <= TRANSCRIPT_CUT) return '<pre>' + esc(text) + '</pre>';
-  return '<pre>' + esc(text.slice(0, TRANSCRIPT_CUT)) + '<span class="rest" hidden>' + esc(text.slice(TRANSCRIPT_CUT)) + '</span></pre>'
-    + '<button class="btn" data-all>show all (' + fmt(text.length) + ' characters)</button>';
+  // One element, so that it takes one cell of a call's argument grid.
+  return '<div><pre>' + esc(text.slice(0, TRANSCRIPT_CUT)) + '<span class="rest" hidden>' + esc(text.slice(TRANSCRIPT_CUT)) + '</span></pre>'
+    + '<button class="btn" data-all>show all (' + fmt(text.length) + ' characters)</button></div>';
 }
 // The dialog's controls; client.js wires them as the page starts.
 function wireTranscript() {

@@ -182,14 +182,22 @@ export function commandOf(text) {
   const name = text.match(/<command-name>\/?([^<]+)<\/command-name>/)?.[1].trim();
   return name ? { name, args: text.match(/<command-args>([^<]*)<\/command-args>/)?.[1].trim() ?? '' } : null;
 }
-// Text that Claude Code sent in the user's name rather than what they typed: a caveat, command output, a reminder.
-// `o` is a user entry that carries it; a meta entry or a compaction summary is Claude Code's whatever its text.
+// What the user typed, if `text` of user entry `o` is that: a slash command with its arguments, a !command, else the
+// text itself; '' for text Claude Code sent in their name (a caveat, the output of a command or of !, a reminder). A
+// meta entry or a compaction summary is Claude Code's whatever its text.
 /**
  * @param {Entry} o
  * @param {string} text
- * @returns {boolean}
+ * @returns {string}
  */
-export const isAddedText = (o, text) => !!(o.isMeta || o.isCompactSummary) || /^\s*<(local-command|system-reminder|command-message)/.test(text);
+export function typedText(o, text) {
+  if (o.isMeta || o.isCompactSummary) return '';
+  const command = commandOf(text);
+  if (command) return ('/' + command.name + ' ' + command.args).trim();
+  const bash = text.match(/<bash-input>([\s\S]*?)<\/bash-input>/);
+  if (bash) return '!' + bash[1].trim();
+  return /^\s*<(local-command|system-reminder|command-message|bash-stdout|bash-stderr)/.test(text) ? '' : text;
+}
 // Attachments that are records for Claude Code itself rather than text sent to the model.
 export const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_record']);
 // Index just after the last compaction: everything earlier is no longer in context.

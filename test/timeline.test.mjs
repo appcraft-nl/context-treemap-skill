@@ -45,3 +45,16 @@ test('a call that started a subagent names it', () => {
   const calls = rows.filter((r) => r.kind === 'call');
   assert.ok(calls.length && calls.every((r) => r.agent?.startsWith('agent-of-')));
 });
+
+test('rows tell what the user typed from what Claude Code added in their name', () => {
+  const at = (o) => ({ timestamp: '2026-01-01T10:00:00.000Z', type: 'user', ...o });
+  const entries = [
+    at({ message: { content: '<command-message>init is analyzing…</command-message>\n<command-name>/init</command-name>' } }),
+    at({ message: { content: [{ type: 'text', text: '<system-reminder>x</system-reminder>' }, { type: 'text', text: 'fix the bug' }] } }),
+    at({ message: { content: '<bash-input>ls</bash-input>' } }),
+    at({ message: { content: '<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>' } }),
+  ];
+  const { rows } = timeline(entries, { items: new Map() });
+  assert.deepEqual(rows.map((r) => [r.kind, r.summary]), [['prompt', '/init'], ['system', '<system-reminder>x</system-reminder>'],
+    ['prompt', 'fix the bug'], ['prompt', '!ls'], ['system', '<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>']]);
+});

@@ -1,7 +1,7 @@
 // The live server (--serve).
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { contentItem, contentList, tileItems } from './content.mjs';
 import { contextModel, runContext } from './context.mjs';
 import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
@@ -104,15 +104,18 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (model === undefined) e.models.set(v.agent, model = build());
     return model && { ...model, ...picker() };
   };
-  // The transcript view's rows of each transcript a page asked for, rebuilt only when it grew (or was read again).
-  /** @type {WeakMap<object, { live: Live, rows: ReturnType<typeof timeline> }>} */
+  // The transcript view's rows of each transcript a page asked for, rebuilt only when it grew (or was read again) or
+  // its subagents changed (a call links the agent it started). Each build has a version, so a page knows to fetch the
+  // rows it has again; the transcript's name tells it another transcript (after /clear) from the same one grown.
+  /** @type {WeakMap<object, { live: Live, agents: string, version: number, rows: ReturnType<typeof timeline> }>} */
   const timelines = new WeakMap();
+  let builds = 0;
   /** @param {{ live: Live, inputs: Inputs }} s */
   function timelineOf({ live: shown, inputs: { tx: shownTx, agents } }) {
-    const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries);
+    const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries), ids = agents.map((a) => a.agent.toolUseId + ':' + a.agent.id).join('|');
     let t = timelines.get(entries);
-    if (t?.live !== shown) timelines.set(entries, t = { live: shown, rows: timeline(entries, shown, startedBy(agents)) });
-    return t.rows;
+    if (t?.live !== shown || t.agents !== ids) timelines.set(entries, t = { live: shown, agents: ids, version: ++builds, rows: timeline(entries, shown, startedBy(agents)) });
+    return { ...t, file: basename(/** @type {string} */ (shownTx.file), '.jsonl') };
   }
   // The subagent a call started, by the call's id, among a view's agents.
   /**
@@ -148,9 +151,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
     else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total; &entry=N: one row in full; &session=, &agent=: of that view
-      const q = url.searchParams, shown = source(viewAt(q)), rows = shown && timelineOf(shown);
+      const q = url.searchParams, shown = source(viewAt(q)), t = shown && timelineOf(shown), rows = t?.rows;
       const from = Math.max(0, Number(q.get('from')) || 0), limit = Math.min(500, Number(q.get('limit')) || 200);
-      const body = !rows ? null : q.has('entry') ? rows.full(Number(q.get('entry'))) : { total: rows.rows.length, rows: rows.rows.slice(from, from + limit) };
+      const body = !rows ? null : q.has('entry') ? rows.full(Number(q.get('entry'))) : { file: t?.file, version: t?.version, total: rows.rows.length, rows: rows.rows.slice(from, from + limit) };
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     }
     else if (path === '/events') { // ?session=<id>: an earlier session's model instead of this one's; &agent=<id>: of its subagent

@@ -2,7 +2,7 @@
 // their first prompt, without the current one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promptOf, sessionLister } from '../scripts/lib/sessions.mjs';
@@ -46,4 +46,35 @@ test('a first prompt is what the user typed, not what Claude Code adds', () => {
   assert.equal(promptOf(user('Summary', { isCompactSummary: true })), '');
   assert.equal(promptOf(user([{ type: 'tool_result', content: 'r' }])), '');
   assert.equal(promptOf({ type: 'assistant', message: { content: 'hi' } }), '');
+});
+
+test('a session is named by its first real prompt: past /clear, with ! commands as typed', () => {
+  assert.equal(promptOf(user('<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>')), '');
+  assert.equal(promptOf(user('<command-name>/model</command-name><command-args>opus</command-args>')), '');
+  assert.equal(promptOf(user('<command-message>init is analyzing…</command-message>\n<command-name>/init</command-name>')), '/init');
+  assert.equal(promptOf(user('<bash-input>ls -la</bash-input>')), '!ls -la');
+  assert.equal(promptOf(user('<bash-stdout>file.txt</bash-stdout><bash-stderr></bash-stderr>')), '');
+});
+
+test('earlier sessions leave out subprocesses, list prompts written later, and read past a large first line', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
+  try {
+    const line = (o) => JSON.stringify({ timestamp: '2026-01-01T10:00:00.000Z', ...o }) + '\n';
+    writeFileSync(join(dir, 'print.jsonl'), line({ type: 'derived-from', sessions: [{ id: 'x', via: 'subprocess' }] })
+      + line(user('<command-name>/context</command-name>')));
+    writeFileSync(join(dir, 'cleared.jsonl'), line(user('<local-command-caveat>c</local-command-caveat>', { isMeta: true }))
+      + line(user('<command-name>/clear</command-name>')) + line(user('The real question')));
+    writeFileSync(join(dir, 'big.jsonl'), line(user('Paste: ' + 'x'.repeat(300 * 1024))));
+    writeFileSync(join(dir, 'late.jsonl'), line({ type: 'file-history-snapshot' }));
+    const list = sessionLister(), current = join(dir, 'current.jsonl');
+    writeFileSync(current, line(user('Now')));
+    const prompts = (l) => Object.fromEntries(l.map((s) => [s.id, s.prompt]));
+    assert.deepEqual(prompts(list(current)), { cleared: 'The real question', big: 'Paste: ' + 'x'.repeat(72) + '…' });
+    appendFileSync(join(dir, 'late.jsonl'), line(user('Written later')));
+    const realNow = Date.now;
+    Date.now = () => realNow() + 60e3; // the next listing, without a file added
+    try { assert.equal(prompts(list(current)).late, 'Written later'); } finally { Date.now = realNow; }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

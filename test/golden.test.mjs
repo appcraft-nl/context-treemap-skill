@@ -643,14 +643,15 @@ const standIn = () => {
 };
 /**
  * Loads a page model's page at `hash`, live or static. Returns what its start and the callbacks it queued threw, its
- * location, the elements it asked for by id, and its event streams, each with a send(model) that delivers a message.
+ * location, the elements it asked for by id, its event streams, each with a send(model) that delivers a message, and
+ * fire(type) for window events.
  */
 // `fetch`: answers the page's requests (url -> JSON); every IntersectionObserver is in `observers`.
 function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Error('offline')) }) {
   const script = page(data, live ? 'test-build' : null).match(/<script>\n([\s\S]*)<\/script>/)?.[1];
   assert.ok(script, 'page has no inline script');
   const queued = [], errors = [], queue = (f) => (queued.push(f), queued.length), run = (f) => { try { f(); } catch (e) { errors.push(e); } };
-  const elements = new Map(), streams = [], observers = [], fetched = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
+  const listeners = {}, elements = new Map(), streams = [], observers = [], fetched = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
   const document = standIn();
   document.getElementById = (id) => elements.get(id) ?? (elements.set(id, standIn()), elements.get(id));
   function EventSource(url) {
@@ -663,12 +664,14 @@ function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Erro
   function IntersectionObserver(callback) { const o = { callback, observed: [], observe: (el) => o.observed.push(el), unobserve: (el) => o.observed.splice(o.observed.indexOf(el), 1), disconnect() {} }; observers.push(o); return o; }
   const fetchJson = (url) => { fetched.push(url); return Promise.resolve(fetch(url)).then((body) => ({ ok: body != null, json: async () => body })); };
   const g = { document, localStorage: standIn(), navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
-    location, devicePixelRatio: 1, addEventListener() {}, URLSearchParams, structuredClone, Event: standIn(),
+    location, devicePixelRatio: 1, addEventListener: (type, f) => (listeners[type] ??= []).push(f), URLSearchParams, structuredClone, Event: standIn(),
     setTimeout: queue, clearTimeout() {}, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
   g.window = g;
   run(() => runInNewContext(script, g, { filename: 'page.js' }));
   for (const f of queued.splice(0)) run(f);
-  return { errors, location, el: (id) => elements.get(id), streams, observers, fetched };
+  // fire(type): the page's window listeners for an event, such as hashchange.
+  const fire = (type) => { for (const f of listeners[type] ?? []) run(() => f({})); for (const f of queued.splice(0)) run(f); };
+  return { errors, location, el: (id) => elements.get(id), streams, observers, fetched, fire };
 }
 
 test('the page starts without errors: static, live, and live on a nested subagent', () => {
@@ -750,7 +753,7 @@ test('the transcript dialog loads rows in order, their text lazily, and appends 
     const q = new URL(url, 'http://x').searchParams;
     if (q.has('entry')) return { summary: 'row', sections: [{ label: 'Text', tokens: 1, text: 'full text ' + q.get('entry') }] };
     const from = Number(q.get('from'));
-    return { total, rows: rows.slice(from, total) };
+    return { file: 'fixture-exact', version: 1, total, rows: rows.slice(from, total) };
   };
   const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
   const inserted = [];
@@ -774,6 +777,49 @@ test('the transcript dialog loads rows in order, their text lazily, and appends 
   assert.deepEqual(p.errors.map(String), []);
   assert.deepEqual(inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]), ['First', 'Second', 'Third']);
   assert.match(p.location.hash, /transcript=1/, 'a live update keeps the dialog in the hash');
+});
+
+// The dialog keeps up with its transcript: it starts over for another one (after /clear), fetches the rows it shows
+// again when the server rebuilt them, and catches up when opened again.
+test('the transcript dialog starts over after /clear, refreshes rebuilt rows, and catches up when reopened', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const row = (i, summary, extra) => ({ i, at: i, kind: 'prompt', summary, tokens: 1, ...extra });
+  let state = { file: 'a', version: 1, rows: [row(0, 'A0'), row(1, 'A1')] };
+  const answer = (url) => {
+    const q = new URL(url, 'http://x').searchParams, from = Number(q.get('from')), limit = Number(q.get('limit'));
+    return { file: state.file, version: state.version, total: state.rows.length, rows: state.rows.slice(from, from + limit) };
+  };
+  const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
+  const inserted = [];
+  p.el('tlist').insertBefore = (el) => inserted.push(el);
+  const heads = [];
+  p.el('tlist').querySelectorAll = () => inserted.map((el, i) => ({ dataset: { i: String(i) }, querySelector: () => (heads[i] ??= {}) }));
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  const summaries = () => inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]);
+  await settle();
+  assert.deepEqual(summaries(), ['A0', 'A1']);
+
+  // Rebuilt: the same rows, now one with a link to the agent it started, and one more.
+  state = { file: 'a', version: 2, rows: [row(0, 'A0'), row(1, 'A1', { kind: 'call', agent: 'a1' }), row(2, 'A2')] };
+  p.streams.at(-1).send({ ...data, usage: '1' });
+  await settle();
+  assert.deepEqual(summaries(), ['A0', 'A1', 'A2']);
+  assert.match(heads[1]?.innerHTML ?? '', /data-agent="a1"/, 'the rebuilt row\'s head is drawn again');
+
+  // Closed, and the session gains a row meanwhile: opening it again catches up.
+  p.location.hash = '#'; p.fire('hashchange');
+  state.rows.push(row(3, 'A3'));
+  p.location.hash = '#transcript=1'; p.fire('hashchange');
+  await settle();
+  assert.deepEqual(summaries(), ['A0', 'A1', 'A2', 'A3']);
+
+  // /clear: another transcript, with fewer rows.
+  state = { file: 'b', version: 3, rows: [row(0, 'B0')] };
+  inserted.length = 0;
+  p.streams.at(-1).send({ ...data, usage: '2' });
+  await settle();
+  assert.deepEqual(summaries(), ['B0']);
+  assert.deepEqual(p.errors.map(String), []);
 });
 
 // The live indicator, whose hover says whether the figures are exact and when the last reply came in, is live-only.

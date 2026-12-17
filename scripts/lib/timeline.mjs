@@ -1,7 +1,7 @@
 // The transcript view (/transcript): every entry of a session, or of a subagent, as rows in the order they were written.
 import { callSummary, contentItem, firstLine, resultText, section, summaryOf } from './content.mjs';
 import { estTok } from './shared.mjs';
-import { INTERNAL_ATTACHMENTS, commandOf, isAddedText } from './transcript.mjs';
+import { INTERNAL_ATTACHMENTS, typedText } from './transcript.mjs';
 /** @import { AgentOf } from './content.mjs' */
 /** @import { Attachment, Block, ContentItem, Entry, Live, TimelineRow } from './types.js' */
 
@@ -50,9 +50,9 @@ export function timeline(entries, live, agentOf = () => undefined) {
     if ((o.type !== 'user' && o.type !== 'assistant') || o.isSidechain) return add({ kind: 'raw', summary: rawSummary(o) }, {}, o);
     const c = o.message?.content;
     if (typeof c === 'string') {
-      const command = commandOf(c);
-      const kind = o.type === 'assistant' ? 'reply' : isAddedText(o, c) ? 'system' : 'prompt';
-      return add({ kind, summary: command ? ('/' + command.name + ' ' + command.args).trim() : firstLine(c) }, {}, byEntry.get(at) ?? o, c);
+      const typed = o.type === 'user' ? typedText(o, c) : c;
+      const kind = o.type === 'assistant' ? 'reply' : typed ? 'prompt' : 'system';
+      return add({ kind, summary: firstLine(typed || c) }, {}, byEntry.get(at) ?? o, c);
     }
     for (const b of Array.isArray(c) ? c : []) {
       if (b.type === 'tool_use') {
@@ -63,9 +63,11 @@ export function timeline(entries, live, agentOf = () => undefined) {
         const call = callRow.get(b.tool_use_id), tool = call != null ? rows[call].tool : undefined;
         add({ kind: 'result', summary: (tool ? tool + ' · ' : '') + firstLine(resultText(b.content)), ...(call != null && { answers: call }),
           ...(tool && { tool }), ...(b.is_error && { error: true }) }, { block: b }, b, b.content);
-      } else {
-        const kind = b.type === 'thinking' || b.type === 'redacted_thinking' ? 'thinking' : o.type === 'assistant' ? 'reply' : o.isMeta ? 'system' : 'prompt';
-        add({ kind, summary: summaryOf({ block: b, w: 0 }) }, { block: b }, b);
+      } else if (b.type === 'thinking' || b.type === 'redacted_thinking' || o.type === 'assistant') {
+        add({ kind: b.type.endsWith('thinking') ? 'thinking' : 'reply', summary: summaryOf({ block: b, w: 0 }) }, { block: b }, b);
+      } else { // a user's text or image: what they typed, or what Claude Code added in their name
+        const typed = b.type === 'text' ? typedText(o, String(b.text ?? '')) : o.isMeta ? '' : 'image';
+        add({ kind: typed ? 'prompt' : 'system', summary: b.type === 'text' && typed ? firstLine(typed) : summaryOf({ block: b, w: 0 }) }, { block: b }, b);
       }
     }
   });

@@ -772,6 +772,8 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
     const json = async (q) => { const r = await get(url + 'transcript?' + q); return { status: r.status, body: JSON.parse(r.body) }; };
     const all = (await json('from=0&limit=500')).body;
     assert.equal(all.total, all.rows.length);
+    assert.equal(all.file, 'fixture-exact', 'the transcript the rows are of');
+    assert.equal((await json('from=0')).body.version, all.version, 'not rebuilt while the transcript stays the same');
     const page = (await json('from=5&limit=3')).body;
     assert.equal(page.total, all.total);
     assert.deepEqual(page.rows, all.rows.slice(5, 8));
@@ -788,6 +790,7 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
     let grown;
     await until(async () => (grown = (await json('from=0')).body).total === all.total + 1);
     assert.equal(grown.rows.at(-1).summary, 'One more.');
+    assert.notEqual(grown.version, all.version);
 
     fixtureAgent(dir, 'a1');
     let agent;
