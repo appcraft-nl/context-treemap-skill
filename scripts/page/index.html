@@ -9,6 +9,7 @@
   <span class="stat" id="stat"></span>
   <label><input type="checkbox" id="deferred"> deferred tool schemas</label>
   <label><input type="checkbox" id="free"> free space &amp; buffer</label>
+  <button class="btn" id="tbtn" hidden title="Every entry of this view, in order">Transcript</button>
   <span id="crumbs"></span>
   <span id="live" hidden><i></i><span></span></span>
 </header>
@@ -22,5 +23,11 @@
     <label><input type="checkbox" id="dwrap"> wrap lines</label>
     <button class="close" id="dclose" title="Close (Esc)">×</button></div>
   <div class="cols"><div id="dlist"></div><div id="dview"></div></div>
+</div></div>
+<div id="tdlg" hidden><div class="box tbox" role="dialog" aria-modal="true" aria-labelledby="ttitle">
+  <div class="dhead"><h3 id="ttitle">Transcript</h3><span class="note" id="tnote"></span>
+    <label><input type="checkbox" id="traw"> raw entries</label>
+    <button class="close" id="tclose" title="Close (Esc)">×</button></div>
+  <div id="tlist"></div>
 </div></div>
 <script src="client.js"></script></body></html>

@@ -645,11 +645,12 @@ const standIn = () => {
  * Loads a page model's page at `hash`, live or static. Returns what its start and the callbacks it queued threw, its
  * location, the elements it asked for by id, and its event streams, each with a send(model) that delivers a message.
  */
-function loadPage(data, { live, hash = '' }) {
+// `fetch`: answers the page's requests (url -> JSON); every IntersectionObserver is in `observers`.
+function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Error('offline')) }) {
   const script = page(data, live ? 'test-build' : null).match(/<script>\n([\s\S]*)<\/script>/)?.[1];
   assert.ok(script, 'page has no inline script');
   const queued = [], errors = [], queue = (f) => (queued.push(f), queued.length), run = (f) => { try { f(); } catch (e) { errors.push(e); } };
-  const elements = new Map(), streams = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
+  const elements = new Map(), streams = [], observers = [], fetched = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
   const document = standIn();
   document.getElementById = (id) => elements.get(id) ?? (elements.set(id, standIn()), elements.get(id));
   function EventSource(url) {
@@ -659,13 +660,15 @@ function loadPage(data, { live, hash = '' }) {
     streams.push(s);
     return s;
   }
-  const g = { document, localStorage: standIn(), navigator: standIn(), EventSource,
+  function IntersectionObserver(callback) { const o = { callback, observed: [], observe: (el) => o.observed.push(el), disconnect() {} }; observers.push(o); return o; }
+  const fetchJson = (url) => { fetched.push(url); return Promise.resolve(fetch(url)).then((body) => ({ ok: body != null, json: async () => body })); };
+  const g = { document, localStorage: standIn(), navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
     location, devicePixelRatio: 1, addEventListener() {}, URLSearchParams, structuredClone, Event: standIn(),
     setTimeout: queue, clearTimeout() {}, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
   g.window = g;
   run(() => runInNewContext(script, g, { filename: 'page.js' }));
   for (const f of queued.splice(0)) run(f);
-  return { errors, location, el: (id) => elements.get(id), streams };
+  return { errors, location, el: (id) => elements.get(id), streams, observers, fetched };
 }
 
 test('the page starts without errors: static, live, and live on a nested subagent', () => {
@@ -734,6 +737,43 @@ test('a deep link into a subagent keeps its zoom path until the agent\'s model a
   p.streams.at(-1).send(agentModel);
   assert.deepEqual(p.errors.map(String), []);
   assert.equal(p.location.hash, hash);
+});
+
+// The transcript dialog: opened by the hash, rows in order from /transcript, a row's text only once it is on screen,
+// and new rows appended when the live page gets a new model.
+test('the transcript dialog loads rows in order, their text lazily, and appends new ones', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const key = data.nodes.flatMap(function all(n) { return [n, ...(n.children ?? []).flatMap(all)]; }).find((n) => n.content)?.content;
+  const rows = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10, key }, { i: 1, at: 1, kind: 'reply', summary: 'Second', tokens: 20 }];
+  let total = 2;
+  const answer = (url) => {
+    const q = new URL(url, 'http://x').searchParams;
+    if (q.has('entry')) return { summary: 'row', sections: [{ label: 'Text', tokens: 1, text: 'full text ' + q.get('entry') }] };
+    const from = Number(q.get('from'));
+    return { total, rows: rows.slice(from, total) };
+  };
+  const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
+  const inserted = [];
+  p.el('tlist').insertBefore = (el) => inserted.push(el);
+  const settle = () => new Promise((r) => setImmediate(r));
+  await settle();
+  assert.deepEqual(p.errors.map(String), []);
+  assert.equal(p.el('tdlg').hidden, false, 'opened by the hash');
+  assert.deepEqual(inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]), ['First', 'Second']);
+  assert.match(inserted[0].innerHTML, /class="chip"/, 'a counted row has its tile\'s chip');
+  assert.doesNotMatch(inserted[1].innerHTML, /class="chip"/);
+  assert.ok(!p.fetched.some((u) => u.includes('entry=')), 'no text before a row is on screen');
+  const seen = p.observers.find((o) => o.observed.includes(inserted[1]));
+  seen.callback([{ isIntersecting: true, target: inserted[1] }]);
+  await settle();
+  assert.ok(p.fetched.includes('/transcript?entry=1'), p.fetched.join(' '));
+
+  rows.push({ i: 2, at: 2, kind: 'call', summary: 'Third', tokens: 5, tool: 'Read' }); total = 3;
+  p.streams.at(-1).send({ ...data, usage: 'changed' });
+  await settle();
+  assert.deepEqual(p.errors.map(String), []);
+  assert.deepEqual(inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]), ['First', 'Second', 'Third']);
+  assert.match(p.location.hash, /transcript=1/, 'a live update keeps the dialog in the hash');
 });
 
 // The live indicator, whose hover says whether the figures are exact and when the last reply came in, is live-only.

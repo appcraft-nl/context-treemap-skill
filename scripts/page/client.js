@@ -300,6 +300,7 @@ canvas.addEventListener('click', (e) => {
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
+  if (!byId('tdlg').hidden) { if (e.key === 'Escape') setTranscriptHash(false); return; }
   if (!dlgEl.hidden) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
@@ -698,7 +699,12 @@ renderDetail();
 /** @param {PageNode} n */
 const names = (n) => path(n).slice(1).map((c) => c.name);
 /** @param {string[]} p */
-const hashFor = (p) => { const q = new URLSearchParams(shownView()); if (p.length) q.set('path', p.join('>')); return '#' + q; };
+const hashFor = (p) => {
+  const q = new URLSearchParams(shownView());
+  if (p.length) q.set('path', p.join('>'));
+  if (transcriptShown) q.set('transcript', '1'); // the transcript dialog stays open (see transcript.js)
+  return '#' + q;
+};
 /**
  * @param {string[]} p
  * @returns {PageNode}
@@ -727,6 +733,7 @@ function applyHash() {
   tree ??= buildTree();
   viewRoot = resolve(hashPath());
   render();
+  if (LIVE) syncTranscript(q.get('transcript') === '1');
 }
 addEventListener('hashchange', applyHash);
 // Toggles and new models change the tree but not the place: keep the zoom path, without a new history entry.
@@ -737,6 +744,8 @@ const retoggle = () => {
   if ((location.hash || '#') !== h) location.replace(h);
 };
 for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
+byId('tbtn').hidden = !LIVE;
+byId('tbtn').onclick = () => setTranscriptHash(true);
 /** @type {HTMLSelectElement} */ (byId('agent')).onchange = (e) => { location.hash = '#' + /** @type {HTMLSelectElement} */ (e.target).value; }; // its view (viewValue)
 addEventListener('resize', () => scheduleRender(80));
 applyHash();
@@ -771,6 +780,6 @@ function connect() {
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
     pending = false;
-    panels(); retoggle(); blink(); refreshContent();
+    panels(); retoggle(); blink(); refreshContent(); refreshTranscript();
   };
 }

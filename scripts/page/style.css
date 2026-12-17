@@ -50,15 +50,15 @@
   #detail .close { float:right; font-size:18px; }
   #detail h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:12px 0 5px; }
   #detail .text { white-space:pre-wrap; word-break:break-word; max-height:320px; overflow:auto; font-size:12px; margin:0; }
-  #dlg { position:fixed; inset:0; background:#000b; display:flex; align-items:center; justify-content:center; z-index:5; }
-  #dlg[hidden] { display:none; }
-  #dlg .box { width:min(1600px, 95vw); height:90vh; background:var(--panel); border:1px solid var(--line); border-radius:8px;
+  :is(#dlg, #tdlg) { position:fixed; inset:0; background:#000b; display:flex; align-items:center; justify-content:center; z-index:5; }
+  :is(#dlg, #tdlg)[hidden] { display:none; }
+  :is(#dlg, #tdlg) .box { width:min(1600px, 95vw); height:90vh; background:var(--panel); border:1px solid var(--line); border-radius:8px;
               display:grid; grid-template-rows:auto 1fr; overflow:hidden; box-shadow:0 20px 60px #000c; }
-  #dlg .dhead { display:flex; gap:16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
-  #dlg .dhead h3 { margin:0; font-size:14px; word-break:break-all; }
-  #dlg .dhead label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
-  #dlg .dhead select { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
-  #dlg .close { font-size:20px; padding:0 2px; margin-left:auto; }
+  :is(#dlg, #tdlg) .dhead { display:flex; gap:16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
+  :is(#dlg, #tdlg) .dhead h3 { margin:0; font-size:14px; word-break:break-all; }
+  :is(#dlg, #tdlg) .dhead label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
+  :is(#dlg, #tdlg) .dhead select { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
+  :is(#dlg, #tdlg) .close { font-size:20px; padding:0 2px; margin-left:auto; }
   #dlg .cols { display:grid; grid-template-columns:minmax(280px, 30%) 1fr; min-height:0; }
   #dlist { overflow:auto; border-right:1px solid var(--line); }
   #dlist .item { display:grid; grid-template-columns:1fr auto; gap:1px 10px; padding:6px 12px 7px; border-bottom:1px solid #20242d; cursor:pointer; }
@@ -97,3 +97,18 @@
     10% { box-shadow:0 0 0 0 #6fcf8acc; }
     25%, 75% { opacity:.15; box-shadow:0 0 0 7px #6fcf8a00; }
   }
+  /* the transcript dialog (transcript.js): one column of rows, each with its kind, a chip for its tile and its text */
+  #tlist { overflow:auto; min-height:0; padding:0 0 20px; }
+  #tlist .trow { padding:6px 14px 8px; border-bottom:1px solid #20242d; }
+  #tlist .trow.k-raw { display:none; } #tlist.showraw .trow.k-raw { display:block; opacity:.7; }
+  #tlist .thead { display:flex; gap:10px; align-items:center; font-size:11px; color:var(--dim); }
+  #tlist .kind { font:600 10px system-ui; text-transform:uppercase; letter-spacing:.04em; color:var(--fg); background:#262b36; border-radius:3px; padding:1px 5px; min-width:64px; text-align:center; }
+  #tlist .k-prompt .kind, #tlist .k-reply .kind { background:#3a4256; }
+  #tlist .chip { color:#fff; background:var(--c); border-radius:9px; padding:0 8px; cursor:pointer; }
+  #tlist a.m { cursor:pointer; text-decoration:underline; }
+  #tlist .v { margin-left:auto; font-variant-numeric:tabular-nums; }
+  #tlist .s { font:12px ui-monospace, monospace; margin:3px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #tlist .err .s { color:#f29b9b; }
+  #tlist pre { font:12px/1.5 ui-monospace, monospace; margin:4px 0; padding:6px 10px; background:#14171d; border:1px solid var(--line); border-radius:4px; white-space:pre-wrap; word-break:break-word; max-height:60vh; overflow:auto; }
+  #tlist .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; } #tlist .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:9px; }
+  #tbtn[hidden] { display:none; }
