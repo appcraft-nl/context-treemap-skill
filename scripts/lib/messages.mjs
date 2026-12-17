@@ -228,6 +228,8 @@ function groupCalls(calls, filed) {
 // shapeHash), `api-request-blob` a message (by hash, written only the first time it is sent), and `api-request` names
 // its shape and the hashes of its new messages (`tail`). The first main-thread request after the last compaction thus
 // says exactly what made up the baseline, which /context (a separate snapshot, often from `claude -p`) only approximates.
+// Shapes and blobs are written once per transcript file, not once per session: a subagent's file holds its own, even
+// when the session or another agent sent the same (checked on 239 subagents of Claude Code 2.1.34x sessions).
 /**
  * @param {Entry[]} entries
  * @param {number} start

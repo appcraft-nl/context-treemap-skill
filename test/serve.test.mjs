@@ -57,11 +57,13 @@ const get = (url, headers = {}) => new Promise((res, rej) => {
     .on('error', rej).end();
 });
 
-// An SSE subscription: next() resolves with the next page model's parsed data; `details` holds the last details event.
+// An SSE subscription: next() resolves with the next page model's parsed data; `details` holds the last details event;
+// `ended` resolves when the server ends the stream.
 function subscribe(url) {
   const queue = [], waiting = [];
-  let buf = '';
-  const req = request(url, (r) => r.setEncoding('utf8').on('data', (chunk) => {
+  let buf = '', ended;
+  const endedP = new Promise((res) => { ended = res; });
+  const req = request(url, (r) => r.setEncoding('utf8').on('end', ended).on('data', (chunk) => {
     buf += chunk;
     let i;
     while ((i = buf.indexOf('\n\n')) >= 0) {
@@ -79,7 +81,7 @@ function subscribe(url) {
     const t = setTimeout(() => rej(new Error('no SSE event within ' + ms + 'ms')), ms);
     waiting.push((d) => { clearTimeout(t); res(d); });
   }));
-  const sub = { next, close: () => req.destroy(), details: null, build: null };
+  const sub = { next, close: () => req.destroy(), ended: endedP, details: null, build: null };
   return sub;
 }
 
@@ -615,6 +617,66 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     const [inAgent] = JSON.parse((await get(url + 'content?agent=a1&key=' + encodeURIComponent('calls:Agent'))).body);
     assert.equal(inAgent.agent, 'a2');
     agent.close(); events.close();
+  } finally {
+    cleanup();
+  }
+});
+
+// Copies the fixture agent a1 into the sandbox session as agent `id`, with only the transcript lines `keep` picks.
+const fixtureAgent = (dir, id, keep = () => true) => {
+  const agents = join(dir, 'fixture-exact', 'subagents'), from = join(fixtureDir, 'fixture-request', 'subagents');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'agent-' + id + '.meta.json'), readFileSync(join(from, 'agent-a1.meta.json')));
+  const lines = readFileSync(join(from, 'agent-a1.jsonl'), 'utf8').split('\n').filter(Boolean);
+  writeFileSync(join(agents, 'agent-' + id + '.jsonl'), lines.filter((l, i) => keep(JSON.parse(l), i)).join('\n') + '\n');
+  return agents;
+};
+const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' within ' + ms + 'ms')), ms))]);
+
+test('a subagent that is gone ends its page\'s stream, and its view is not served any more', async () => {
+  const { dir, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    await events.next();
+    const agents = fixtureAgent(dir, 'a1');
+    while (!(await events.next()).agents.length);
+    const agent = subscribe(url + 'events?agent=a1');
+    await agent.next();
+    rmSync(agents, { recursive: true }); // as after /clear: the session followed now has no such agent
+    while ((await events.next()).agents.length);
+    await within(agent.ended, 4000, 'the agent\'s stream did not end');
+    assert.equal((await get(url + 'events?agent=a1')).status, 404, 'a reconnecting page goes back to the session');
+    events.close();
+  } finally {
+    cleanup();
+  }
+});
+
+// Without a recorded first request (none sent yet, or an older Claude Code), an agent's start is not the session's.
+test('an agent without a recorded first request shows only its own context, not the session\'s start categories', async () => {
+  const { dir, cli, cleanup } = sandbox();
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    const events = subscribe(url + 'events');
+    await events.next();
+    fixtureAgent(dir, 'a1', (o, i) => i === 0); // only its prompt: no reply yet, estimated
+    fixtureAgent(dir, 'a3', (o) => !o.type.startsWith('api-request')); // replies, but no request records: exact
+    let listed;
+    do listed = await events.next(); while (listed.agents.length < 2);
+    const own = new Set(['Messages', 'At start', 'Tools loaded this session', 'Free space', 'Autocompact buffer']);
+    for (const id of ['a1', 'a3']) {
+      const sub = subscribe(url + 'events?agent=' + id), model = await sub.next();
+      sub.close();
+      const names = model.nodes.map((n) => n.name);
+      assert.deepEqual(names.filter((n) => !own.has(n)), [], id + ': ' + names.join(', '));
+      const size = listed.agents.find((a) => a.id === id).usage.split(' (')[0];
+      assert.equal(model.usage.split(' / ')[0], size, id + ': the treemap\'s total is the size the picker gives');
+    }
+    const exact = subscribe(url + 'events?agent=a3'), a3 = await exact.next();
+    exact.close();
+    assert.equal(a3.nodes.find((n) => n.name === 'At start')?.value, 12000, 'the context at its first reply, as one tile');
+    events.close();
   } finally {
     cleanup();
   }

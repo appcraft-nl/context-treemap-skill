@@ -36,7 +36,7 @@ function agentPicker() {
   if (el.hidden) { text.textContent = optionText('main', DATA.main); text.title = mainTitle(); return; }
   el.innerHTML = '<option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
     + DATA.agents.map((a) => '<option value="' + esc(a.id) + '" title="' + esc(a.description) + '">'
-    + '\u00a0\u00a0'.repeat(a.depth - 1) + (a.depth > 1 ? '↳ ' : '') // nested under the agent that started it
+    + '\u00a0\u00a0'.repeat(a.depth) + '↳ ' // under main, a nested one under the agent that started it
     + esc(optionText(a.name, a, a.finished)) + '</option>').join(''); // no ✓: the browser marks the selected one
   el.value = shownAgent ?? '';
   el.title = DATA.viewNote || 'The main session, or one of its subagents';

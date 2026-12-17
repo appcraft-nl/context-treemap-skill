@@ -320,7 +320,8 @@ function crumbs() {
 
 // ---------- header and sidebar ----------
 function panels() {
-  byId('stat').innerHTML = /** @type {string[]} */ (DATA.header.filter(Boolean))
+  // A static page has no live indicator, whose hover says whether the figures are exact and as of when: the header does.
+  byId('stat').innerHTML = /** @type {string[]} */ ([...(LIVE ? [] : [DATA.asOf]), ...DATA.header].filter(Boolean))
     .map((h) => (DATA.headerNotes?.[h] ? '<span title="' + esc(DATA.headerNotes[h]) + '">' + esc(h) + '</span>' : esc(h))).join(' · ');
   byId('live').title = DATA.asOf;
   contextBar();
@@ -700,28 +701,39 @@ function resolve(p) { // deepest node along the named path that still exists
   for (const name of p) { const c = n.children?.find((k) => k.name === name && k.children); if (!c) break; n = c; }
   return n;
 }
+// The zoom path the URL asks for while the shown view's model has not arrived yet (null once it has): it is resolved
+// against that model.
+/** @type {string[] | null} */
+let wanted = null;
 /** @param {PageNode} node */
 function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
 function applyHash() {
   const q = new URLSearchParams(location.hash.slice(1)), agent = LIVE ? q.get('agent') || null : null;
+  const p = (q.get('path') || '').split('>').filter(Boolean);
   if (agent !== shownAgent) { // another view: its own model comes over its own stream
     shownAgent = agent;
     view = null; openRef = null; closeDialog(); renderDetail(); agentPicker();
     connect();
   }
+  if (wanted || DATA.agent !== shownAgent) { // until its model arrives, no tiles or rows of the previous view to click on
+    if (!wanted) { DATA = { ...DATA, nodes: [], sidebar: [] }; tree = buildTree(); panels(); }
+    wanted = p;
+  }
   tree ??= buildTree();
-  viewRoot = resolve((q.get('path') || '').split('>').filter(Boolean));
+  viewRoot = resolve(p);
   render();
 }
 addEventListener('hashchange', applyHash);
 // Toggles change the tree but not the place: keep the zoom path, without a new history entry.
-const retoggle = () => {
-  const keep = names(viewRoot);
+/** @param {string[] | null} [keep] the path to keep (default: the one shown) */
+const retoggle = (keep = wanted) => {
+  keep ??= names(viewRoot);
   tree = buildTree(); viewRoot = resolve(keep); render();
+  if (wanted) return; // the URL keeps the path until the view's model arrives
   const h = hashFor(names(viewRoot));
   if ((location.hash || '#') !== h) location.replace(h);
 };
-for (const id of ['deferred', 'free']) byId(id).onchange = retoggle;
+for (const id of ['deferred', 'free']) byId(id).onchange = () => retoggle();
 addEventListener('resize', () => scheduleRender(80));
 applyHash();
 
@@ -753,7 +765,8 @@ function connect() {
     if (e.data === last) return;
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
-    panels(); retoggle(); blink(); refreshContent();
+    const keep = wanted; wanted = null; // the shown view's model is here
+    panels(); retoggle(keep); blink(); refreshContent();
   };
 }
 if (!events) connect(); // applyHash connected already when the page opened on a subagent

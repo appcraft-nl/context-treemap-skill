@@ -141,6 +141,7 @@ const NOTES = {
   startSplit: 'How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate.',
   atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
   agentView: 'A subagent\'s own context window, from its transcript. The window size and autocompact buffer come from the session\'s /context, so they may not match the agent\'s model. The session\'s MCP servers, skills and history are left out: they are the session\'s.',
+  agentAtStart: 'The subagent\'s context at its first reply: its system prompt, tool schemas, first prompt and listings. Its transcript does not record the request it sent, so this is not split up.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
 
@@ -167,8 +168,11 @@ function liveCategories(live, { ctx, tx, agent }) {
    * @returns {Category}
    */
   const less = (c, value) => ({ ...c, value: Math.max(0, c.value - value) });
-  // A subagent's deferred tools are its own, not the session's that /context lists.
-  const cats = categories.filter((c) => !(agent && isDeferredCategory(c.name))).map((c) => {
+  /** @param {Category} c */
+  const isFixed = (c) => !outOfContext(c.name) && c.name !== 'Messages';
+  // A subagent's deferred tools are its own, not the session's that /context lists. Without its recorded first request,
+  // nothing says what its start held: the session's fixed categories are not its, so its start is one tile.
+  const cats = categories.filter((c) => !(agent && (isDeferredCategory(c.name) || (!live.start && isFixed(c))))).map((c) => {
     if (c.name === 'MCP tools') return less(c, sum([...counted], (f) => /** @type {number} */ (toolSize.get(f))));
     // Loaded tools are in context now, so they leave the deferred ones, each with its share of the category (the tiles
     // are scaled to the category's total, so the others keep their size).
@@ -179,8 +183,6 @@ function liveCategories(live, { ctx, tx, agent }) {
     }
     return c;
   });
-  /** @param {Category} c */
-  const isFixed = (c) => !outOfContext(c.name) && c.name !== 'Messages';
   const fixed = sum(cats.filter(isFixed)), loadedTotal = sum(loaded);
   const parts = messageParts(live), msgs = sumLeaves(parts);
   const k = live.exact && fixed > live.baseline ? live.baseline / fixed : 1; // fixed parts can't exceed the baseline
@@ -203,7 +205,7 @@ function liveCategories(live, { ctx, tx, agent }) {
   }
   for (const c of cats) {
     if (c.name === 'Messages') {
-      if (atStart) out.push({ name: 'Other at start', value: atStart });
+      if (atStart) out.push({ name: agent ? 'At start' : 'Other at start', value: atStart });
       out.push({ ...c, value: msgs, parts });
       if (loadedTotal) out.push({ name: 'Tools loaded this session', value: loadedTotal, loaded });
     } else if (c.name === 'Free space') out.push({ ...c, value: Math.max(0, windowSize - used - categoryValue(ctx, 'Autocompact buffer')) });
@@ -329,6 +331,7 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
       return { ...node, children: byGroup((c.loaded ?? []).map((t) => { const [group, name] = toolGroup(t.full); return { group, name, full: t.full, ref: 'tool:' + t.full, value: t.value }; }), serverRef),
         note: live?.exact ? NOTES.toolsLoadedExact : NOTES.toolsLoadedEstimated };
     case 'Other at start': return { ...node, note: live?.start ? NOTES.atStartPartial : NOTES.atStart };
+    case 'At start': return { ...node, note: NOTES.agentAtStart };
     case 'Skills': // per skill from the first request's listing, else (no listing line recognized) from /context
       return withChildren(c.children?.some((l) => l.ref?.startsWith('skill:')) ? c.children : skills.map((g) => ({ ...g, children: g.children.map((l) => (l.unlisted ? l : { ...l, ref: skillRef(l.full) })) })));
     case 'Memory files': return withChildren(memory);

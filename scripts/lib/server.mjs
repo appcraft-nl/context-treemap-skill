@@ -159,13 +159,19 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     publish();
   }
   // Rebuilds the page model of every view a page shows and pushes what changed; views no page shows are dropped.
+  // The streams of an agent the session no longer has end: the page reconnects, gets a 404 and goes back to the session.
   function publish() {
     ({ data, restart: stale } = buildData(live, inputs));
     const shown = new Set([null, ...clients.values()]);
     for (const id of views.keys()) if (!shown.has(id)) views.delete(id);
     for (const id of shown) {
       const model = viewModel(id), before = views.get(id);
-      if (!model) continue; // its page goes back to the session when it reconnects
+      if (!model) {
+        views.delete(id);
+        for (const [res, at] of clients) if (at === id) { clients.delete(res); res.end(); }
+        keepAlive();
+        continue;
+      }
       const [next, nextDetails] = encode(model);
       views.set(id, [next, nextDetails]);
       for (const [res, at] of clients) {

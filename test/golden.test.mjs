@@ -641,23 +641,67 @@ const standIn = () => {
     construct: () => standIn(),
   });
 };
-/** Loads a page model's page at `hash`, live or static; returns what its start and the callbacks it queued threw. */
+/**
+ * Loads a page model's page at `hash`, live or static. Returns what its start and the callbacks it queued threw, its
+ * location, the elements it asked for by id, and its event streams, each with a send(model) that delivers a message.
+ */
 function loadPage(data, { live, hash = '' }) {
   const script = page(data, live ? 'test-build' : null).match(/<script>\n([\s\S]*)<\/script>/)?.[1];
   assert.ok(script, 'page has no inline script');
-  const queued = [], errors = [], queue = (f) => (queued.push(f), queued.length);
-  const g = { document: standIn(), localStorage: standIn(), navigator: standIn(), EventSource: standIn(),
-    location: { hash, reload() {} }, devicePixelRatio: 1, addEventListener() {}, URLSearchParams, structuredClone, Event: standIn(),
+  const queued = [], errors = [], queue = (f) => (queued.push(f), queued.length), run = (f) => { try { f(); } catch (e) { errors.push(e); } };
+  const elements = new Map(), streams = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
+  const document = standIn();
+  document.getElementById = (id) => elements.get(id) ?? (elements.set(id, standIn()), elements.get(id));
+  function EventSource(url) {
+    const s = standIn();
+    s.url = url;
+    s.send = (model) => { run(() => s.onmessage({ data: JSON.stringify({ ...model, details: undefined }) })); for (const f of queued.splice(0)) run(f); };
+    streams.push(s);
+    return s;
+  }
+  const g = { document, localStorage: standIn(), navigator: standIn(), EventSource,
+    location, devicePixelRatio: 1, addEventListener() {}, URLSearchParams, structuredClone, Event: standIn(),
     setTimeout: queue, clearTimeout() {}, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
   g.window = g;
-  try { runInNewContext(script, g, { filename: 'page.js' }); } catch (e) { errors.push(e); }
-  for (const f of queued.splice(0)) try { f(); } catch (e) { errors.push(e); }
-  return errors;
+  run(() => runInNewContext(script, g, { filename: 'page.js' }));
+  for (const f of queued.splice(0)) run(f);
+  return { errors, location, el: (id) => elements.get(id), streams };
 }
 
 test('the page starts without errors: static, live, and live on a nested subagent', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   assert.ok(data.agents.some((a) => a.depth > 1), 'the fixture has a nested agent');
   for (const [live, hash] of [[false, ''], [true, ''], [true, '#agent=a2'], [true, '#path=Messages']])
-    assert.deepEqual(loadPage(data, { live, hash }).map(String), [], (live ? 'live' : 'static') + ' page at "' + hash + '"');
+    assert.deepEqual(loadPage(data, { live, hash }).errors.map(String), [], (live ? 'live' : 'static') + ' page at "' + hash + '"');
+});
+
+// Every subagent is the session's: the picker lists each one under main, a nested one under the agent that started it.
+test('the picker indents every subagent under main', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
+  const labels = [...html.matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map((m) => m[1].split(' · ')[0]);
+  assert.deepEqual(labels, ['main', '\u00a0\u00a0↳ lint-review', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose']);
+});
+
+// A link to a subagent's zoom level opens there once the agent's model arrives, whatever the session's tree holds.
+test('a deep link into a subagent keeps its zoom path until the agent\'s model arrives', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const agentModel = { ...structuredClone(data), agent: 'a1', nodes: [...data.nodes,
+    { name: 'Only in agent', value: 100, children: [{ name: 'Deeper', value: 100, children: [{ name: 'leaf', value: 100 }] }] }] };
+  const hash = '#' + new URLSearchParams({ agent: 'a1', path: 'Only in agent>Deeper' });
+  const p = loadPage(data, { live: true, hash });
+  assert.deepEqual(p.errors.map(String), []);
+  assert.equal(p.streams.at(-1).url, '/events?agent=a1');
+  p.streams.at(-1).send(agentModel);
+  assert.deepEqual(p.errors.map(String), []);
+  assert.equal(p.location.hash, hash);
+});
+
+// The live indicator, whose hover says whether the figures are exact and when the last reply came in, is live-only.
+test('a static page says in its header whether the figures are exact, and as of when', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  assert.match(data.asOf, /^exact, last reply at /);
+  const stat = (live) => String(loadPage(data, { live }).el('stat').innerHTML);
+  assert.ok(stat(false).includes(data.asOf), stat(false));
+  assert.ok(!stat(true).includes(data.asOf), 'the live page has it on the live indicator');
 });
