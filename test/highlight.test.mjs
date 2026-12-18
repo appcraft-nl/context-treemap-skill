@@ -26,7 +26,76 @@ test('a Read result\'s line numbers are a gutter, not numbers', () => {
 });
 
 test('shell: a # starts a comment only after a space or at the start of a line', () => {
-  assert.deepEqual(shown('echo a#b # why\n# all', 'sh'), [['com', '# why'], ['com', '# all']]);
+  assert.deepEqual(shown('echo a#b # why\n# all', 'sh'), [['builtin', 'echo'], ['com', '# why'], ['com', '# all']]);
+});
+
+test('shell: commands, options, variables, substitutions and operators', () => {
+  assert.deepEqual(shown('if git status --short; then\n  name="$USER"\n  echo "$(pwd) ${name}" | grep -F \'$USER\'\nfi', 'sh'), [
+    ['kw', 'if'], ['cmd', 'git'], ['flag', '--short'], ['op', ';'], ['kw', 'then'], ['var', 'name'], ['op', '='],
+    ['str', '"'], ['var', '$USER'], ['str', '"'], ['builtin', 'echo'], ['str', '"'], ['op', '$('], ['builtin', 'pwd'], ['op', ')'],
+    ['str', ' '], ['var', '${name}'], ['str', '"'], ['op', '|'], ['cmd', 'grep'], ['flag', '-F'], ['str', "'$USER'"], ['kw', 'fi'],
+  ]);
+});
+
+test('shell: heredoc languages from commands, filenames, delimiters and content', () => {
+  const text = "python3 - <<'END'\nprint(42)\nEND\ncat > config.json <<'EOF'\n{\"enabled\": true}\nEOF\ncat <<SQL\nSELECT 1;\nSQL\ncat <<EOF\nconst x = 1;\nEOF";
+  const tokens = shown(text, 'sh');
+  for (const token of [['num', '42'], ['kw', 'true'], ['kw', 'SELECT'], ['kw', 'const']]) assert.ok(tokens.some((t) => t.join() === token.join()), JSON.stringify(tokens));
+  assert.equal(tokens.filter(([k]) => k === 'delimiter').length, 8);
+});
+
+test('shell: quoted heredocs are literal, unquoted ones expand, and multiple bodies are consumed in order', () => {
+  const text = "cat <<-'LITERAL' <<EOF\n\t$HOME # literal\n\tLITERAL\n$HOME $(pwd)\nEOF\necho done";
+  const tokens = shown(text, 'sh');
+  assert.ok(tokens.some(([k, t]) => k === 'str' && t.includes('$HOME # literal')));
+  assert.equal(tokens.filter(([k, t]) => k === 'var' && t === '$HOME').length, 1);
+  assert.ok(tokens.some(([k, t]) => k === 'builtin' && t === 'pwd'));
+  assert.ok(tokens.some(([k, t]) => k === 'builtin' && t === 'echo'));
+  assert.equal(tokens.filter(([k]) => k === 'delimiter').length, 4);
+});
+
+test('shell: heredoc-looking text in quotes, comments, and here strings does not consume subsequent commands', () => {
+  const tokens = shown("echo '<<EOF' # <<BAD\ncat <<<\"x\"\n(( n << 1 ))\necho done", 'sh');
+  assert.equal(tokens.filter(([k]) => k === 'delimiter').length, 0);
+  assert.equal(tokens.filter(([k, t]) => k === 'builtin' && t === 'echo').length, 2);
+});
+
+test('shell: heredocs in numbered Read results retain the gutter and embedded tokens', () => {
+  assert.deepEqual(shown("1\tcat <<'JSON'\n2\t{\"a\": true}\n3\tJSON\n4\techo ok", 'sh'), [
+    ['gut', '1\t'], ['cmd', 'cat'], ['op', '<<'], ['delimiter', "'JSON'"],
+    ['gut', '2\t'], ['str', '"a"'], ['kw', 'true'], ['gut', '3\t'], ['delimiter', 'JSON'], ['gut', '4\t'], ['builtin', 'echo'],
+  ]);
+});
+
+test('shell: unterminated heredocs and escaped delimiters keep the body separate from commands', () => {
+  const tokens = shown('cat <<\\EOF\n$HOME\nEOF\ncat <<PY\nprint(7)', 'sh');
+  assert.ok(tokens.some(([k, t]) => k === 'str' && t.includes('$HOME')));
+  assert.ok(tokens.some(([k, t]) => k === 'num' && t === '7'));
+  assert.equal(tokens.filter(([k]) => k === 'delimiter').length, 3);
+});
+
+test('shell: separate commands on one line infer their own heredoc language', () => {
+  const tokens = shown("python <<'EOF'; node <<'EOF'\nprint(7)\nEOF\nconst n = 8;\nEOF", 'sh');
+  assert.ok(tokens.some(([k, t]) => k === 'kw' && t === 'const'));
+  assert.ok(tokens.some(([k, t]) => k === 'num' && t === '7'));
+});
+
+test('shell: git commit messages from stdin are Markdown even when they discuss code', () => {
+  const body = "feat: SQL and Ruby highlighting; guessing ignores quoted code and prose look-alikes\n\n"
+    + "- SQL: keywords in any case, -- and /* */ comments, '' inside strings; .sql and its dialects, and a `sql` argument.\n"
+    + '- Ruby: =begin blocks, :symbols and key: labels; .rb, .rake, .gemspec, Gemfile, Rakefile, Podfile.\n'
+    + '- Both are guessed from their telltale lines (a language may now have several patterns, summed).\n'
+    + '- A whole text\'s guess leaves out what it quotes (code fences, inline code), list items that end in `;`, and the\n'
+    + '  words function/static/public without code after them, so replies, hand-backs and summaries stay Markdown; Go\n'
+    + '  methods and := count as code; two telltales suffice for a short text.\n\n'
+    + 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n';
+  for (const command of ['git add -A && git commit -q -F -', 'git commit --file=-', 'git commit -F-', 'git -C "some repo" commit --file "-"']) {
+    const header = command + " <<'EOF'\n";
+    const text = header + body + 'EOF';
+    const inside = Array.from(hl.spans(text, 'sh')).filter(([s, e]) => s >= header.length && e <= header.length + body.length)
+      .map(([s, e, k]) => [k, text.slice(s, e)]);
+    assert.deepEqual(inside, shown(body, 'md'), command);
+  }
 });
 
 test('auto: a diff, JSON, Markdown fences, else nothing', () => {

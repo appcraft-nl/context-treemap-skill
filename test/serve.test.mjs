@@ -733,7 +733,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     assert.equal(model.agent, null);
     assert.deepEqual(model.sessions, main.sessions);
     assert.deepEqual(model.main, main.main);
-    assert.equal(model.header[0], 'earlier session, not live');
+    assert.ok(!model.header.includes('earlier session, not live'));
     assert.ok(model.nodes.some((n) => n.name === 'System prompt'), 'the start split from its recorded first request');
     assert.deepEqual(model.sidebar.find((s) => s.title === 'Subagents').rows.map((r) => r.agent), ['a1', 'a2']);
     const calls = await get(url + 'content?session=fixture-request&key=' + encodeURIComponent('bucket:Your messages & commands'));
@@ -745,6 +745,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     agent.close();
     assert.equal(agentModel.session, 'fixture-request');
     assert.equal(agentModel.agent, 'a1');
+    assert.ok(!agentModel.header.includes('earlier session, not live'));
     assert.match(agentModel.usage, /^13k \//);
     assert.equal((await get(url + 'content?session=fixture-request&agent=a1&key=' + encodeURIComponent('calls:Read'))).status, 200);
 

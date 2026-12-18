@@ -85,6 +85,8 @@
   ::highlight(hl-h) { color:#7aa2f7; } ::highlight(hl-em) { color:#f0c674; } ::highlight(hl-mk) { color:#f0a36b; }
   ::highlight(hl-code) { color:#a5d48a; background-color:#ffffff0d; } ::highlight(hl-link) { color:#61afef; text-decoration:underline; }
   ::highlight(hl-ok) { color:#98c379; } ::highlight(hl-bad) { color:#ff7b86; } ::highlight(hl-warn) { color:#e5c07b; }
+  ::highlight(hl-cmd) { color:#dcdcaa; } ::highlight(hl-builtin) { color:#61afef; } ::highlight(hl-flag) { color:#9cdcfe; }
+  ::highlight(hl-var) { color:#9cdcfe; } ::highlight(hl-op) { color:#d4d4d4; } ::highlight(hl-delimiter) { color:#e5c07b; }
   /* a command's own colours (its ANSI codes, highlight.js): the 16, as foreground (a0–a15) and background (ab0–ab15) */
   ::highlight(hl-dim) { color:#6f7a8c; } ::highlight(hl-ul) { text-decoration:underline; }
   ::highlight(hl-a0) { color:#5c6370; } ::highlight(hl-a1) { color:#e06c75; } ::highlight(hl-a2) { color:#98c379; }

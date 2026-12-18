@@ -52,7 +52,6 @@ const HL_LANGS = {
     + ' integer intersect into is join key left like limit max min not null numeric offset on or order outer pragma primary real recursive'
     + ' references replace returning revoke right rollback schema select serial set sum table text then timestamp transaction trigger true union'
     + ' unique update using values varchar view when where with') }),
-  sh: hlLang({ com: /(?<!\S)#.*/, kw: hlWords('case do done elif else esac export fi for function if in local readonly return then until while') }),
   json: hlLang({ kw: hlWords('true false null') }),
   conf: hlLang({ com: /(?<!\S)#.*/, kw: hlWords('true false null') }),
   css: hlLang({ com: /\/\*[\s\S]*?\*\//, kw: /@[\w-]+|!important/.source }),
@@ -111,6 +110,7 @@ const HL_ALIAS = Object.assign(Object.create(null), {
 function spans(text, lang) {
   if (lang === 'auto') lang = bareLang(text) ?? guessLang(text, true) ?? 'md';
   else if (lang === 'code') lang = bareLang(text) ?? (/^\s*<[\w!?]/.test(text) ? 'html' : guessLang(text, false));
+  if (lang === 'sh') return shellWithGutter(text);
   const re = lang ? HL_LANGS[lang] : null;
   if (!re) return [];
   /** @type {HlSpan[]} */
@@ -121,6 +121,220 @@ function spans(text, lang) {
       const at = m.index + m[0].indexOf('\n') + 1, body = g.body ?? '';
       for (const [s, e, kind] of spans(body, HL_ALIAS[(g.info ?? '').toLowerCase()] ?? bareLang(body) ?? guessLang(body, false))) out.push([s + at, e + at, kind]);
     } else if (k && m[0]) out.push([m.index, m.index + m[0].length, k]);
+  }
+  return out;
+}
+
+// Shell words have different roles depending on where a command starts. Keep heredoc bodies out of the shell lexer.
+const SH_KEYWORDS = new Set('case do done elif else esac fi for function if in select then until while time coproc'.split(' '));
+const SH_BUILTINS = new Set('alias bg bind break builtin cd command compgen complete continue declare dirs disown echo enable eval exec exit export false fc fg getopts hash help history jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly return set shift shopt source test times trap true type typeset ulimit umask unalias unset wait'.split(' '));
+const SH_TOKEN = /\r?\n|[ \t]+|\\[\s\S]|(?<![^\s;|&(){}<>])#[^\n]*|\(\((?:[^()]|\([^()]*\))*\)\)|<<<|<<-?|&>>|&>|>>|<>|>&|<&|>\||&&|\|\||;;|;&|\[\[|\]\]|!(?=\s)|[;|&(){}<>]|[A-Za-z_]\w*(?=\+?=)|\+=|=|--?[\w][\w-]*|[^\s'"`$\\;|&(){}<>=]+|./y;
+const SH_DELIMITER = /[ \t]*((?:'[^'\n]*'|"(?:[^"\\\n]|\\.)*"|\\[^\n]|[^\s'"\\;|&()<>])+)/y;
+const SH_VARIABLE = /\$(?:\{(?:[^{}\\]|\\.)*\}|[A-Za-z_]\w*|[0-9@*#?$!_-])/y;
+
+/** @param {string} text @param {number} at @param {number} depth @returns {HlSpan[]} */
+function shellExpansion(text, at, depth) {
+  SH_VARIABLE.lastIndex = at;
+  const variable = SH_VARIABLE.exec(text);
+  if (variable) return [[at, SH_VARIABLE.lastIndex, 'var']];
+  if (depth >= 12 || !(text.startsWith('$(', at) || text[at] === '`')) return [];
+  const backtick = text[at] === '`', start = at + (backtick ? 1 : 2);
+  if (text.startsWith('$((', at)) {
+    const end = text.indexOf('))', at + 3);
+    return end < 0 ? [] : [[at, end + 2, 'var']];
+  }
+  let nesting = 1, end = start;
+  for (; end < text.length; end++) {
+    const c = text[end];
+    if (c === '\\') { end++; continue; }
+    if (backtick && c === '`') break;
+    if (c === '"' || c === "'") {
+      const quoted = shellQuoted(text, end, depth + 1);
+      end = quoted[quoted.length - 1][1] - 1;
+    } else if (!backtick && c === '(') nesting++;
+    else if (!backtick && c === ')' && --nesting === 0) break;
+  }
+  if (end === text.length || end > text.length) return [];
+  return [[at, start, 'op'], ...shellSpans(text.slice(start, end), depth + 1).map(([s, e, k]) => /** @type {HlSpan} */ ([start + s, start + e, k])), [end, end + 1, 'op']];
+}
+
+/** @param {string} text @param {number} at @param {number} depth @returns {[HlSpan, ...HlSpan[]]} */
+function shellQuoted(text, at, depth) {
+  const quote = text[at];
+  /** @type {HlSpan[]} */
+  const result = [];
+  let start = at, i = at + 1;
+  for (; i < text.length; i++) {
+    if (quote === '"' && text[i] === '\\') { i++; continue; }
+    if (text[i] === quote) { i++; break; }
+    if (quote === '"' && (text[i] === '$' || text[i] === '`')) {
+      const expansion = shellExpansion(text, i, depth);
+      if (!expansion.length) continue;
+      if (start < i) result.push([start, i, 'str']);
+      result.push(...expansion);
+      i = expansion[expansion.length - 1][1] - 1;
+      start = i + 1;
+    }
+  }
+  if (start < Math.min(i, text.length)) result.push([start, Math.min(i, text.length), 'str']);
+  return /** @type {[HlSpan, ...HlSpan[]]} */ (result);
+}
+
+/** @typedef {{ delimiter: string, quoted: boolean, tabs: boolean, headerStart: number, headerEnd?: number }} HereDoc */
+
+/** @param {string} header @param {string} delimiter @param {string} body */
+function heredocLang(header, delimiter, body) {
+  // Git's -F/--file takes the commit message from stdin when its argument is a dash.
+  const commit = /(?:^|[|;])\s*(?:(?:env|sudo|command)\s+|\w+=\S+\s+)*(?:[\w./-]+\/)?git(?:\s+(?:-C|-c|--git-dir|--work-tree)\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--[\w-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?)*\s+commit(?=\s|$)/.exec(header);
+  if (commit) {
+    const args = header.slice(commit.index + commit[0].length).match(/(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s"'\\<>|;&])+/g) ?? [];
+    const dash = /^(?:-|"-"|'-')$/;
+    if (args.some((arg, i) => (arg === '-F' || arg === '--file') && dash.test(args[i + 1]) || /^(?:-F|--file=)(?:-|"-"|'-')$/.test(arg))) return 'md';
+  }
+  // An interpreter reading stdin is a stronger clue than a destination file or a conventional delimiter name.
+  const interpreter = /(?:^|[|;])\s*(?:(?:env|sudo|command)\s+|\w+=\S+\s+)*(?:[\w./-]+\/)?(python(?:3(?:\.\d+)?)?|node|ruby|psql|mysql|sqlite3|bash|sh|zsh)\b/.exec(header)?.[1];
+  if (interpreter) return interpreter.startsWith('python') ? 'py' : interpreter === 'node' ? 'c' : interpreter === 'sqlite3' ? 'sql' : HL_ALIAS[interpreter];
+  const destination = /(?:^|[^<>])>>?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;|&<>]+))/.exec(header);
+  return langOf(destination?.[1] ?? destination?.[2] ?? destination?.[3]) ?? HL_ALIAS[delimiter.toLowerCase()] ?? bareLang(body) ?? guessLang(body, false);
+}
+
+/** @param {string} body @param {string} header @param {HereDoc} doc @param {number} depth @returns {HlSpan[]} */
+function heredocSpans(body, header, doc, depth) {
+  const lang = heredocLang(header, doc.delimiter, body);
+  const base = lang === 'sh' ? shellSpans(body, depth + 1) : lang ? spans(body, lang) : body.length ? /** @type {HlSpan[]} */ ([[0, body.length, 'str']]) : [];
+  if (doc.quoted) return base;
+  // Shell expands parameters and substitutions in an unquoted heredoc, even inside the embedded language's quotes.
+  /** @type {HlSpan[]} */
+  const expansions = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '\\') { i++; continue; }
+    if (body[i] !== '$' && body[i] !== '`') continue;
+    const found = shellExpansion(body, i, depth);
+    if (found.length) { expansions.push(...found); i = found[found.length - 1][1] - 1; }
+  }
+  // Split embedded tokens around shell expansions so the ranges never compete for the same foreground color.
+  /** @type {HlSpan[]} */
+  const out = [];
+  let next = 0;
+  for (const [s, e, k] of base) {
+    let start = s;
+    while (next < expansions.length && expansions[next][1] <= s) out.push(expansions[next++]);
+    while (next < expansions.length && expansions[next][0] < e) {
+      const expansion = expansions[next];
+      if (start < expansion[0]) out.push([start, expansion[0], k]);
+      start = Math.max(start, expansion[1]);
+      if (expansion[1] > e) break;
+      out.push(expansion); next++;
+    }
+    if (start < e) out.push([start, e, k]);
+  }
+  out.push(...expansions.slice(next));
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** @param {string} text @param {number} [depth] @returns {HlSpan[]} */
+function shellSpans(text, depth = 0) {
+  if (depth > 12) return [];
+  /** @type {HlSpan[]} */
+  const out = [];
+  /** @type {HereDoc[]} */
+  const pending = [];
+  let i = 0, command = true, redirect = false, assignment = false, headerStart = 0, expectsIn = false, loopVar = false;
+  while (i < text.length) {
+    const at = i;
+    SH_TOKEN.lastIndex = i;
+    const token = SH_TOKEN.exec(text)?.[0] ?? text[i];
+    i += token.length;
+    if (/^\r?\n$/.test(token)) {
+      for (const doc of pending) {
+        const header = text.slice(doc.headerStart, doc.headerEnd ?? at);
+        const start = i;
+        while (i < text.length) {
+          const end = text.indexOf('\n', i), stop = end < 0 ? text.length : end;
+          const line = text.slice(i, stop).replace(/\r$/, ''), name = doc.tabs ? line.replace(/^\t+/, '') : line;
+          if (name === doc.delimiter) {
+            for (const [s, e, k] of heredocSpans(text.slice(start, i), header, doc, depth)) out.push([start + s, start + e, k]);
+            if (name.length) out.push([i + line.length - name.length, i + line.length, 'delimiter']);
+            i = end < 0 ? text.length : end + 1;
+            break;
+          }
+          i = end < 0 ? text.length : end + 1;
+          if (i === text.length) for (const [s, e, k] of heredocSpans(text.slice(start), header, doc, depth)) out.push([start + s, start + e, k]);
+        }
+      }
+      pending.length = 0; headerStart = i; command = true; redirect = assignment = false;
+      continue;
+    }
+    if (/^[ \t]+$/.test(token)) { if (assignment) assignment = false; continue; }
+    if (token.startsWith('#') && (at === 0 || /[\s;|&(){}<>]/.test(text[at - 1]))) { out.push([at, i, 'com']); continue; }
+    if (token.startsWith('\\')) { if (token !== '\\\n') out.push([at, i, 'str']); continue; }
+    if (token === '<<' || token === '<<-') {
+      out.push([at, i, 'op']);
+      SH_DELIMITER.lastIndex = i;
+      const match = SH_DELIMITER.exec(text);
+      if (match) {
+        const raw = match[1]; i = SH_DELIMITER.lastIndex;
+        const delimiter = raw.replace(/'([^']*)'|"([^"\\]*(?:\\.[^"\\]*)*)"|\\(.)/g, (_, single, double, escaped) => single ?? double?.replace(/\\([\\"$`])/g, '$1') ?? escaped);
+        pending.push({ delimiter, quoted: raw !== delimiter, tabs: token === '<<-', headerStart });
+        out.push([i - raw.length, i, 'delimiter']);
+      }
+      continue;
+    }
+    if (token === '"' || token === "'") {
+      const quoted = shellQuoted(text, at, depth); out.push(...quoted); i = quoted[quoted.length - 1][1];
+    } else if (token === '$' || token === '`') {
+      const expansion = shellExpansion(text, at, depth);
+      if (expansion.length) { out.push(...expansion); i = expansion[expansion.length - 1][1]; }
+    } else if (token.startsWith('((')) {
+      out.push([at, i, 'var']); command = false; continue;
+    } else if (token === '!' || /^(?:[;|&(){}<>]|\[\[|\]\])/.test(token)) {
+      out.push([at, i, 'op']);
+      if (token === ';' || token === '&&' || token === '||' || token === '&') {
+        for (const doc of pending) if (doc.headerEnd === undefined) doc.headerEnd = at;
+        headerStart = i;
+      }
+      if (/^(?:[<>]|&>)/.test(token)) redirect = true;
+      else { command = !/^(?:\)|\]|\})/.test(token); assignment = redirect = false; }
+      continue;
+    } else if (command && !redirect && SH_KEYWORDS.has(token)) {
+      out.push([at, i, 'kw']);
+      expectsIn = /^(?:for|select|case)$/.test(token);
+      loopVar = token === 'for' || token === 'select';
+      command = !(expectsIn || token === 'function'); continue;
+    } else if (token === 'in' && expectsIn) { out.push([at, i, 'kw']); expectsIn = false; continue; }
+    else if (loopVar && /^[A-Za-z_]\w*$/.test(token)) { out.push([at, i, 'var']); loopVar = false; continue; }
+    else if (/^[A-Za-z_]\w*$/.test(token) && /^\+?=/.test(text.slice(i, i + 2))) {
+      out.push([at, i, 'var']); assignment = true; continue;
+    } else if (token === '=' || token === '+=') { out.push([at, i, 'op']); continue; }
+    else if (/^--?[\w]/.test(token)) out.push([at, i, 'flag']);
+    else if (command && !redirect && !assignment) out.push([at, i, SH_BUILTINS.has(token) ? 'builtin' : 'cmd']);
+    else if (/^\d+(?:\.\d+)?$/.test(token)) out.push([at, i, 'num']);
+    if (redirect) redirect = false;
+    else if (!assignment) command = false;
+  }
+  return out;
+}
+
+// Read results have line-number prefixes. Strip them for shell lexing, including heredoc delimiters, and map back.
+/** @param {string} text @returns {HlSpan[]} */
+function shellWithGutter(text) {
+  const lines = text.split('\n');
+  if (!lines[0].match(new RegExp(HL_GUT)) || !lines.every((line) => !line || line.match(new RegExp(HL_GUT)))) return shellSpans(text);
+  const plain = lines.map((line) => line.replace(new RegExp(HL_GUT), ''));
+  const tokens = shellSpans(plain.join('\n'));
+  /** @type {HlSpan[]} */
+  const out = [];
+  let at = 0, offset = 0, next = 0;
+  for (let n = 0; n < lines.length; n++) {
+    const prefix = lines[n].length - plain[n].length, end = at + plain[n].length;
+    if (prefix) out.push([offset, offset + prefix, 'gut']);
+    while (next < tokens.length && tokens[next][0] < end) {
+      const [s, e, k] = tokens[next];
+      if (e > at) out.push([offset + prefix + Math.max(s - at, 0), offset + prefix + Math.min(e, end) - at, k]);
+      if (e > end) break;
+      next++;
+    }
+    at = end + 1; offset += lines[n].length + 1;
   }
   return out;
 }
