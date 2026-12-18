@@ -1,5 +1,6 @@
-// The project's earlier sessions, which the live page's picker offers next to the current one: listing them, and
-// reading one to show it.
+// The project's sessions, the transcripts in one folder: following /clear to the newest, listing the earlier ones that
+// the live page's picker offers next to the current one, and reading one to show it. Both read a transcript's head
+// (headReader), which they share.
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { agentTracker } from './agents.mjs';
@@ -16,16 +17,59 @@ const HEAD_BYTES = 256 * 1024, HEAD_MAX_BYTES = 8 * 1024 * 1024;
 // How often the folder is listed again though no file was added: other sessions write their prompts and grow.
 const RELIST_MS = 10e3;
 
+// /clear starts a new session with a transcript of its own, in the same folder, whose derived-from record names the
+// session it came from. `transcriptChain(since)` returns currentTranscript(file): the newest transcript in the chain that
+// `file` starts, among the transcripts written since `since`. The folder holds every transcript of the project: it is
+// listed only when a file was added or one was still starting, and each file's head is read once (headOf).
+/**
+ * @param {number} since
+ * @param {HeadOf} [headOf]
+ * @returns {(file: string) => string}
+ */
+export function transcriptChain(since, headOf = headReader()) {
+  /** @type {Map<string, string[]>} */
+  const clearedFrom = new Map(); // file name -> ids of the sessions it was cleared from (none for most)
+  /** @type {string | null} */
+  let dirSeen = null;
+  let mtimeSeen = 0, recheck = false;
+  /** @param {string} dir */
+  function scan(dir) {
+    const mtime = statSync(dir).mtimeMs;
+    if (dir === dirSeen && mtime === mtimeSeen && !recheck) return;
+    dirSeen = dir; mtimeSeen = mtime; recheck = false;
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.jsonl') || clearedFrom.has(name)) continue;
+      let st;
+      try { st = statSync(join(dir, name)); } catch { continue; } // gone, or mid-rename: the next listing tries it again
+      if (st.mtimeMs < since) { clearedFrom.set(name, []); continue; }
+      const head = headOf(join(dir, name), st.size);
+      // The record comes before the first message; until one is there, the file may still be starting.
+      if (!head || (!head.from.length && !head.started)) { recheck = true; continue; }
+      clearedFrom.set(name, head.from.filter((s) => s.via === 'clear').map((s) => s.id));
+    }
+  }
+  return function currentTranscript(file) {
+    const dir = dirname(file);
+    try { scan(dir); } catch { return file; }
+    for (let steps = clearedFrom.size; steps--;) { // a chain can't be longer than the folder
+      const id = basename(file, '.jsonl'), next = [...clearedFrom].find(([, from]) => from.includes(id))?.[0];
+      if (!next) break;
+      file = join(dir, next);
+    }
+    return file;
+  };
+}
+
 // Returns earlierSessions(current): the other transcripts in the folder of `current`, newest first. The folder is
 // listed again when a file was added (its mtime), `current` changed or RELIST_MS passed; while the list is the same,
-// the same array is returned. Each transcript's head is read once it has a prompt (again only when it grew until
-// then), and its subagents again only when it was written to. Left out: a transcript without a prompt (one that is
-// still starting, or holds only records) and one another session started as a subprocess, such as the
-// `claude -p /context` this script runs.
-/** @returns {(current: string) => SessionOption[]} */
-export function sessionLister() {
-  /** @type {Map<string, { size: number, head: Head | 'subprocess' | null }>} */
-  const heads = new Map(); // file -> what its head says (null: no prompt yet), at what size
+// the same array is returned. Each transcript's head is read by headOf, and its subagents again only when it was
+// written to. Left out: a transcript without a prompt (one that is still starting, or holds only records) and one
+// another session started as a subprocess, such as the `claude -p /context` this script runs.
+/**
+ * @param {HeadOf} [headOf]
+ * @returns {(current: string) => SessionOption[]}
+ */
+export function sessionLister(headOf = headReader()) {
   /** @type {Map<string, { mtime: number, agents: SessionOption['agents'] }>} */
   const agentsOf = new Map(); // file -> its subagents, as of when it was last written
   let seen = '', listedAt = 0, shape = '', /** @type {SessionOption[]} */ list = [];
@@ -46,13 +90,12 @@ export function sessionLister() {
     const out = [];
     for (const f of files.sort((a, b) => b.mtime - a.mtime)) {
       if (out.length === MAX_SESSIONS) break;
-      let h = heads.get(f.file);
-      if (!h || (!h.head && h.size !== f.size)) heads.set(f.file, h = { size: f.size, head: headOf(f.file, f.size) });
-      if (!h.head || h.head === 'subprocess') continue;
+      const head = headOf(f.file, f.size);
+      if (!head?.prompt || head.from.some((s) => s.via === 'subprocess')) continue;
       let a = agentsOf.get(f.file);
       if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime,
         agents: subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) });
-      out.push({ ...h.head, size: f.size, agents: a.agents });
+      out.push({ id: basename(f.file, '.jsonl'), time: head.time, prompt: head.prompt, size: f.size, agents: a.agents });
     }
     out.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '') || a.id.localeCompare(b.id));
     const now = JSON.stringify(out);
@@ -60,28 +103,43 @@ export function sessionLister() {
     return list;
   };
 }
-/** @typedef {Omit<SessionOption, 'size' | 'agents'>} Head */
-// A transcript's id, when it started and its first prompt; null when its head has no prompt yet, 'subprocess' for one
-// another session started.
+// What a transcript's head says: the sessions it was derived from and how (its derived-from record: 'clear',
+// 'subprocess'), whether a message was written yet, when it started, and its first prompt ('' while it has none).
+/** @typedef {{ from: { via?: string, id: string }[], started: boolean, time: string | null, prompt: string }} Head */
+/** @typedef {(file: string, size: number) => Head | null} HeadOf */
+// Returns headOf(file, size): its head (null when it can't be read), read once it has a prompt or another session
+// started it as a subprocess, and again only when it grew until then (`size`).
+/** @returns {HeadOf} */
+export function headReader() {
+  /** @type {Map<string, { size: number, head: Head | null }>} */
+  const heads = new Map();
+  return function headOf(file, size) {
+    let h = heads.get(file);
+    const settled = h?.head && (h.head.prompt || h.head.from.some((s) => s.via === 'subprocess'));
+    if (!h || (!settled && h.size !== size)) heads.set(file, h = { size, head: readHead(file, size) });
+    return h.head;
+  };
+}
 /**
  * @param {string} file
  * @param {number} size
- * @returns {Head | 'subprocess' | null}
+ * @returns {Head | null}
  */
-function headOf(file, size) {
+function readHead(file, size) {
   let entries;
   try {
     entries = readEntries(file, 0, HEAD_BYTES).entries;
     if (!entries.length && size > HEAD_BYTES) entries = readEntries(file, 0, HEAD_MAX_BYTES).entries;
   } catch { return null; }
-  /** @param {Entry} e */
-  const bySubprocess = (e) => e.type === 'derived-from' && Array.isArray(e.sessions) && e.sessions.some((/** @type {{ via?: string }} */ s) => s.via === 'subprocess');
-  if (entries.some(bySubprocess)) return 'subprocess';
-  for (const o of entries) {
-    const prompt = promptOf(o);
-    if (prompt) return { id: basename(file, '.jsonl'), time: entries.find((e) => e.timestamp)?.timestamp ?? null, prompt };
-  }
-  return null;
+  const via = entries.find((e) => e.type === 'derived-from');
+  let prompt = '';
+  for (const o of entries) if ((prompt = promptOf(o))) break;
+  return {
+    from: Array.isArray(via?.sessions) ? via.sessions : [],
+    started: entries.some((e) => e.type === 'user' || e.type === 'assistant'),
+    time: entries.find((e) => e.timestamp)?.timestamp ?? null,
+    prompt,
+  };
 }
 // Commands that steer the session rather than ask for something: a session that /clear started is named by the
 // prompt after it.

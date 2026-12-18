@@ -102,47 +102,6 @@ function parseLines(buf) { // complete JSONL lines -> entries, skipping any that
   }
   return entries;
 }
-// /clear starts a new session with a transcript of its own, in the same folder, whose derived-from record names the
-// session it came from. `transcriptChain(since)` returns currentTranscript(file): the newest transcript in the chain that
-// `file` starts, among the transcripts written since `since`. The folder holds every transcript of the project: it is
-// listed only when a file was added or one was still starting, and each file's head is read once.
-/**
- * @param {number} since
- * @returns {(file: string) => string}
- */
-export function transcriptChain(since) {
-  const clearedFrom = new Map(); // file name -> ids of the sessions it was cleared from (none for most)
-  /** @type {string | null} */
-  let dirSeen = null;
-  let mtimeSeen = 0, recheck = false;
-  /** @param {string} dir */
-  function scan(dir) {
-    const mtime = statSync(dir).mtimeMs;
-    if (dir === dirSeen && mtime === mtimeSeen && !recheck) return;
-    dirSeen = dir; mtimeSeen = mtime; recheck = false;
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.jsonl') || clearedFrom.has(name)) continue;
-      try {
-        const path = join(dir, name);
-        if (statSync(path).mtimeMs < since) { clearedFrom.set(name, []); continue; }
-        const head = readEntries(path, 0, 16384).entries, via = head.find((e) => e.type === 'derived-from');
-        // The record comes before the first message; until one is there, the file may still be starting.
-        if (!via && !head.some((e) => e.type === 'user' || e.type === 'assistant')) { recheck = true; continue; }
-        clearedFrom.set(name, /** @type {{ via?: string, id: string }[]} */ (via?.sessions ?? []).filter((s) => s.via === 'clear').map((s) => s.id));
-      } catch {} // gone, or mid-rename: the next listing tries it again
-    }
-  }
-  return function currentTranscript(file) {
-    const dir = dirname(file);
-    try { scan(dir); } catch { return file; }
-    for (let steps = clearedFrom.size; steps--;) { // a chain can't be longer than the folder
-      const id = basename(file, '.jsonl'), next = [...clearedFrom].find(([, from]) => from.includes(id))?.[0];
-      if (!next) break;
-      file = join(dir, next);
-    }
-    return file;
-  };
-}
 // The entries of the complete lines after byte `from`, and the offset after the last of them. A line still being
 // written has no newline yet: it is left for the next read, which is how --serve follows a growing transcript.
 // `max` caps the bytes read, to look at a transcript's head.

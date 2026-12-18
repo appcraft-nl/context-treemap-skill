@@ -8,9 +8,9 @@ import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, RECHECK_EN
 import { liveSession } from './messages.mjs';
 import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
-import { readEarlier, sessionLister } from './sessions.mjs';
+import { headReader, readEarlier, sessionLister, transcriptChain } from './sessions.mjs';
 import { firstChanged, timeline } from './timeline.mjs';
-import { readMore, readTranscript, transcriptChain } from './transcript.mjs';
+import { readMore, readTranscript } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ServerResponse } from 'node:http' */
@@ -37,7 +37,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   /** @type {Map<ServerResponse, string>} */
   const clients = new Map();
   // The project's earlier sessions, for the picker; listed again as transcripts are added (see update).
-  const earlierSessions = sessionLister();
+  // The transcripts' heads, which listing the earlier sessions and following /clear (currentTranscript) both read.
+  const headOf = headReader();
+  const earlierSessions = sessionLister(headOf);
   inputs.sessions = earlierSessions(tx.file);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change. A model built once (an earlier session's, a subagent's that didn't change) keeps its details,
@@ -266,7 +268,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   }
   // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
   // server of its own, this one stops following and keeps its pages until they close.
-  const currentTranscript = transcriptChain(Date.now());
+  const currentTranscript = transcriptChain(Date.now(), headOf);
   let following = true;
   function nextTranscript() {
     if (!following) return tx.file;

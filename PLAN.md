@@ -9,8 +9,8 @@
 - [x] trackAgents skips readEntries when an agent's file size equals its offset, and reads meta.json again only when it changed
 
 ## Phase 3: one reader for a project's transcript heads
-- [ ] One cached head reader per project folder in transcript.mjs: via, first prompt, start time
-- [ ] transcriptChain and sessionLister both use it, instead of listing the folder and reading heads each on their own
+- [x] One cached head reader (headReader, in sessions.mjs with transcriptChain): via, first prompt, start time
+- [x] transcriptChain and sessionLister both use it, instead of listing the folder and reading heads each on their own
 
 ## Phase 4: small reuse
 - [ ] A helper in helpers.js binds a checkbox to a stored setting; use it for the 5 toggles in content.js and transcript.js
