@@ -27,7 +27,8 @@ const standIn = () => {
 // `fetch`: answers the page's requests (url -> JSON, or a promise of it; null: an error status); every IntersectionObserver is in
 // `observers`. Timers of 10s or more (a fetch's time limit, the wait before a hidden page pauses) and intervals wait for
 // elapse(), which runs each timer once and each interval again; the others run once the current step is done.
-function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Error('offline')) }) {
+// `storage`: what localStorage holds, as an object (default: a stand-in that keeps nothing).
+function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Error('offline')), storage }) {
   const script = page(data, live ? 'test-build' : null).match(/<script>\n([\s\S]*)<\/script>/)?.[1];
   assert.ok(script, 'page has no inline script');
   const queued = [], late = [], errors = [], queue = (f) => (queued.push(f), queued.length), run = (f) => { try { f(); } catch (e) { errors.push(e); } };
@@ -54,7 +55,8 @@ function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Erro
     return Promise.race([Promise.resolve(fetch(url)), aborted])
       .then((body) => ({ ok: body != null, status: body != null ? 200 : 404, json: async () => body, text: async () => JSON.stringify(body) }));
   };
-  const g = { document, localStorage: standIn(), navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
+  const localStorage = storage ? { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } } : standIn();
+  const g = { document, localStorage, navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
     location, devicePixelRatio: 1, addEventListener: (type, f) => (listeners[type] ??= []).push(f), URLSearchParams, structuredClone, Event: standIn(),
     setTimeout: (f, ms) => (ms >= 10e3 ? -late.push({ f }) : queue(f)), clearTimeout: cancel, setInterval: (f) => -late.push({ f, every: true }), clearInterval: cancel, AbortController, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
   g.window = g;
@@ -539,6 +541,27 @@ test('the transcript dialog draws again only what changed', async () => {
   await update('3');
   assert.deepEqual(drawn(), ['row 0', 'row 1', 'row 2', 'pane'], 'from the first changed on; the selected row changed: the pane too');
   assert.match(String(p.el('tview').innerHTML), /data-agent="a1"/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+// The dialogs' settings are kept between visits: wrapping lines (on unless turned off) and raw JSON are one setting for
+// both dialogs, which each takes up as it opens; raw entries are the transcript's own.
+test('the dialogs keep their settings, and share wrap and raw JSON', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const storage = { 'context-treemap:raw': '1' };
+  const answer = (url) => (new URL(url, 'http://x').searchParams.has('entry') ? { summary: 'row', sections: [] }
+    : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, kind: 'prompt', summary: 'R0', tokens: 1 }] });
+  const p = loadPage(data, { live: true, fetch: answer, storage });
+  const box = (id) => p.el(id);
+  assert.deepEqual([box('dwrap').checked, box('twrap').checked, box('djson').checked, box('tjson').checked, box('traw').checked],
+    [true, true, false, false, true], 'as stored, or by default');
+  box('dwrap').checked = false; box('dwrap').onchange();
+  box('djson').checked = true; box('djson').onchange();
+  box('traw').checked = false; box('traw').onchange();
+  assert.deepEqual(storage, { 'context-treemap:raw': '0', 'context-treemap:wrap': '0', 'context-treemap:rawjson': '1' });
+  p.location.hash = '#transcript=1'; p.fire('hashchange');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([box('twrap').checked, box('tjson').checked], [false, true], 'the transcript takes up what the content dialog set');
   assert.deepEqual(p.errors.map(String), []);
 });
 

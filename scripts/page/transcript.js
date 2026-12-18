@@ -37,12 +37,7 @@ function syncTranscript(show) {
   if (fresh) resetTranscript();
   if (el.hidden) {
     el.hidden = false; tip.style.display = 'none';
-    // The content dialog may have changed the shared setting meanwhile.
-    const wrap = /** @type {HTMLInputElement} */ (byId('twrap'));
-    wrap.checked = store('wrap') !== '0'; el.classList.toggle('wrap', wrap.checked);
-    const json = /** @type {HTMLInputElement} */ (byId('tjson'));
-    if (json.checked !== rawJson() && transcriptState && !fresh) { transcriptState.shown = null; showSelected(transcriptState); } // set in the other dialog
-    json.checked = rawJson();
+    transcriptSettings.forEach((sync) => sync()); // the content dialog may have changed the shared ones meanwhile
     if (!fresh && transcriptState) { jumpTranscriptEdge(transcriptState, 'last'); refreshTranscript(); }
   }
 }
@@ -68,6 +63,10 @@ function setTranscriptHash(show) { transcriptShown = show; location.hash = hashF
 /** @param {string} [more] */
 const transcriptUrl = (more = '') => '/transcript?' + [shownView(), more].filter(Boolean).join('&');
 const rawShown = () => /** @type {HTMLInputElement} */ (byId('traw')).checked;
+// The dialog's settings: raw entries its own, wrapping lines and raw JSON the content dialog's too. Set up by
+// wireTranscript, each with what takes up a change.
+/** @type {(() => void)[]} */
+let transcriptSettings = [];
 // What the search box has; only spaces is no search.
 const findText = () => { const v = /** @type {HTMLInputElement} */ (byId('tfind')).value; return v.trim() ? v : ''; };
 // The rows the list shows: raw ones only when asked for, and while searching only those found.
@@ -395,18 +394,17 @@ function wireTranscript() {
   byId('tlast').onclick = () => { if (transcriptState) { list.focus({ preventScroll: true }); jumpTranscriptEdge(transcriptState, 'last'); } };
   byId('tctx').onclick = () => { if (transcriptState) clearSearch(transcriptState); };
   byId('tdlg').addEventListener('mousedown', (e) => { if (e.target === byId('tdlg')) setTranscriptHash(false); });
-  const raw = /** @type {HTMLInputElement} */ (byId('traw')), wrap = /** @type {HTMLInputElement} */ (byId('twrap'));
-  raw.checked = store('raw') === '1';
-  raw.onchange = () => { store('raw', raw.checked ? '1' : '0'); byId('tlist').classList.toggle('showraw', raw.checked); if (transcriptState) showCount(transcriptState); };
+  const redrawPane = () => { if (transcriptState) { transcriptState.shown = null; showSelected(transcriptState); } };
+  transcriptSettings = [
+    storedToggle('traw', 'raw', false, (on) => { byId('tlist').classList.toggle('showraw', on); if (transcriptState) showCount(transcriptState); }),
+    storedToggle('twrap', 'wrap', true, (on) => byId('tdlg').classList.toggle('wrap', on)),
+    storedToggle('tjson', 'rawjson', false, redrawPane),
+  ];
   // Searched as typing pauses.
   const find = /** @type {HTMLInputElement} */ (byId('tfind'));
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let typing;
   find.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (transcriptState) search(transcriptState, findText()); }, 150); };
-  // The content dialog's settings: one for both.
-  wrap.onchange = () => { store('wrap', wrap.checked ? '1' : '0'); byId('tdlg').classList.toggle('wrap', wrap.checked); };
-  const json = /** @type {HTMLInputElement} */ (byId('tjson'));
-  json.onchange = () => { store('rawjson', json.checked ? '1' : '0'); if (transcriptState) { transcriptState.shown = null; showSelected(transcriptState); } };
   byId('tdlg').addEventListener('click', (e) => {
     /** @param {string} sel */
     const at = (sel) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(sel));

@@ -58,13 +58,11 @@ function renderContent(v) { // the sidebar summary
 
 // ---------- the dialog ----------
 const dlgEl = byId('dlg');
-const dwrap = /** @type {HTMLInputElement} */ (byId('dwrap'));
-// Lines are wrapped unless turned off, in both dialogs; openDialog reads the setting.
-dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
+// Lines are wrapped unless turned off, in both dialogs; openDialog takes up a change the transcript made.
+const syncWrap = storedToggle('dwrap', 'wrap', true, (on) => dlgEl.classList.toggle('wrap', on));
 // JSON as it is, not as a tree (json.js): one setting for both dialogs, read as each draws.
-const djson = /** @type {HTMLInputElement} */ (byId('djson'));
 const rawJson = () => store('rawjson') === '1';
-djson.onchange = () => { store('rawjson', djson.checked ? '1' : '0'); if (view) { view.shown = null; loadItem(view); } };
+const syncJson = storedToggle('djson', 'rawjson', false, () => { if (view) { view.shown = null; loadItem(view); } });
 byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
 byId('dview').addEventListener('click', (e) => {
@@ -84,8 +82,7 @@ const ordered = () => view?.list ? view.list.slice().sort((a, b) => b.tokens - a
  */
 function openDialog(v, item) {
   if (item != null) v.sel = item;
-  dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // the transcript may have changed it
-  if (djson.checked !== rawJson()) { djson.checked = rawJson(); v.shown = null; } // drawn again, as the setting says
+  syncWrap(); syncJson(); // the transcript may have changed them: drawn again, as they say
   dlgEl.hidden = false; tip.style.display = 'none';
   renderDialog(v, true);
 }

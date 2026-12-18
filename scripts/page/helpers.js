@@ -14,6 +14,23 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => /** @type {Record<string,
 const store = (k, v) => { // the page's settings in localStorage: read with one argument, remove with null
   try { k = 'context-treemap:' + k; if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch {}
 };
+// A setting kept in the store and shown by a checkbox (`on`: its value while none is stored). The box saves it as it
+// is clicked, and `changed` applies it: at once, on every click, and when sync() (as a dialog opens) finds that the
+// other dialog changed it.
+/**
+ * @param {string} id the checkbox
+ * @param {string} key
+ * @param {boolean} on
+ * @param {(checked: boolean) => void} changed
+ * @returns {() => void} sync
+ */
+function storedToggle(id, key, on, changed) {
+  const box = /** @type {HTMLInputElement} */ (byId(id)), stored = () => { const v = store(key); return v == null ? on : v === '1'; };
+  box.checked = stored();
+  box.onchange = () => { store(key, box.checked ? '1' : '0'); changed(box.checked); };
+  changed(box.checked);
+  return () => { const v = stored(); if (v !== box.checked) { box.checked = v; changed(v); } };
+}
 // A search's pattern, global for marking every match.
 /** @param {string} q */
 const searchRe = (q) => (q ? searchPattern(q, 'gi') : null);
