@@ -76,6 +76,12 @@ canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot
 addEventListener('keydown', (e) => {
   if (!byId('tdlg').hidden) return transcriptKey(e);
   if (!dlgEl.hidden) return dialogKey(e);
+  // T: the transcript, unless typing or a modifier asks for something else (⌘T: a new tab).
+  if (LIVE && (e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey
+    && !(/** @type {Element} */ (e.target).closest?.('input, select, textarea, [contenteditable]'))) {
+    e.preventDefault();
+    return setTranscriptHash(true);
+  }
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
   if (view || detailOf(openRef)) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);

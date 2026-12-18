@@ -354,6 +354,12 @@ function transcriptKey(e) {
   }
   if (e.key === 'Escape') { e.preventDefault(); return setTranscriptHash(false); }
   if (/** @type {Element} */ (e.target).closest?.('select, input')) return;
+  const edge = /** @type {Record<string, 'first' | 'last'>} */ ({ Home: 'first', g: 'first', End: 'last', G: 'last' })[e.key];
+  if (edge && s && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    byId('tlist').focus({ preventScroll: true });
+    return jumpTranscriptEdge(s, edge);
+  }
   const step = /** @type {Record<string, number>} */ ({ ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 })[e.key];
   if (!step || !s) return;
   e.preventDefault();

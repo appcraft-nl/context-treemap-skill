@@ -6,7 +6,7 @@
 <header>
   <h1>Context treemap</h1>
   <select id="agent" hidden></select><span id="view"></span>
-  <button class="btn" id="tbtn" hidden title="Every entry of this view, in order">
+  <button class="btn" id="tbtn" hidden title="Every entry of this view, in order (T)">
     <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <path d="M4 6h1M4 12h1M4 18h1M9 6h11M9 12h11M9 18h11"/>
     </svg>Transcript</button>
@@ -28,7 +28,7 @@
 </div></div>
 <div id="tdlg" hidden><div class="box tbox" role="dialog" aria-modal="true" aria-labelledby="ttitle">
   <div class="dhead"><h2 id="ttitle">Transcript</h2>
-    <div class="tnav"><button class="btn" id="tfirst" title="Jump to the first entry">First</button><button class="btn" id="tlast" title="Jump to the last entry">Last</button></div>
+    <div class="tnav"><button class="btn" id="tfirst" title="Jump to the first entry (Home)">First</button><button class="btn" id="tlast" title="Jump to the last entry (End)">Last</button></div>
     <input type="search" id="tfind" placeholder="Search the transcript" title="Rows whose text holds this; Enter: next match, Shift+Enter: previous (⌘F / Ctrl+F)">
     <button class="btn" id="tctx" hidden title="Clear the search and show the selected row among the rows around it (Esc)">Show in transcript</button>
     <span class="note" id="tnote"></span>

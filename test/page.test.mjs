@@ -234,6 +234,13 @@ test('the transcript dialog opens every view at its last row and jumps to either
     assert.equal(selected(), '0', 'First selects the first entry');
     p.el('tlast').onclick(); await settle();
     assert.equal(selected(), '449', 'Last selects the last entry');
+    const press = async (key, target = {}) => { p.fire('keydown', { key, target, preventDefault() {} }); await settle(); };
+    await press('Home'); assert.equal(selected(), '0', 'Home: the first entry');
+    await press('End'); assert.equal(selected(), '449', 'End: the last entry');
+    await press('g'); assert.equal(selected(), '0', 'g: the first entry');
+    await press('G'); assert.equal(selected(), '449', 'G: the last entry');
+    await press('Home', { closest: (sel) => (sel.includes('input') ? {} : null) });
+    assert.equal(selected(), '449', 'Home in the search box moves its caret, not the selection');
     p.el('tfirst').onclick(); await settle();
     p.location.hash = hash.replace(/&?transcript=1/, ''); p.fire('hashchange');
     p.location.hash = hash; p.fire('hashchange'); await settle();
@@ -363,4 +370,20 @@ test('a static page says in its header whether the figures are exact, and as of 
   const stat = (live) => String(loadPage(data, { live }).el('stat').innerHTML);
   assert.ok(stat(false).includes(data.asOf), stat(false));
   assert.ok(!stat(true).includes(data.asOf), 'the live page has it on the live indicator');
+});
+
+// T opens the transcript dialog on the live page, but not while typing, with a modifier held, or on a static page.
+test('T opens the transcript', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const key = (p, k, more = {}) => { let prevented = false; p.fire('keydown', { key: k, target: {}, preventDefault() { prevented = true; }, ...more }); return prevented; };
+  const p = loadPage(data, { live: true, fetch: () => ({ file: 'f', version: 1, total: 0, rows: [] }) });
+  key(p, 't', { metaKey: true });
+  key(p, 't', { target: { closest: (s) => (s.includes('input') ? {} : null) } });
+  assert.doesNotMatch(p.location.hash, /transcript=1/, 'not with a modifier, nor while typing');
+  assert.ok(key(p, 't'));
+  assert.match(p.location.hash, /transcript=1/);
+  const still = loadPage(data, { live: false });
+  key(still, 't');
+  assert.doesNotMatch(still.location.hash, /transcript=1/, 'a static page has no transcript');
+  assert.deepEqual([...p.errors, ...still.errors].map(String), []);
 });
