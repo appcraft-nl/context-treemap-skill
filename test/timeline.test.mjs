@@ -39,6 +39,21 @@ test('a row in full has the content view\'s sections', () => {
   assert.equal(full(rows.length), null);
 });
 
+// Search finds a row by what it shows in full, case ignored: a call by its arguments, a result by its text.
+test('search finds the rows whose text holds the query', () => {
+  const { rows, full, search } = rowsOf('fixture-exact.jsonl');
+  const call = rows.find((r) => r.kind === 'call' && r.tool === 'mcp__acme__search');
+  const result = rows.find((r) => r.answers === call.i);
+  const hits = search('FIXTURE DOCS');
+  assert.ok(hits.includes(result.i), 'a result by its text');
+  assert.ok(hits.every((i, n) => n === 0 || i > hits[n - 1]), 'in order');
+  for (const i of hits) assert.match(JSON.stringify(full(i)) + rows[i].summary, /fixture docs/i);
+  assert.ok(search('docs').includes(call.i), 'a call by its arguments');
+  assert.ok(search('q').includes(call.i), 'a call by an argument\'s name');
+  assert.deepEqual(search('no such text anywhere'), []);
+  assert.deepEqual(search(''), []);
+});
+
 test('a call that started a subagent names it', () => {
   const entries = readEntries(join(dir, 'fixture-request.jsonl')).entries;
   const { rows } = timeline(entries, liveSession(entries), (id) => (id ? 'agent-of-' + id : undefined));

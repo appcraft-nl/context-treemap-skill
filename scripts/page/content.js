@@ -138,11 +138,14 @@ async function loadItem(v) {
     + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x)).join('');
   el.scrollTop = 0;
 }
-// An item's section: a call's input as one row per argument, or a text below the images it holds.
-/** @param {ContentItem['sections'][number]} x */
-function sectionHtml(x) {
-  const pre = (/** @type {string} */ t) => '<pre>' + esc(t) + '</pre>';
-  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + esc(k) + '</code>' + pre(typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('')
+// An item's section: a call's input as one row per argument, or a text below the images it holds; what `re` finds marked.
+/**
+ * @param {ContentItem['sections'][number]} x
+ * @param {RegExp | null} [re]
+ */
+function sectionHtml(x, re = null) {
+  const pre = (/** @type {string} */ t) => '<pre>' + markText(t, re) + '</pre>';
+  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + markText(k, re) + '</code>' + pre(typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('')
     || '<code>(no arguments)</code><span></span>') + '</div>';
   const images = (x.images ?? []).map((u) => '<img class="shot" src="' + esc(u) + '" alt="">').join('');
   return images + pre(x.text ?? '') + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');

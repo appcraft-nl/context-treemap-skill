@@ -7,10 +7,15 @@
 // `rows`: the rows in the list, as the server built them (`version`) for its transcript (`file`); `tree`: the tree their
 // chips were drawn from; `max`: the largest row, which the bars are scaled to; `sel`: the selected row; `shown`: the
 // row (index:size) in the pane, also what a pending fetch checks it is still wanted; `cache`: fetched rows by index:size.
+// The search box at the top narrows the list to the rows whose text holds what it has: `q`, and `re` that marks it in
+// the list and the pane; `hits`: the rows the server found (null while there is no search); `mark`: the pane's current
+// match (-1: its last), which Enter and Shift+Enter move, on to the next or previous row past the pane's ends.
+// `end`: the view still runs, so the dialog opens at its last row rather than its first; in any view, the selection on
+// the last row follows the rows that come after it.
 /**
  * @typedef {{ rows: TimelineRow[], total: number, loading: boolean, view: string, file: string | null, version: number,
  *   tree: PageNode | null, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>,
- *   more: IntersectionObserver }} TranscriptState
+ *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, end: boolean }} TranscriptState
  */
 /** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[] }} TranscriptPage */
 /** @type {TranscriptState | null} */
@@ -46,18 +51,47 @@ function resetTranscript() {
     rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, tree, max: 1, sel: null, shown: null, cache: new Map(),
     // The marker at the end of the list in view: the next page.
     more: new IntersectionObserver((xs) => { if (xs.some((x) => x.isIntersecting)) loadRows(s); }, { root: list, rootMargin: '400px' }),
+    q: '', re: null, hits: null, mark: 0, end: !viewFinished(),
   };
   s.more.observe(byId('tmore'));
+  contextButton(s);
   loadRows(s);
+  if (findText()) search(s, findText()); // what the box has, in this view's transcript too
 }
 /** @param {boolean} show */
 function setTranscriptHash(show) { transcriptShown = show; location.hash = hashFor(names(viewRoot)); }
 /** @param {string} [more] */
 const transcriptUrl = (more = '') => '/transcript?' + [shownView(), more].filter(Boolean).join('&');
 const rawShown = () => /** @type {HTMLInputElement} */ (byId('traw')).checked;
-// The rows the list shows: raw ones only when asked for.
+// What the search box has; only spaces is no search.
+const findText = () => { const v = /** @type {HTMLInputElement} */ (byId('tfind')).value; return v.trim() ? v : ''; };
+// The rows the list shows: raw ones only when asked for, and while searching only those found.
 /** @param {TranscriptState} s */
-const listedRows = (s) => (rawShown() ? s.rows : s.rows.filter((r) => r.kind !== 'raw'));
+const listedRows = (s) => s.rows.filter((r) => (rawShown() || r.kind !== 'raw') && (!s.hits || s.hits.has(r.i)));
+// The selection is on the list's last row, and the list has every row.
+/** @param {TranscriptState} s */
+const onLastRow = (s) => s.sel != null && s.rows.length >= s.total && listedRows(s).at(-1)?.i === s.sel;
+/** @param {TranscriptState} s */
+function selectLast(s) { const last = listedRows(s).at(-1); if (last && last.i !== s.sel) selectRow(s, last.i); }
+/** @param {TranscriptState} s */
+// The button that shows the selected row among the rows around it: only while a search lists the rows found and one is selected.
+/** @param {TranscriptState} s */
+function contextButton(s) { byId('tctx').hidden = !s.q || s.sel == null; }
+// Clear the search, keeping the selected row (or else selecting where the dialog opens) and its place in the pane, with
+// the list scrolled to it among the rows around it.
+/** @param {TranscriptState} s */
+async function clearSearch(s) {
+  /** @type {HTMLInputElement} */ (byId('tfind')).value = '';
+  await search(s, '', false);
+  if (s !== transcriptState || s.q) return;
+  if (s.sel == null) { const rows = listedRows(s), row = s.end ? rows.at(-1) : rows[0]; if (row) selectRow(s, row.i); }
+  else byId('tlist').querySelector('.item[data-i="' + s.sel + '"]')?.scrollIntoView({ block: 'center' });
+}
+/** @param {TranscriptState} s */
+function showCount(s) {
+  const more = s.rows.length < s.total ? '…' : '';
+  byId('tnote').textContent = s.hits ? listedRows(s).length + more + ' of ' + s.total + ' rows' : s.total + ' rows';
+}
 // The next page of rows, appended. `follow`: the list was scrolled to its end, so it stays there.
 /**
  * @param {TranscriptState} s
@@ -65,6 +99,7 @@ const listedRows = (s) => (rawShown() ? s.rows : s.rows.filter((r) => r.kind !==
  */
 async function loadRows(s, follow) {
   if (s.loading) return;
+  follow ||= s.end && s.sel == null; // on to the last row, to open there
   s.loading = true;
   const page = await fetchRows(s.rows.length, TRANSCRIPT_PAGE);
   s.loading = false;
@@ -73,6 +108,7 @@ async function loadRows(s, follow) {
   if (!page) { marker.textContent = 'Could not reach the live server.'; return; }
   // Another transcript (the session /clear started), or this one rewritten: start over.
   if ((s.file != null && page.file !== s.file) || page.total < s.rows.length) return resetTranscript();
+  const onLast = onLastRow(s);
   s.file = page.file; s.total = page.total;
   // Rebuilt since the rows on screen came: their chips, sizes and links may have changed.
   if (s.version && page.version !== s.version && s.rows.length) await refetchRows(s);
@@ -82,14 +118,16 @@ async function loadRows(s, follow) {
   for (const row of page.rows) {
     s.rows.push(row);
     const el = document.createElement('div');
-    el.className = 'item k-' + row.kind + (row.error ? ' err' : '');
+    el.className = 'item k-' + row.kind + (row.error ? ' err' : '') + (s.hits && !s.hits.has(row.i) ? ' miss' : '');
     el.dataset.i = String(row.i);
     el.innerHTML = rowHtml(s, row);
     list.insertBefore(el, marker);
   }
   marker.textContent = s.rows.length < s.total ? 'Loading…' : '';
-  byId('tnote').textContent = s.total + ' rows';
-  if (s.sel == null) { const first = listedRows(s)[0]; if (first) selectRow(s, first.i); }
+  showCount(s);
+  if (s.sel == null && !s.end) { const first = listedRows(s)[0]; if (first) selectRow(s, first.i); }
+  // A view that still runs opens at its last row, once the list has it; on the last row, the selection follows new ones.
+  else if ((s.sel == null || onLast) && s.rows.length >= s.total) selectLast(s);
   if (follow) list.scrollTop = list.scrollHeight;
   // Still room on screen: the marker stays in view and observers don't fire again for it.
   if (s.rows.length < s.total && marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400) loadRows(s, follow);
@@ -132,7 +170,72 @@ function refreshTranscript() {
   if (s.tree !== tree) redrawRows(s);
   if (s.rows.length < s.total) return;
   const list = byId('tlist');
-  loadRows(s, list.scrollTop + list.clientHeight >= list.scrollHeight - 8);
+  loadRows(s, list.scrollTop + list.clientHeight >= list.scrollHeight - 8).then(() => { if (s.q) search(s, s.q, false); });
+}
+// Search the transcript for `q` (the server reads every row in full) and list only the rows found; '' lists all again.
+// `jump`: a new search, so the first row found is selected, at its first match; a live update searches again in place.
+/**
+ * @param {TranscriptState} s
+ * @param {string} q
+ * @param {boolean} [jump]
+ */
+async function search(s, q, jump = true) {
+  s.q = q;
+  /** @type {Set<number> | null} */
+  let hits = null;
+  if (q) {
+    try { const r = await fetch(transcriptUrl('q=' + encodeURIComponent(q))); if (r.ok) hits = new Set((await r.json()).hits); } catch {}
+    if (s !== transcriptState || s.q !== q) return; // typed on, or another transcript, meanwhile
+    if (!hits) { byId('tnote').textContent = 'Could not search.'; return; }
+  }
+  const onLast = !jump && onLastRow(s); // a live update may find rows after it
+  const before = String(s.re);
+  s.hits = hits; s.re = searchRe(q);
+  const remark = String(s.re) !== before; // what is marked changed
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (byId('tlist').querySelectorAll('.item'))) {
+    const row = s.rows[Number(el.dataset.i)];
+    if (!row) continue;
+    el.classList.toggle('miss', !!hits && !hits.has(row.i));
+    if (remark) el.innerHTML = rowHtml(s, row); // its summary marked anew
+  }
+  showCount(s);
+  contextButton(s);
+  if (onLast) selectLast(s);
+  if (remark && !jump) showSelected(s); // marked anew in place
+  if (jump) {
+    s.mark = 0; s.shown = null; // drawn again, at its first match
+    const rows = listedRows(s);
+    if (s.sel == null || !rows.some((r) => r.i === s.sel)) { s.sel = null; if (rows[0]) selectRow(s, rows[0].i); else showSelected(s); }
+    else selectRow(s, s.sel);
+  }
+  // Rows found that the list doesn't have yet: the marker stays in view as the others are hidden, so it loads on.
+  if (s.rows.length < s.total) loadRows(s);
+}
+// The pane's next (1) or previous (-1) match; past its ends, the next or previous row found, at its first or last.
+/**
+ * @param {TranscriptState} s
+ * @param {number} step
+ */
+function stepMark(s, step) {
+  const marks = byId('tview').querySelectorAll('mark'), at = [...marks].findIndex((m) => m.classList.contains('cur'));
+  if (marks.length && at + step >= 0 && at + step < marks.length) return showMark(at + step);
+  const rows = listedRows(s), i = rows.findIndex((r) => r.i === s.sel);
+  const next = rows[i < 0 ? 0 : (i + step + rows.length) % rows.length]; // round from the last to the first
+  if (!next) return;
+  s.mark = step > 0 ? 0 : -1; s.shown = null;
+  selectRow(s, next.i);
+}
+// Match `n` of the pane (-1: its last) the current one, scrolled to.
+/** @param {number} n */
+function showMark(n) {
+  const marks = byId('tview').querySelectorAll('mark');
+  if (!marks.length) return;
+  const s = transcriptState;
+  if (s) s.mark = n < 0 ? marks.length - 1 : Math.min(n, marks.length - 1);
+  byId('tview').querySelector('mark.cur')?.classList.remove('cur');
+  const m = marks[s ? s.mark : 0];
+  m.classList.add('cur');
+  m.scrollIntoView({ block: 'center', inline: 'nearest' });
 }
 const kindLabel = (/** @type {TimelineRow} */ row) => '<span class="kind">' + (row.kind === 'compact' ? 'compaction' : row.kind) + '</span>';
 // The chip of the tile that counts a row, if one does.
@@ -149,7 +252,7 @@ const sizeText = (/** @type {TimelineRow} */ row) => (row.key ? '' : '≈') + fm
  */
 function rowHtml(s, row) {
   const node = row.key ? nodeFor(row.key) : null;
-  return '<span class="s" title="' + esc(row.summary) + '">' + kindLabel(row) + '<span class="t">' + esc(row.summary || '(empty)') + '</span></span>'
+  return '<span class="s" title="' + esc(row.summary) + '">' + kindLabel(row) + '<span class="t">' + markText(row.summary || '(empty)', s.re) + '</span></span>'
     + '<span class="v">' + sizeText(row) + '</span>'
     + '<span class="m">#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + (row.error ? ' · error' : '') + chipHtml(row) + '</span>'
     + bar(row.tokens, s.max, node?.hue ?? ITEM_HUE);
@@ -181,6 +284,7 @@ function selectRow(s, i) {
   const el = list.querySelector('.item[data-i="' + i + '"]');
   el?.classList.add('sel');
   el?.scrollIntoView({ block: 'nearest' });
+  contextButton(s);
   showSelected(s);
 }
 // The selected row in the pane: its head at once, its sections once fetched. Drawn again in place (keeping the pane's
@@ -188,7 +292,7 @@ function selectRow(s, i) {
 /** @param {TranscriptState} s */
 async function showSelected(s) {
   const row = s.sel != null ? s.rows[s.sel] : null, el = byId('tview');
-  if (!row) { el.innerHTML = ''; s.shown = null; return; }
+  if (!row) { el.innerHTML = s.hits?.size === 0 ? '<p class="note">No rows hold this.</p>' : ''; s.shown = null; return; }
   const id = row.i + ':' + row.tokens, same = s.shown === id;
   s.shown = id;
   let item = s.cache.get(id);
@@ -201,8 +305,11 @@ async function showSelected(s) {
     s.cache.set(id, item);
   }
   const top = el.scrollTop;
-  el.innerHTML = paneHead(row) + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x)).join('');
+  el.innerHTML = paneHead(row) + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x, s.re)).join('');
   el.scrollTop = same ? top : 0;
+  if (!s.re) return;
+  if (same) el.querySelectorAll('mark')[s.mark]?.classList.add('cur'); // drawn again in place: the same match
+  else showMark(s.mark);
 }
 /** @param {TimelineRow} row */
 const paneHead = (row) => '<p class="sum">' + kindLabel(row) + '#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
@@ -211,10 +318,16 @@ const paneHead = (row) => '<p class="sum">' + kindLabel(row) + '#' + (row.i + 1)
   + (row.agent ? '<a class="m" data-agent="' + esc(row.agent) + '">its transcript</a>' : '') + '</p>';
 /** @param {KeyboardEvent} e */
 function transcriptKey(e) {
+  const find = /** @type {HTMLInputElement} */ (byId('tfind')), s = transcriptState;
+  // The browser's own find can't see rows the list hasn't loaded: the dialog's search instead.
+  if (e.key === 'f' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); find.focus(); find.select(); return; }
+  if (e.target === find) {
+    if (e.key === 'Enter' && s?.hits) { e.preventDefault(); stepMark(s, e.shiftKey ? -1 : 1); }
+    if (e.key === 'Escape' && find.value) { e.preventDefault(); if (s) clearSearch(s); else find.value = ''; return; }
+  }
   if (e.key === 'Escape') { e.preventDefault(); return setTranscriptHash(false); }
   if (/** @type {Element} */ (e.target).closest?.('select, input')) return;
   const step = /** @type {Record<string, number>} */ ({ ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 })[e.key];
-  const s = transcriptState;
   if (!step || !s) return;
   e.preventDefault();
   const rows = listedRows(s), at = rows.findIndex((r) => r.i === s.sel);
@@ -224,10 +337,16 @@ function transcriptKey(e) {
 // The dialog's controls; client.js wires them as the page starts.
 function wireTranscript() {
   byId('tclose').onclick = () => setTranscriptHash(false);
+  byId('tctx').onclick = () => { if (transcriptState) clearSearch(transcriptState); };
   byId('tdlg').addEventListener('mousedown', (e) => { if (e.target === byId('tdlg')) setTranscriptHash(false); });
   const raw = /** @type {HTMLInputElement} */ (byId('traw')), wrap = /** @type {HTMLInputElement} */ (byId('twrap'));
   raw.checked = store('raw') === '1';
-  raw.onchange = () => { store('raw', raw.checked ? '1' : '0'); byId('tlist').classList.toggle('showraw', raw.checked); };
+  raw.onchange = () => { store('raw', raw.checked ? '1' : '0'); byId('tlist').classList.toggle('showraw', raw.checked); if (transcriptState) showCount(transcriptState); };
+  // Searched as typing pauses.
+  const find = /** @type {HTMLInputElement} */ (byId('tfind'));
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let typing;
+  find.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (transcriptState) search(transcriptState, findText()); }, 150); };
   // The content dialog's setting: one for both.
   wrap.onchange = () => { store('wrap', wrap.checked ? '1' : '0'); byId('tdlg').classList.toggle('wrap', wrap.checked); };
   byId('tdlg').addEventListener('click', (e) => {

@@ -791,6 +791,11 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
     await until(async () => (grown = (await json('from=0')).body).total === all.total + 1);
     assert.equal(grown.rows.at(-1).summary, 'One more.');
     assert.notEqual(grown.version, all.version);
+    // Search: the rows whose text holds the query, of the build the page has.
+    const found = (await json('q=one%20MORE')).body;
+    assert.deepEqual(found.hits, [grown.total - 1]);
+    assert.equal(found.version, grown.version);
+    assert.deepEqual((await json('q=')).body.hits, []);
 
     fixtureAgent(dir, 'a1');
     let agent;

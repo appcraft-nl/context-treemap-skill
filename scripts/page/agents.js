@@ -43,6 +43,8 @@ function optionText(name, o, finished) { return [name, o.model, o.effort, o.usag
 function viewValue(session, agent) { return String(new URLSearchParams({ ...(session && { session }), ...(agent && { agent }) })); }
 // The view shown, as viewValue names it: '' for the current session itself.
 function shownView() { return viewValue(shownSession, shownAgent); }
+// Whether the view shown is done: an earlier session, or a subagent of this one that finished. The session runs.
+function viewFinished() { return shownSession != null || (shownAgent != null && !!DATA.agents.find((a) => a.id === shownAgent)?.finished); }
 /**
  * @param {string | null} session
  * @param {PickerAgent} a

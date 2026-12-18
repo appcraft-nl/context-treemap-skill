@@ -150,10 +150,13 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
-    else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total; &entry=N: one row in full; &session=, &agent=: of that view
+    else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total; &entry=N: one row in full; &q=…: the rows
+      // whose text holds it (`hits`); &session=, &agent=: of that view
       const q = url.searchParams, shown = source(viewAt(q)), t = shown && timelineOf(shown), rows = t?.rows;
       const from = Math.max(0, Number(q.get('from')) || 0), limit = Math.min(500, Number(q.get('limit')) || 200);
-      const body = !rows ? null : q.has('entry') ? rows.full(Number(q.get('entry'))) : { file: t?.file, version: t?.version, total: rows.rows.length, rows: rows.rows.slice(from, from + limit) };
+      const body = !rows ? null : q.has('entry') ? rows.full(Number(q.get('entry')))
+        : q.has('q') ? { file: t?.file, version: t?.version, total: rows.rows.length, hits: rows.search(q.get('q') ?? '') }
+        : { file: t?.file, version: t?.version, total: rows.rows.length, rows: rows.rows.slice(from, from + limit) };
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     }
     else if (path === '/events') { // ?session=<id>: an earlier session's model instead of this one's; &agent=<id>: of its subagent

@@ -18,7 +18,7 @@ import { INTERNAL_ATTACHMENTS, typedText } from './transcript.mjs';
  * @param {Entry[]} entries
  * @param {Live} live
  * @param {AgentOf} [agentOf]
- * @returns {{ rows: TimelineRow[], full: (i: number) => ContentItem | null }}
+ * @returns {{ rows: TimelineRow[], full: (i: number) => ContentItem | null, search: (q: string) => number[] }}
  */
 export function timeline(entries, live, agentOf = () => undefined) {
   const { byBlock, byEntry } = filedBy(live);
@@ -71,7 +71,29 @@ export function timeline(entries, live, agentOf = () => undefined) {
       }
     }
   });
-  return { rows, full: fullOf(rows, sources) };
+  const full = fullOf(rows, sources);
+  return { rows, full, search: searchOf(rows, full) };
+}
+
+// The rows whose text holds `q`, case ignored, in order: the text the page shows of each, its summary and its sections
+// in full (a call's arguments by name and value), images left out. Each row's text is put together once, when first
+// searched; the page highlights the same matches (see markText in helpers.js).
+/**
+ * @param {TimelineRow[]} rows
+ * @param {(i: number) => ContentItem | null} full
+ * @returns {(q: string) => number[]}
+ */
+function searchOf(rows, full) {
+  /** @type {string[]} */
+  const texts = [];
+  /** @param {number} i */
+  const textOf = (i) => (texts[i] ??= [rows[i].summary, ...(full(i)?.sections ?? []).flatMap((x) => x.input
+    ? Object.entries(x.input).flatMap(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v, null, 2)]) : [x.text ?? ''])].join('\n'));
+  return (q) => {
+    if (!q) return [];
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    return rows.filter((r) => re.test(textOf(r.i))).map((r) => r.i);
+  };
 }
 
 // An entry or block never changes once read: its size ≈ chars/4 is worked out once.

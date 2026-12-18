@@ -25,7 +25,10 @@
   <div class="cols"><div id="dlist"></div><div id="dview"></div></div>
 </div></div>
 <div id="tdlg" hidden><div class="box tbox" role="dialog" aria-modal="true" aria-labelledby="ttitle">
-  <div class="dhead"><h3 id="ttitle">Transcript</h3><span class="note" id="tnote"></span>
+  <div class="dhead"><h3 id="ttitle">Transcript</h3>
+    <input type="search" id="tfind" placeholder="Search the transcript" title="Rows whose text holds this; Enter: next match, Shift+Enter: previous (⌘F / Ctrl+F)">
+    <button class="btn" id="tctx" hidden title="Clear the search and show the selected row among the rows around it (Esc)">Show in transcript</button>
+    <span class="note" id="tnote"></span>
     <label><input type="checkbox" id="traw"> raw entries</label>
     <label><input type="checkbox" id="twrap"> wrap lines</label>
     <button class="close" id="tclose" title="Close (Esc)">×</button></div>

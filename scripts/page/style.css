@@ -109,3 +109,8 @@
   :is(#tlist, #tview) .chip { color:#fff; background:var(--c); border-radius:9px; padding:0 8px; margin-left:8px; cursor:pointer; }
   #tview .sum a.m { margin-left:10px; cursor:pointer; text-decoration:underline; }
   #tbtn[hidden] { display:none; }
+  /* its search: rows that don't match are hidden, matches are marked, the current one brighter */
+  #tlist .item.miss, #tlist.showraw .item.miss { display:none; }
+  #tfind { font:12px system-ui; color:var(--fg); background:#14171d; border:1px solid var(--line); border-radius:5px; padding:4px 8px; width:min(320px, 30vw); }
+  #tfind:focus { outline:none; border-color:#5b7bd5; } #tctx { margin-left:-8px; } #tctx[hidden] { display:none; }
+  #tdlg mark { background:#f2c94c66; color:inherit; border-radius:2px; } #tdlg mark.cur { background:#f2a33c; color:#111; }

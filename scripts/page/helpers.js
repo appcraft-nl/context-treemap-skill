@@ -14,5 +14,20 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => /** @type {Record<string,
 const store = (k, v) => { // the page's settings in localStorage: read with one argument, remove with null
   try { k = 'context-treemap:' + k; if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch {}
 };
+// A search as a pattern that finds it anywhere, case ignored, as the server's search does (searchOf in timeline.mjs).
+/** @param {string} q */
+const searchRe = (q) => (q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : null);
+// `text` escaped, with what `re` finds in it marked.
+/**
+ * @param {unknown} text
+ * @param {RegExp | null} re
+ */
+function markText(text, re) {
+  const s = String(text);
+  if (!re) return esc(s);
+  let out = '', last = 0;
+  for (const m of s.matchAll(re)) { out += esc(s.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>'; last = m.index + m[0].length; }
+  return out + esc(s.slice(last));
+}
 /** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');

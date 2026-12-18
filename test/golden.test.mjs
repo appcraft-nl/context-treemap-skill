@@ -654,6 +654,7 @@ function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Erro
   const listeners = {}, elements = new Map(), streams = [], observers = [], fetched = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
   const document = standIn();
   document.getElementById = (id) => elements.get(id) ?? (elements.set(id, standIn()), elements.get(id));
+  document.getElementById('tfind').value = ''; // a text box starts empty
   function EventSource(url) {
     const s = standIn();
     s.url = url;
@@ -745,8 +746,9 @@ test('a deep link into a subagent keeps its zoom path until the agent\'s model a
 // A transcript row's summary, as the list draws it.
 const summary = (el) => /<span class="t">([^<]*)/.exec(el.innerHTML)[1];
 
-// The transcript dialog: opened by the hash, rows in order from /transcript, the first selected and only its text
-// fetched, and new rows appended when the live page gets a new model.
+// The transcript dialog: opened by the hash, rows in order from /transcript, the last selected (the session still runs)
+// and only its text fetched, and new rows appended when the live page gets a new model; the selection follows them
+// while it is on the last row.
 test('the transcript dialog loads rows in order, the selected one\'s text, and appends new ones', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const key = data.nodes.flatMap(function all(n) { return [n, ...(n.children ?? []).flatMap(all)]; }).find((n) => n.content)?.content;
@@ -768,18 +770,111 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
   assert.deepEqual(inserted.map(summary), ['First', 'Second']);
   assert.match(inserted[0].innerHTML, /class="chip"/, 'a counted row has its tile\'s chip');
   assert.doesNotMatch(inserted[1].innerHTML, /class="chip"/);
-  assert.deepEqual(p.fetched.filter((u) => u.includes('entry=')), ['/transcript?entry=0'], 'only the selected row\'s text');
-  assert.match(String(p.el('tview').innerHTML), /full text 0/);
-  p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} });
-  await settle();
-  assert.match(String(p.el('tview').innerHTML), /full text 1/, 'the arrow keys move the selection');
+  assert.deepEqual(p.fetched.filter((u) => u.includes('entry=')), ['/transcript?entry=1'], 'only the selected row\'s text: the last');
+  assert.match(String(p.el('tview').innerHTML), /full text 1/);
+  const press = async (k) => { p.fire('keydown', { key: k, target: {}, preventDefault() {} }); await settle(); };
+  await press('ArrowUp');
+  assert.match(String(p.el('tview').innerHTML), /full text 0/, 'the arrow keys move the selection');
+  await press('ArrowDown');
 
   rows.push({ i: 2, at: 2, kind: 'call', summary: 'Third', tokens: 5, tool: 'Read' }); total = 3;
   p.streams.at(-1).send({ ...data, usage: 'changed' });
   await settle();
   assert.deepEqual(p.errors.map(String), []);
   assert.deepEqual(inserted.map(summary), ['First', 'Second', 'Third']);
+  assert.match(String(p.el('tview').innerHTML), /full text 2/, 'on the last row, the selection follows a new one');
   assert.match(p.location.hash, /transcript=1/, 'a live update keeps the dialog in the hash');
+
+  await press('ArrowUp');
+  rows.push({ i: 3, at: 3, kind: 'reply', summary: 'Fourth', tokens: 5 }); total = 4;
+  p.streams.at(-1).send({ ...data, usage: 'changed again' });
+  await settle();
+  assert.equal(inserted.length, 4);
+  assert.match(String(p.el('tview').innerHTML), /full text 1/, 'elsewhere, it stays');
+});
+
+// A view that is done (an earlier session, or a subagent that finished) opens at its first row; one that still runs, at
+// its last, even when its rows take more than one page.
+test('the transcript dialog opens a finished view at its first row and a running one at its last', async () => {
+  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const rows = Array.from({ length: 450 }, (_, i) => ({ i, at: i, kind: 'reply', summary: 'Row ' + i, tokens: 1 }));
+  const answer = (url) => {
+    const q = new URL(url, 'http://x').searchParams;
+    if (q.has('entry')) return { summary: 'row', sections: [{ label: 'Text', tokens: 1, text: 'text of row ' + q.get('entry') }] };
+    const from = Number(q.get('from')), limit = Number(q.get('limit'));
+    return { file: 'x', version: 1, total: rows.length, rows: rows.slice(from, from + limit) };
+  };
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+  const opened = async (hash, agents) => {
+    const p = loadPage(agents ? { ...data, agents: data.agents.map((a) => ({ ...a, finished: agents[a.id] ?? a.finished })) } : data, { live: true, hash, fetch: answer });
+    p.el('tlist').insertBefore = () => {};
+    // The list's end in view: the next page loads.
+    p.el('tmore').getBoundingClientRect = () => ({ top: 0 });
+    p.el('tlist').getBoundingClientRect = () => ({ bottom: 100 });
+    await settle();
+    assert.deepEqual(p.errors.map(String), []);
+    return /text of row (\d+)/.exec(String(p.el('tview').innerHTML))?.[1];
+  };
+  assert.equal(await opened('#transcript=1'), '449', 'the session itself: at its last row');
+  assert.equal(await opened('#session=s-old&transcript=1'), '0', 'an earlier session: at its first');
+  assert.equal(await opened('#agent=a1&transcript=1', { a1: true }), '0', 'a subagent that finished');
+  assert.equal(await opened('#agent=a1&transcript=1', { a1: false }), '449', 'a subagent still running');
+});
+
+// The dialog's search: the server finds the rows, the list hides the others and marks the matches in what it shows, the
+// first row found is selected, its button shows it among the rows around it, and Escape in the box lists every row
+// again; both keep the row selected.
+test('the transcript dialog searches its rows and marks the matches', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const rows = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10 }, { i: 1, at: 1, kind: 'reply', summary: 'Second <b>', tokens: 20 }];
+  const answer = (url) => {
+    const q = new URL(url, 'http://x').searchParams;
+    if (q.has('q')) return { file: 'fixture-exact', version: 1, total: 2, hits: q.get('q') === 'ond <' ? [1] : [] };
+    if (q.has('entry')) return { summary: 'row', sections: [{ label: 'Text', tokens: 1, text: 'text of ' + rows[q.get('entry')].summary }] };
+    return { file: 'fixture-exact', version: 1, total: 2, rows };
+  };
+  const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
+  const inserted = [];
+  p.el('tlist').insertBefore = (el) => {
+    const cls = new Set(String(el.className).split(' '));
+    el.classList = { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) };
+    el.missing = () => cls.has('miss');
+    inserted.push(el);
+  };
+  p.el('tlist').querySelectorAll = () => inserted;
+  const settle = () => new Promise((r) => setImmediate(r));
+  await settle();
+  const find = p.el('tfind'), type = async (text) => { find.value = text; find.oninput(); p.fire('flush'); await settle(); await settle(); };
+  assert.equal(p.el('tctx').hidden, true, 'no search: no button');
+
+  await type('ond <');
+  assert.deepEqual(p.errors.map(String), []);
+  assert.ok(p.fetched.includes('/transcript?q=ond%20%3C'), 'the server searches');
+  assert.deepEqual(inserted.map((el) => el.missing()), [true, false], 'only the row found is listed');
+  assert.match(inserted[1].innerHTML, /<span class="t">Sec<mark>ond &lt;<\/mark>b&gt;<\/span>/, 'its match marked in the list, escaped');
+  assert.match(String(p.el('tview').innerHTML), /text of Sec<mark>ond &lt;<\/mark>b&gt;/, 'selected, its match marked in the pane');
+  assert.equal(p.el('tnote').textContent, '1 of 2 rows');
+  p.fire('keydown', { key: 'Enter', target: find, preventDefault() {} });
+  assert.deepEqual(p.errors.map(String), []);
+  assert.equal(p.el('tctx').hidden, false, 'a row found selected: its button');
+
+  p.el('tctx').onclick();
+  await settle();
+  assert.equal(find.value, '', 'the search cleared');
+  assert.deepEqual(inserted.map((el) => el.missing()), [false, false], 'every row listed');
+  assert.doesNotMatch(inserted[1].innerHTML, /<mark>/);
+  assert.match(String(p.el('tview').innerHTML), /text of Second &lt;b&gt;/, 'the row found still selected, unmarked');
+  assert.equal(p.el('tctx').hidden, true);
+  assert.equal(p.el('tnote').textContent, '2 rows');
+
+  await type('ond <');
+
+  p.fire('keydown', { key: 'Escape', target: find, preventDefault() {} });
+  await settle();
+  assert.equal(p.el('tdlg').hidden, false, 'Escape in a box with text clears it, not the dialog');
+  assert.deepEqual(inserted.map((el) => el.missing()), [false, false]);
+  assert.doesNotMatch(inserted[1].innerHTML, /<mark>/);
+  assert.equal(p.el('tnote').textContent, '2 rows');
 });
 
 // The dialog keeps up with its transcript: it starts over for another one (after /clear), fetches the rows it shows
@@ -801,6 +896,8 @@ test('the transcript dialog starts over after /clear, refreshes rebuilt rows, an
   const summaries = () => inserted.map(summary);
   await settle();
   assert.deepEqual(summaries(), ['A0', 'A1']);
+  p.fire('keydown', { key: 'ArrowUp', target: {}, preventDefault() {} }); // the first row selected
+  await settle();
 
   // Rebuilt: the same rows, now the first with a link to the agent it started, and one more.
   state = { file: 'a', version: 2, rows: [row(0, 'A0', { kind: 'call', agent: 'a1' }), row(1, 'A1'), row(2, 'A2')] };
