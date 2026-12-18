@@ -138,7 +138,7 @@ test('the recorded first request explains the whole start of the context', () =>
 
 test('the start split names the Claude Code version and raises no warning when every section is found', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  assert.match(data.header.at(-1), /start split from the first request \(Claude Code 2\.1\.341\)/);
+  assert.equal(data.header.at(-1), 'Claude Code 2.1.341');
   assert.match(data.headerNotes[data.header.at(-1)], /first request it sent/, 'the header item explains itself on hover');
   assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'));
 });

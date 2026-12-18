@@ -2110,10 +2110,10 @@ exports[`live session with API usage (exact split) 1`] = `
 exports[`live session with a recorded first request (start split from api-request-shape) 1`] = `
 {
   "header": [
-    "start split from the first request (Claude Code 2.1.341)"
+    "Claude Code 2.1.341"
   ],
   "headerNotes": {
-    "start split from the first request (Claude Code 2.1.341)": "How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate."
+    "Claude Code 2.1.341": "The version of Claude Code that sent the first request, which the start is split from. How the context you started with is divided up. Claude Code saved the first request it sent, so each part (system prompt, tools, skills, memory files and so on) is measured from what was actually sent. The total is exact; the split between the parts is a close estimate."
   },
   "usage": "30k / 200k (15%)",
   "asOf": "exact, last reply at 09:02 AM",
@@ -4325,7 +4325,7 @@ exports[`saved interactive /context output 1`] = `
 
 exports[`summary of a live session with a recorded first request 1`] = `
 # Context treemap
-fixture-model · high effort · 30k / 200k (15%) · exact, last reply at 09:02 AM · start split from the first request (Claude Code 2.1.341)
+fixture-model · high effort · 30k / 200k (15%) · exact, last reply at 09:02 AM · Claude Code 2.1.341
 Sizes are tokens unless a section says otherwise.
 
 ## Categories

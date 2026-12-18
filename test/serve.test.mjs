@@ -288,7 +288,7 @@ test('after /clear, a session with a recorded first request needs no note about 
       sessions: [{ type: 'claude_code_session', id: 'fixture-request', via: 'clear' }] }) + lines.join(''));
     const model = await events.next();
     assert.ok(existsSync(statePathOf('fixture-cleared')), 'the server switched to the new session');
-    assert.ok(model.header.some((h) => h.startsWith('start split from the first request')), model.header.join(' | '));
+    assert.ok(model.header.some((h) => h.startsWith('Claude Code ')), model.header.join(' | '));
     assert.ok(!model.header.some((h) => h.includes('/clear')), model.header.join(' | '));
     assert.equal((await get(url + 'summary')).status, 200);
     events.close();

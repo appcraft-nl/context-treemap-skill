@@ -549,12 +549,13 @@ export function buildData(live, inputs) {
   /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
-  const startSplit = live?.start && 'start split from the first request' + (live.startInfo.version ? ' (Claude Code ' + live.startInfo.version + ')' : '');
+  // The version of Claude Code that sent the first request the start is split from; its hover says so.
+  const startSplit = live?.start && (live.startInfo.version ? 'Claude Code ' + live.startInfo.version : 'start split from the first request');
   // The model, its effort and the session's status are in the picker; the header has what else describes the figures.
   const data = {
     header: live ? [...(inputs.earlier ? ['earlier session, not live'] : []), ...(startSplit ? [startSplit] : []), ...drift.map((d) => d.text)] : [fresh ? 'fresh session' : 'saved /context output'],
     // Hover text for header items, by their text; not in the summary.
-    headerNotes: { ...(startSplit && { [startSplit]: NOTES.startSplit }) },
+    headerNotes: { ...(startSplit && { [startSplit]: (live.startInfo.version ? 'The version of Claude Code that sent the first request, which the start is split from. ' : '') + NOTES.startSplit }) },
     // The used total and the window, shown over the sidebar's context bar rather than in the header.
     usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + pct(used, windowSize) + ')' : meta.Tokens,
     asOf: live?.time ? (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time) : '',

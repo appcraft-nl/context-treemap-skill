@@ -13,7 +13,7 @@ exports[`--serve follows the session that /clear starts 2`] = `
 
 exports[`--serve lists subagents as they start, and serves each one's own model and content 1`] = `
 [
-  "start split from the first request (Claude Code 2.1.341)"
+  "Claude Code 2.1.341"
 ]
 `;
 
