@@ -170,22 +170,45 @@ test('a hidden page closes its stream and pings, and connects again when shown',
   assert.deepEqual(p.errors.map(String), []);
 });
 
-// A stream that drops while the server hands over reconnects by itself. When the server is gone (it stopped while the
-// page was frozen in the background, say), the page stops trying and says how to get a new one.
+// A stream that drops while the server hands over reconnects by itself. A run that replaces the server starts the new
+// one before it listens, which can take a minute (`claude -p /context`): a page whose server doesn't answer keeps
+// trying that long. When the server is still gone (it stopped while the page was frozen in the background, say), the
+// page stops trying and says how to get a new one.
 test('a page whose server stopped says so, and one whose server answers keeps reconnecting', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const tick = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
   for (const [up, text] of [[false, 'stopped: run /context-treemap again'], [true, 'reconnecting']]) {
     const p = loadPage(data, { live: true, fetch: (url) => (url === '/alive' && up ? {} : null) });
     const label = {};
     p.el('live').querySelector = () => label;
     p.streams[0].onopen();
     p.streams[0].onerror();
-    await new Promise((r) => setImmediate(r));
-    p.fire('none'); await new Promise((r) => setImmediate(r)); // the wait before it asks the server
+    await tick();
+    p.fire('none'); await tick(); // the wait before it asks the server
+    assert.equal(label.textContent, 'reconnecting', 'a server that may be starting: it keeps trying');
+    assert.notEqual(p.streams[0].closed, true);
+    p.elapse(); await tick(); // the longest a new server takes to start
     assert.equal(label.textContent, text, up ? 'the server answers' : 'the server is gone');
     assert.equal(p.streams[0].closed === true, !up, up ? 'it keeps reconnecting' : 'it stops trying');
     assert.deepEqual(p.errors.map(String), []);
   }
+});
+
+// The stream reconnects to the server that replaced the old one: no more asking, and the page is live again.
+test('a page whose server is replaced is live again once the new one listens', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const tick = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+  const p = loadPage(data, { live: true, fetch: () => null });
+  const label = {};
+  p.el('live').querySelector = () => label;
+  p.streams[0].onopen();
+  p.streams[0].onerror();
+  await tick(); p.fire('none'); await tick();
+  p.streams[0].readyState = 1; p.streams[0].onopen(); // the new server listens
+  p.elapse(); await tick();
+  assert.equal(label.textContent, 'live');
+  assert.notEqual(p.streams[0].closed, true);
+  assert.deepEqual(p.errors.map(String), []);
 });
 
 test('the content dialog orders entries by size and navigates them in that order', async () => {
@@ -541,6 +564,16 @@ test('the transcript dialog draws again only what changed', async () => {
   await update('3');
   assert.deepEqual(drawn(), ['row 0', 'row 1', 'row 2', 'pane'], 'from the first changed on; the selected row changed: the pane too');
   assert.match(String(p.el('tview').innerHTML), /data-agent="a1"/);
+
+  // A changed row that is the new largest, or the largest that shrank: every bar is scaled to the largest now.
+  const widths = () => inserted.map((el) => Number(/width:([\d.]+)%/.exec(el.innerHTML)?.[1]));
+  state = { version: 4, changed: 2, rows: [row(0, { kind: 'call', agent: 'a1' }), row(1), row(2, { tokens: 50 })] };
+  await update('4');
+  assert.deepEqual(drawn(), ['row 0', 'row 1', 'row 2'], 'a new largest: every row');
+  assert.deepEqual(widths(), [20, 20, 100]);
+  state = { version: 5, changed: 2, rows: [row(0, { kind: 'call', agent: 'a1' }), row(1), row(2, { tokens: 5 })] };
+  await update('5');
+  assert.deepEqual(widths(), [100, 100, 50], 'the largest shrank');
   assert.deepEqual(p.errors.map(String), []);
 });
 

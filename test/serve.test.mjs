@@ -315,6 +315,9 @@ test('a run does not open another tab for a server whose page is open', async ()
       writeFileSync(statePath, JSON.stringify({ ...state(), key: JSON.stringify(['0'.repeat(40), ...key.slice(1)]) }));
       assert.match(cli.stderr('--no-open', '--history', 'none'), OPEN, 'replaced');
     } finally { sub.close(); }
+    assert.doesNotMatch(cli.stderr('--no-open', '--history', 'none'), OPEN, 'the page gone: a tab');
+    assert.equal((await get(url + 'ping')).status, 204); // a hidden page, which pings instead of keeping its stream
+    assert.match(cli.stderr('--no-open', '--history', 'none'), OPEN, 'a hidden page');
   } finally {
     cleanup();
   }
@@ -446,14 +449,21 @@ test('after /clear, a server that hands over to a changed script keeps following
   }
 });
 
+// A page's transcript rows came with the old server's version: the new server's versions are later, so it fetches
+// them all again rather than be told none changed.
 test('other arguments replace the server on the same port', async () => {
   const { state, cli, cleanup } = sandbox();
   const pid = () => state().pid;
+  const transcript = async (url, q) => JSON.parse((await get(url + 'transcript?from=0&limit=1' + q)).body);
   try {
     const url = cli('--no-open', '--history', 'none').split('\n')[0];
-    const before = pid();
+    const before = pid(), { version } = await transcript(url, '');
     assert.equal(cli('--no-open', '--history', 'project').split('\n')[0], url);
     assert.notEqual(pid(), before, 'a new server process');
+    const after = await transcript(url, '&since=' + version);
+    assert.ok(after.version > version, 'a later version');
+    assert.equal(after.changed, 0, 'every row to fetch again');
+    assert.equal((await transcript(url, '&since=' + (after.version + 1))).changed, 0, 'a version it never had: the same');
   } finally {
     cleanup();
   }

@@ -136,7 +136,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   /** @type {WeakMap<object, Timeline>} */
   const timelines = new WeakMap();
   const CHANGES_KEPT = 200;
-  let builds = 0;
+  // Versions count on from the time the server started, so those of a server that replaces this one come later: its
+  // pages, which keep the rows they have, fetch them all again (changedSince).
+  let builds = Date.now();
   /** @param {{ live: Live, inputs: Inputs }} s */
   function timelineOf({ live: shown, inputs: { tx: shownTx, agents } }) {
     const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries), ids = agents.map((a) => a.agent.toolUseId + ':' + a.agent.id).join('|');
@@ -157,12 +159,12 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     return { ...t, file: basename(/** @type {string} */ (shownTx.file), '.jsonl') };
   }
   // The first row of the build a page has (`since`) that changed: the rows' count when none did, 0 for a build this
-  // timeline doesn't know (an older transcript's, or one past the changes kept).
+  // timeline doesn't know (an older transcript's, one past the changes kept, or another server's).
   /**
    * @param {Timeline} t
    * @param {number} since
    */
-  const changedSince = (t, since) => (since < t.known ? 0
+  const changedSince = (t, since) => (since < t.known || since > t.version ? 0
     : t.changes.reduce((first, [version, from]) => (version > since ? Math.min(first, from) : first), t.rows.rows.length));
   // The subagent a call started, by the call's id, among a view's agents.
   /**
@@ -188,8 +190,8 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
     const url = new URL(/** @type {string} */ (req.url), 'http://localhost'), path = url.pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
-    else if (path === '/summary') { // with the number of open pages (their streams), so a run doesn't open another tab
-      res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8', [OPEN_PAGES]: String(clients.size) }).end(summary(data));
+    else if (path === '/summary') { // with the number of open pages, so a run doesn't open another tab
+      res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8', [OPEN_PAGES]: String(openPages()) }).end(summary(data));
     }
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &session=, &agent=: of that view
       const q = url.searchParams, shown = source(viewAt(q));
@@ -261,6 +263,10 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   // the page is shown again.
   // Each change in the number of open streams goes to the log: a browser allows only 6 connections to a host.
   let streamsSeen = 0, lastPing = -Infinity;
+  // The open pages: their streams, and hidden pages, which ping every 3 minutes instead (PING_MS in client.js; a
+  // hidden page's timers may run a minute late). Pings don't say which page sent them: those count as one.
+  const PINGED_MS = 7 * 60e3;
+  const openPages = () => clients.size + (Date.now() - lastPing < PINGED_MS ? 1 : 0);
   function keepAlive() {
     if (clients.size !== streamsSeen) console.error(new Date().toISOString() + ' open streams: ' + (streamsSeen = clients.size));
     clearTimeout(idle);

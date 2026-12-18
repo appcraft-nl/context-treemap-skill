@@ -385,8 +385,10 @@ function liveIndicator(state) {
   label.textContent = state === 'live' && shownSession ? 'not live' : state === 'stopped' ? 'stopped: run /context-treemap again' : state;
 }
 // How long a dropped stream retries before the page asks whether the server is still there: a server that hands over
-// to a new one (see handOver in server.mjs) is back within a few seconds.
-const RETRY_MS = 5e3;
+// to a new one (see handOver in server.mjs) is back within a few seconds. A run that replaces the server (other
+// arguments, --fresh) stops the old one before the new one listens, which may first run `claude -p /context` (10–60s):
+// a server that doesn't answer gets START_MS more before the page gives up on it.
+const RETRY_MS = 5e3, START_MS = 120e3;
 function connect() {
   if (!LIVE) return;
   events?.close(); events = null; stopped = false;
@@ -402,13 +404,17 @@ function connect() {
     liveIndicator('reconnecting');
     if (stream.readyState === EventSource.CLOSED && shownView()) return showView(null, null);
     // Still not back: if the server doesn't answer /alive either (unlike /ping, it doesn't keep the server running), it
-    // stopped (it may have while the page was frozen in the background), and the page stops trying.
+    // stopped (it may have while the page was frozen in the background), or a new one is starting. Still no answer
+    // START_MS later: the page stops trying.
     const back = () => stream.readyState === EventSource.OPEN || events !== stream;
-    setTimeout(async () => {
+    /** @param {boolean} last */
+    const check = async (last) => {
       if (back() || await fetchText('/alive') != null || back()) return;
+      if (!last) return void setTimeout(() => check(true), START_MS);
       stream.close(); events = null; stopped = true;
       liveIndicator('stopped');
-    }, RETRY_MS);
+    };
+    setTimeout(() => check(false), RETRY_MS);
   };
   stream.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
   stream.addEventListener('details', (e) => {

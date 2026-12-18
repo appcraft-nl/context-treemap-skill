@@ -174,9 +174,9 @@ async function refetchRows(s, first) {
     if (!page || s !== transcriptState) return;
     for (const row of page.rows) if (row.i < s.rows.length) s.rows[row.i] = row;
   }
-  const max = Math.max(1, ...s.rows.map((r) => r.tokens));
-  redrawRows(s, max === s.max ? first : 0); // a new largest: the bars of every row
-  s.max = max;
+  const max = Math.max(1, ...s.rows.map((r) => r.tokens)), rescaled = max !== s.max;
+  s.max = max; // before drawing: rowHtml scales the bars to it
+  redrawRows(s, rescaled ? 0 : first); // another largest: the bars of every row
   if (s.sel != null && JSON.stringify(s.rows[s.sel]) !== selected) showSelected(s);
 }
 // The rows of the list from row `first` on drawn again (their chips, sizes and bars).
