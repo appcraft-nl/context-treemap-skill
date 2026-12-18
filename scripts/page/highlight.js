@@ -19,13 +19,15 @@ const hlWords = (s) => '\\b(?:' + s.replace(/ /g, '|') + ')\\b';
 /**
  * A tokenizer: one pattern, a named group per kind, the first that matches at a place wins.
  * @param {[string, string | undefined][]} parts
+ * @param {string} [flags] 'gmi' for a language whose keywords are in any case
  */
-const hlPattern = (parts) => new RegExp(parts.filter(([, s]) => s).map(([k, s]) => '(?<' + k + '>' + s + ')').join('|'), 'gm');
+const hlPattern = (parts, flags = 'gm') => new RegExp(parts.filter(([, s]) => s).map(([k, s]) => '(?<' + k + '>' + s + ')').join('|'), flags);
 /**
  * A programming language's: line numbers, comments, strings, numbers, keywords.
- * @param {{ com?: RegExp, str?: string, num?: false, kw?: string }} d
+ * @param {{ com?: RegExp, str?: string, num?: false, kw?: string, flags?: string }} d
  */
-const hlLang = (d) => hlPattern([['gut', HL_GUT], ['com', d.com?.source], ['str', d.str ?? HL_STR], ['num', d.num === false ? undefined : HL_NUM], ['kw', d.kw]]);
+const hlLang = (d) => hlPattern([['gut', HL_GUT], ['com', d.com?.source], ['str', d.str ?? HL_STR], ['num', d.num === false ? undefined : HL_NUM],
+  ['kw', d.kw]], d.flags);
 /** @type {Record<string, RegExp>} */
 const HL_LANGS = {
   // JavaScript, TypeScript, Java, C#, C, C++, Go, Rust, Swift, Kotlin, PHP: one set of keywords, preprocessor lines, annotations.
@@ -38,6 +40,18 @@ const HL_LANGS = {
     + /|^[ \t]*#[ \t]*(?:include|define|undef|ifn?def|if|elif|else|endif|pragma)\b|@[A-Za-z]\w*/.source }),
   py: hlLang({ com: /#.*/, str: /"""[\s\S]*?"""|'''[\s\S]*?'''|/.source + HL_STR, kw: hlWords('and as assert async await break class continue def del'
     + ' elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield') }),
+  // Ruby: =begin…=end blocks, and symbols and key: labels as strings.
+  rb: hlLang({ com: /#.*|^=begin[\s\S]*?^=end/, str: HL_STR + /|(?<![\w:]):[A-Za-z_]\w*[?!]?|\b[A-Za-z_]\w*:(?=\s)/.source, kw: hlWords('alias and'
+    + ' attr_accessor attr_reader attr_writer begin break case class def defined do else elsif end ensure extend false for if in include lambda loop'
+    + ' module next nil not or private proc protected public puts raise redo require require_relative rescue retry return self super then true'
+    + ' undef unless until when while yield') }),
+  // SQL: keywords (and common types and functions) in any case, '' inside a string.
+  sql: hlLang({ com: /--.*|\/\*[\s\S]*?\*\//, str: /'(?:[^']|'')*'|"[^"\n]*"|`[^`\n]*`/.source, flags: 'gmi', kw: hlWords('all alter and as asc'
+    + ' autoincrement avg begin between bigint blob boolean by cascade case cast char check coalesce commit constraint count create cross database'
+    + ' date default delete desc distinct drop else end except exists false foreign from full grant group having if ilike in index inner insert'
+    + ' integer intersect into is join key left like limit max min not null numeric offset on or order outer pragma primary real recursive'
+    + ' references replace returning revoke right rollback schema select serial set sum table text then timestamp transaction trigger true union'
+    + ' unique update using values varchar view when where with') }),
   sh: hlLang({ com: /(?<!\S)#.*/, kw: hlWords('case do done elif else esac export fi for function if in local readonly return then until while') }),
   json: hlLang({ kw: hlWords('true false null') }),
   conf: hlLang({ com: /(?<!\S)#.*/, kw: hlWords('true false null') }),
@@ -59,13 +73,20 @@ const HL_LANGS = {
     ['kw', /<\/?[A-Za-z][\w:-]*(?:\s[^<>\n]*)?\/?>/.source]]),
 };
 const HL_DIFF_HEAD = /^(?:diff --git |@@ .* @@|\+\+\+ |--- )/m;
-// Lines that give a language away, for a text that does not name its own: the language with the most is the text's.
+// What prose quotes: code fences and inline code. Telltales in them say nothing about the text around them.
+const HL_QUOTED = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[ \t]*$|`[^`\n]+`/gm;
+// Lines that give a language away, for a text that does not name its own: the language with the most is the text's
+// (a language may have several patterns, as SQL has one with its case ignored and one without). A line that ends in
+// `;` is no telltale when it is a Markdown list item.
 /** @type {[string, RegExp][]} */
 const HL_GUESS = [
   ['py', /^[ \t]*(?:def|class) \w+.*:[ \t]*$|^[ \t]*(?:from [\w.]+ )?import [\w., ]+$|\bself\.\w|^[ \t]*(?:elif|except)\b|\bprint\(/gm],
-  ['c', new RegExp(/\b(?:const|let|var) \w+ =|=>|\bfunction\b|;[ \t]*$|\b(?:document|window|location|console|JSON|Math|Object|Array|Promise|navigator)\.\w/
-    .source + /|\bawait \w|\b(?:public|private|static) \w+ \w+|^[ \t]*#include\b|\bstd::|\b(?:func|fn) \w+\(/.source, 'gm')],
+  ['c', new RegExp(/\b(?:const|let|var) \w+ =|=>|\bfunction\s*\w*\s*\(|^(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[^\n]*;[ \t]*$|\b(?:document|window|location|console|JSON|Math|Object|Array|Promise|navigator)\.\w/
+    .source + /|\bawait \w|\b(?:public|private|protected|static)\s+[\w<>\[\], ]+\s+\w+\s*[(;=]|^[ \t]*#include\b|\bstd::|\bfn \w+\(|\bfunc\s*(?:\([^)\n]*\)\s*)?\w+\(|\b\w+ := /.source, 'gm')],
   ['log', /^[ \t]*(?:✔|✓|✖|✗|×|ℹ|ok \d+|not ok \d+|PASS\b|FAIL\b)|^[ \t]+at \S.*:\d+:\d+\)?$|\b\d+ (?:passed|failed)\b|^Exit code \d+|\b(?:PASSED|FAILED)\b|\(node:\d+\) \w*Warning/gm],
+  ['rb', /^[ \t]*(?:def \w+[?!]?(?:\(.*\))?[ \t]*$|class \w+(?: < [\w:]+)?[ \t]*$|module \w+|end$|require(?:_relative)? ['"]|puts\b|attr_(?:accessor|reader|writer)\b)|\bdo \|[\w, ]+\||\.each\b/gm],
+  ['sql', /^[ \t]*(?:select\s|insert\s+into\b|update\s+\w+\s+set\b|delete\s+from\b|create\s+(?:table|(?:unique\s+)?index|view|trigger)\b|alter\s+table\b|drop\s+(?:table|index|view)\b)/gmi],
+  ['sql', /\b(?:FROM|JOIN) \w+|\bWHERE\b|\bGROUP BY\b|\bORDER BY\b|\bVALUES\s*\(|\bLIMIT \d+/gm],
   ['sh', /^[ \t]*(?:\$ )?(?:cd|ls|git|npm|npx|pnpm|node|python3?|echo|export|grep|sed|awk|cat|curl|mkdir|rm|cp|mv|chmod|brew|docker) |\|[ \t]*(?:grep|head|tail|sed|awk|xargs|wc|sort|jq)\b|^[ \t]*(?:fi|done|esac)$|\bthen$/gm],
 ];
 // A file extension, file name or fence language, as one of the languages above.
@@ -73,6 +94,8 @@ const HL_GUESS = [
 const HL_ALIAS = Object.assign(Object.create(null), {
   ...Object.fromEntries(('js mjs cjs jsx ts tsx mts cts javascript typescript java c h cc cpp cxx hpp hh cs csharp go rs rust swift kt kts scala php dart')
     .split(' ').map((x) => [x, 'c'])),
+  rb: 'rb', ruby: 'rb', rake: 'rb', gemspec: 'rb', ru: 'rb', gemfile: 'rb', rakefile: 'rb', podfile: 'rb',
+  sql: 'sql', psql: 'sql', pgsql: 'sql', mysql: 'sql', sqlite: 'sql', plsql: 'sql',
   py: 'py', python: 'py', sh: 'sh', bash: 'sh', zsh: 'sh', shell: 'sh', console: 'sh', dockerfile: 'sh', makefile: 'sh',
   json: 'json', jsonl: 'json', jsonc: 'c', yml: 'conf', yaml: 'conf', toml: 'conf', ini: 'conf', env: 'conf',
   css: 'css', scss: 'css', html: 'html', htm: 'html', xml: 'html', xsd: 'html', xsl: 'html', plist: 'html', csproj: 'html', svg: 'html',
@@ -112,16 +135,17 @@ function bareLang(text) {
 /**
  * The language whose telltale lines `text` has most of, if it has enough of them.
  * @param {string} text
- * @param {boolean} sure several telltales, for a whole text (often prose); else one, for an argument that holds code
+ * @param {boolean} sure several telltales outside what it quotes, for a whole text (often prose); else one, for an
+ *   argument that holds code
  */
 function guessLang(text, sure) {
+  const own = sure ? text.replace(HL_QUOTED, '') : text;
+  /** @type {Record<string, number>} */
+  const count = {};
+  for (const [lang, re] of HL_GUESS) for (const _ of own.matchAll(re)) count[lang] = (count[lang] ?? 0) + 1;
   let best = null, top = 0;
-  for (const [lang, re] of HL_GUESS) {
-    let n = 0;
-    for (const _ of text.matchAll(re)) n++;
-    if (n > top) { best = lang; top = n; }
-  }
-  return top >= (sure ? Math.max(3, text.split('\n').length / 8) : 1) ? best : null;
+  for (const [lang, n] of Object.entries(count)) if (n > top) { best = lang; top = n; }
+  return top >= (sure ? Math.max(2, text.split('\n').length / 8) : 1) ? best : null;
 }
 // A file's language, by its extension or, without one, its name (Dockerfile, Makefile).
 /** @param {unknown} path */
@@ -136,7 +160,7 @@ function langOf(path) {
 // arguments are prose.
 /** @type {Record<string, [string | null, string?]>} */
 const HL_ARGS = Object.assign(Object.create(null), { command: ['sh'], content: [null], new_source: [null], old_string: [null, 'del'],
-  new_string: [null, 'add'], text: ['code'], code: ['code'], script: ['code'], expression: ['code'], function: ['code'] });
+  new_string: [null, 'add'], text: ['code'], code: ['code'], sql: ['code'], script: ['code'], expression: ['code'], function: ['code'] });
 /**
  * @param {string} key
  * @param {unknown} path the call's file_path

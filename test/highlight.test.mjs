@@ -53,6 +53,32 @@ test('Java, C# and C++: their keywords, preprocessor lines and annotations', () 
     [['kw', '#include'], ['kw', '@Override'], ['kw', 'public'], ['kw', 'sealed'], ['kw', 'class'], ['kw', 'string'], ['kw', 'int'], ['num', '0']]);
 });
 
+test('SQL: keywords in any case, -- comments, strings with doubled quotes', () => {
+  assert.deepEqual(shown("SELECT name, COUNT(*) FROM users -- all\nwhere id = 'it''s' AND n > 2;", 'sql'),
+    [['kw', 'SELECT'], ['kw', 'COUNT'], ['kw', 'FROM'], ['com', '-- all'], ['kw', 'where'], ['str', "'it''s'"], ['kw', 'AND'], ['num', '2']]);
+});
+
+test('Ruby: keywords, # and =begin comments, symbols and key: labels', () => {
+  assert.deepEqual(shown("require 'json'\nclass Foo < Bar # base\n  def run(items)\n    items.each do |i| puts :done, key: 1 end\n  end\nend\n=begin\nx\n=end", 'rb'),
+    [['kw', 'require'], ['str', "'json'"], ['kw', 'class'], ['com', '# base'], ['kw', 'def'], ['kw', 'do'], ['kw', 'puts'], ['str', ':done'],
+      ['str', 'key:'], ['num', '1'], ['kw', 'end'], ['kw', 'end'], ['kw', 'end'], ['com', '=begin\nx\n=end']]);
+});
+
+test('SQL and Ruby are guessed from their telltale lines', () => {
+  assert.deepEqual(shown('SELECT id\nFROM users\nWHERE id = 1\nORDER BY id;', 'auto'),
+    [['kw', 'SELECT'], ['kw', 'FROM'], ['kw', 'WHERE'], ['num', '1'], ['kw', 'ORDER'], ['kw', 'BY']]);
+  assert.deepEqual(shown("require 'json'\n\nclass Foo\n  def run\n    puts 'hi'\n  end\nend", 'auto'),
+    [['kw', 'require'], ['str', "'json'"], ['kw', 'class'], ['kw', 'def'], ['kw', 'puts'], ['str', "'hi'"], ['kw', 'end'], ['kw', 'end']]);
+  assert.deepEqual(shown('select:Read,Edit', 'code'), []);
+  // Prose that quotes code, in backticks or fences, is still prose: what it quotes is coloured, not the prose.
+  assert.deepEqual(shown('Changes:\n- the list is built once;\n- reminders show as system;\n- a row stays blank;\n- one picker;', 'auto').map(([k]) => k), ['mk', 'mk', 'mk', 'mk']);
+  assert.equal(hl.guessLang('A new function, in the module.\nStatic mode does not follow it.\nThe public api changed a lot.\nA function for each.', true), null);
+  assert.equal(hl.guessLang('public static void main(String[] args) {\n  int n = f();\n}', false), 'c');
+  assert.equal(hl.guessLang('func (s *Store) User(id int) (*User, error) {\n\tq := `SELECT name FROM users WHERE id = ?`\n\trow := s.db.QueryRow(q, id)\n\treturn scan(row)\n}', true), 'c');
+  const reply = 'Done. Lines with `✔` are green, `1 failed` red:\n- `const a = 1;`\n- `x => y`;\n- `✖ fail`\n```js\nlet b = 2;\nconst c = d => e;\n```';
+  assert.deepEqual(shown(reply, 'auto').map(([k]) => k), ['code', 'code', 'mk', 'code', 'mk', 'code', 'mk', 'code', 'kw', 'num', 'kw']);
+});
+
 test('guessing: code in an argument from one telltale, a whole text from several', () => {
   assert.deepEqual(shown("location.reload(); 'ok'", 'code'), [['str', "'ok'"]]);
   assert.deepEqual(shown('hello world', 'code'), []);
@@ -69,6 +95,8 @@ test('a file\'s language comes from its extension', () => {
   assert.equal(hl.langOf('/w/run.SH'), 'sh');
   assert.equal(hl.langOf('/w/README.md'), 'md');
   assert.equal(hl.langOf('/w/notes.txt'), null);
+  assert.equal(hl.langOf('/w/db/schema.SQL'), 'sql');
+  assert.equal(hl.langOf('/w/Gemfile'), 'rb');
   assert.equal(hl.langOf(undefined), null);
 });
 
@@ -78,6 +106,7 @@ test('a <pre> says what it holds: a call\'s arguments by their name and file, a 
   assert.equal(hl.argAttrs('new_string', '/w/a.txt'), ' data-hl="auto" data-tint="add"');
   assert.equal(hl.argAttrs('description', '/w/a.py'), '');
   assert.equal(hl.argAttrs('text', undefined), ' data-hl="code"');
+  assert.equal(hl.argAttrs('sql', undefined), ' data-hl="code"');
   assert.equal(hl.textAttrs('/w/a.go'), ' data-hl="c"');
   assert.equal(hl.textAttrs(undefined), ' data-hl="auto"');
 });
