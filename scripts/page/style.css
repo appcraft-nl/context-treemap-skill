@@ -55,9 +55,8 @@
   :is(#dlg, #tdlg) .box { width:min(1600px, 95vw); height:90vh; background:var(--panel); border:1px solid var(--line); border-radius:8px;
               display:grid; grid-template-rows:auto 1fr; overflow:hidden; box-shadow:0 20px 60px #000c; }
   :is(#dlg, #tdlg) .dhead { display:flex; gap:16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
-  :is(#dlg, #tdlg) .dhead h3 { margin:0; font-size:14px; word-break:break-all; }
+  :is(#dlg, #tdlg) .dhead h2 { margin:0; font-size:14px; word-break:break-all; }
   :is(#dlg, #tdlg) .dhead label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
-  :is(#dlg, #tdlg) .dhead select { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
   :is(#dlg, #tdlg) .close { font-size:20px; padding:0 2px; margin-left:auto; }
   :is(#dlg, #tdlg) .cols { display:grid; grid-template-columns:minmax(280px, 30%) 1fr; min-height:0; }
   :is(#dlist, #tlist) { overflow:auto; border-right:1px solid var(--line); }
@@ -67,18 +66,15 @@
   :is(#dlist, #tlist) .item.err .s { color:#f29b9b; }
   :is(#dlist, #tlist) .item .m { color:var(--dim); font-size:11px; } :is(#dlist, #tlist) .item .v { color:var(--dim); font-variant-numeric:tabular-nums; font-size:12px; }
   :is(#dview, #tview) { overflow:auto; padding:12px 16px 20px; min-width:0; }
-  :is(#dview, #tview) h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 6px; }
-  :is(#dview, #tview) h4:first-of-type { margin-top:4px; }
+  :is(#dview, #tview) h3 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 6px; }
+  :is(#dview, #tview) h3:first-of-type { margin-top:4px; }
   :is(#dview, #tview) .sum { font:12px ui-monospace, monospace; color:var(--dim); word-break:break-all; margin:0 0 4px; }
   :is(#dview, #tview) pre { font:12px/1.5 ui-monospace, monospace; margin:0; padding:8px 10px; background:#14171d; border:1px solid var(--line);
                border-radius:4px; white-space:pre; overflow:auto; tab-size:4; }
   :is(#dlg.wrap #dview, #tdlg.wrap #tview) pre { white-space:pre-wrap; word-break:break-word; }
   :is(#dview, #tview) img.shot { display:block; max-width:100%; max-height:480px; margin:0 0 6px; border:1px solid var(--line); border-radius:4px; background:#fff; }
-  :is(#dview, #tview) .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; }
-  :is(#dview, #tview) .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:5px; }
-  #tview .kv { grid-template-columns:1fr; gap:2px; } /* labels above their fields, which start at the left */
-  #tview .kv code { padding-top:4px; }
-  #dview .kv pre { padding:4px 8px; }
+  :is(#dview, #tview) .kv { display:grid; grid-template-columns:minmax(0, 1fr); gap:2px; align-items:start; }
+  :is(#dview, #tview) .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:4px; }
   /* syntax colours (highlight.js): ranges over the text, so search marks keep theirs; an edit's sides as a diff's lines */
   ::highlight(hl-kw) { color:#c792ea; } ::highlight(hl-str) { color:#a5d48a; } ::highlight(hl-num) { color:#f0a36b; }
   ::highlight(hl-com) { color:#6f7a8c; } ::highlight(hl-gut) { color:#4f5767; } ::highlight(hl-hunk) { color:#7aa2f7; }
@@ -126,6 +122,8 @@
     25%, 75% { opacity:.15; box-shadow:0 0 0 7px #6fcf8a00; }
   }
   /* the transcript dialog (transcript.js): laid out as the content dialog, each row with its kind and its tile's chip */
+  #tdlg .dhead { flex-wrap:wrap; gap:8px 12px; } #tdlg .tnav { display:flex; gap:4px; }
+  #tlist .item:focus { outline:2px solid #839de7; outline-offset:-2px; }
   #tlist .item.k-raw { display:none; } #tlist.showraw .item.k-raw { display:grid; opacity:.7; }
   #tlist #tmore { padding:8px 12px; }
   :is(#tlist, #tview) .kind { display:inline-block; font:600 10px system-ui; text-transform:uppercase; letter-spacing:.04em; color:var(--fg);
@@ -133,6 +131,7 @@
   #tlist :is(.k-prompt, .k-reply) .kind { background:#3a4256; }
   :is(#tlist, #tview) .chip { color:#fff; background:var(--c); border-radius:9px; padding:0 8px; margin-left:8px; cursor:pointer; }
   #tview .sum a.m { margin-left:10px; cursor:pointer; text-decoration:underline; }
+  #tbtn { display:inline-flex; align-items:center; gap:5px; }
   #tbtn[hidden] { display:none; }
   /* its search: rows that don't match are hidden, matches are marked, the current one brighter */
   #tlist .item.miss, #tlist.showraw .item.miss { display:none; }

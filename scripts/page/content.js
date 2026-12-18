@@ -58,10 +58,8 @@ function renderContent(v) { // the sidebar summary
 }
 
 // ---------- the dialog ----------
-const dlgEl = byId('dlg'), dsort = /** @type {HTMLSelectElement} */ (byId('dsort'));
+const dlgEl = byId('dlg');
 const dwrap = /** @type {HTMLInputElement} */ (byId('dwrap'));
-dsort.value = store('sort') === 'size' ? 'size' : 'time';
-dsort.onchange = () => { store('sort', dsort.value); if (view) renderDialog(view, true); };
 // Lines are wrapped unless turned off, in both dialogs; openDialog reads the setting.
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
 byId('dclose').onclick = () => closeDialog();
@@ -74,7 +72,7 @@ byId('dlist').addEventListener('click', (e) => {
   const r = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-item]'));
   if (r && view) select(view, Number(r.dataset.item));
 });
-const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : view.list) : []);
+const ordered = () => view?.list ? view.list.slice().sort((a, b) => b.tokens - a.tokens) : [];
 /**
  * @param {ContentView} v
  * @param {number} [item]
@@ -147,7 +145,7 @@ async function loadItem(v) {
  */
 function sectionsHtml(sections, re = null) {
   const path = sections.find((x) => x.input)?.input?.file_path;
-  return sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x, re, x.path ?? path)).join('');
+  return sections.map((x) => '<h3>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h3>' + sectionHtml(x, re, x.path ?? path)).join('');
 }
 // An item's section: a call's input as one row per argument, or a text below the images it holds; what `re` finds marked,
 // and each <pre> saying what it holds, for highlightIn (highlight.js) to colour.

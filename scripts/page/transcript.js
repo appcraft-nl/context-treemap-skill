@@ -10,12 +10,12 @@
 // The search box at the top narrows the list to the rows whose text holds what it has: `q`, and `re` that marks it in
 // the list and the pane; `hits`: the rows the server found (null while there is no search); `mark`: the pane's current
 // match (-1: its last), which Enter and Shift+Enter move, on to the next or previous row past the pane's ends.
-// `end`: the view still runs, so the dialog opens at its last row rather than its first; in any view, the selection on
-// the last row follows the rows that come after it.
+// `edge`: a pending jump to the first or last visible entry, once enough pages have loaded. The dialog opens at the
+// last row, and a selection on that row follows the rows that come after it.
 /**
  * @typedef {{ rows: TimelineRow[], total: number, loading: boolean, view: string, file: string | null, version: number,
  *   tree: PageNode | null, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>,
- *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, end: boolean }} TranscriptState
+ *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, edge: 'first' | 'last' | null }} TranscriptState
  */
 /** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[] }} TranscriptPage */
 /** @type {TranscriptState | null} */
@@ -25,12 +25,13 @@ let transcriptShown = false;
 const TRANSCRIPT_PAGE = 200;
 
 // Open or close the dialog as the hash says; another view's transcript starts over, and the same one, shown again,
-// catches up with what it gained meanwhile.
+// goes to its latest entry and catches up with what it gained meanwhile.
 /** @param {boolean} show */
 function syncTranscript(show) {
   transcriptShown = show;
   const el = byId('tdlg');
   if (!show) { el.hidden = true; return; }
+  if (el.hidden) /** @type {HTMLInputElement} */ (byId('tfind')).value = '';
   const fresh = transcriptState?.view !== shownView();
   if (fresh) resetTranscript();
   if (el.hidden) {
@@ -38,7 +39,7 @@ function syncTranscript(show) {
     // The content dialog may have changed the shared setting meanwhile.
     const wrap = /** @type {HTMLInputElement} */ (byId('twrap'));
     wrap.checked = store('wrap') !== '0'; el.classList.toggle('wrap', wrap.checked);
-    if (!fresh) refreshTranscript();
+    if (!fresh && transcriptState) { jumpTranscriptEdge(transcriptState, 'last'); refreshTranscript(); }
   }
 }
 function resetTranscript() {
@@ -51,7 +52,7 @@ function resetTranscript() {
     rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, tree, max: 1, sel: null, shown: null, cache: new Map(),
     // The marker at the end of the list in view: the next page.
     more: new IntersectionObserver((xs) => { if (xs.some((x) => x.isIntersecting)) loadRows(s); }, { root: list, rootMargin: '400px' }),
-    q: '', re: null, hits: null, mark: 0, end: !viewFinished(),
+    q: '', re: null, hits: null, mark: 0, edge: 'last',
   };
   s.more.observe(byId('tmore'));
   contextButton(s);
@@ -73,7 +74,22 @@ const listedRows = (s) => s.rows.filter((r) => (rawShown() || r.kind !== 'raw') 
 const onLastRow = (s) => s.sel != null && s.rows.length >= s.total && listedRows(s).at(-1)?.i === s.sel;
 /** @param {TranscriptState} s */
 function selectLast(s) { const last = listedRows(s).at(-1); if (last && last.i !== s.sel) selectRow(s, last.i); }
+// A jump to the end of the full transcript clears any search, and loads further pages if the target is not here yet.
+/** @param {TranscriptState} s @param {'first' | 'last'} edge */
+function jumpTranscriptEdge(s, edge) {
+  /** @type {HTMLInputElement} */ (byId('tfind')).value = '';
+  if (s.q) search(s, '', false);
+  s.edge = edge;
+  selectEdge(s);
+  if (s.edge) loadRows(s);
+}
 /** @param {TranscriptState} s */
+function selectEdge(s) {
+  if (!s.edge || s.file == null || (s.edge === 'last' && s.rows.length < s.total)) return;
+  const rows = listedRows(s), row = s.edge === 'first' ? rows[0] : rows.at(-1);
+  if (row) selectRow(s, row.i);
+  else if (s.rows.length >= s.total) s.edge = null;
+}
 // The button that shows the selected row among the rows around it: only while a search lists the rows found and one is selected.
 /** @param {TranscriptState} s */
 function contextButton(s) { byId('tctx').hidden = !s.q || s.sel == null; }
@@ -84,7 +100,7 @@ async function clearSearch(s) {
   /** @type {HTMLInputElement} */ (byId('tfind')).value = '';
   await search(s, '', false);
   if (s !== transcriptState || s.q) return;
-  if (s.sel == null) { const rows = listedRows(s), row = s.end ? rows.at(-1) : rows[0]; if (row) selectRow(s, row.i); }
+  if (s.sel == null) jumpTranscriptEdge(s, 'last');
   else byId('tlist').querySelector('.item[data-i="' + s.sel + '"]')?.scrollIntoView({ block: 'center' });
 }
 /** @param {TranscriptState} s */
@@ -99,19 +115,19 @@ function showCount(s) {
  */
 async function loadRows(s, follow) {
   if (s.loading) return;
-  follow ||= s.end && s.sel == null; // on to the last row, to open there
+  const selected = s.sel;
   s.loading = true;
   const page = await fetchRows(s.rows.length, TRANSCRIPT_PAGE);
-  s.loading = false;
   if (s !== transcriptState) return;
   const list = byId('tlist'), marker = byId('tmore');
-  if (!page) { marker.textContent = 'Could not reach the live server.'; return; }
+  if (!page) { s.loading = false; marker.textContent = 'Could not reach the live server.'; return; }
   // Another transcript (the session /clear started), or this one rewritten: start over.
   if ((s.file != null && page.file !== s.file) || page.total < s.rows.length) return resetTranscript();
   const onLast = onLastRow(s);
   s.file = page.file; s.total = page.total;
   // Rebuilt since the rows on screen came: their chips, sizes and links may have changed.
   if (s.version && page.version !== s.version && s.rows.length) await refetchRows(s);
+  if (s !== transcriptState) return;
   s.version = page.version;
   const max = Math.max(s.max, ...page.rows.map((r) => r.tokens));
   if (max > s.max) { s.max = max; redrawRows(s); } // the bars drawn so far are scaled to the new largest
@@ -120,17 +136,19 @@ async function loadRows(s, follow) {
     const el = document.createElement('div');
     el.className = 'item k-' + row.kind + (row.error ? ' err' : '') + (s.hits && !s.hits.has(row.i) ? ' miss' : '');
     el.dataset.i = String(row.i);
+    el.tabIndex = -1;
     el.innerHTML = rowHtml(s, row);
     list.insertBefore(el, marker);
   }
   marker.textContent = s.rows.length < s.total ? 'Loading…' : '';
   showCount(s);
-  if (s.sel == null && !s.end) { const first = listedRows(s)[0]; if (first) selectRow(s, first.i); }
-  // A view that still runs opens at its last row, once the list has it; on the last row, the selection follows new ones.
+  if (s.edge) selectEdge(s);
+  // On the last row, the selection follows new ones.
   else if ((s.sel == null || onLast) && s.rows.length >= s.total) selectLast(s);
-  if (follow) list.scrollTop = list.scrollHeight;
+  if (follow && (s.sel === selected || onLastRow(s))) list.scrollTop = list.scrollHeight;
+  s.loading = false;
   // Still room on screen: the marker stays in view and observers don't fire again for it.
-  if (s.rows.length < s.total && marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400) loadRows(s, follow);
+  if (s.rows.length < s.total && (s.edge || marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400)) loadRows(s, follow);
 }
 /**
  * @param {number} from
@@ -181,6 +199,7 @@ function refreshTranscript() {
  */
 async function search(s, q, jump = true) {
   s.q = q;
+  if (q && jump) s.edge = null;
   /** @type {Set<number> | null} */
   let hits = null;
   if (q) {
@@ -276,14 +295,21 @@ function nodeFor(key) {
 /**
  * @param {TranscriptState} s
  * @param {number} i
+ * @param {boolean} [focus]
  */
-function selectRow(s, i) {
+function selectRow(s, i, focus = false) {
+  s.edge = null;
   s.sel = i;
   const list = byId('tlist');
-  list.querySelector('.item.sel')?.classList.remove('sel');
-  const el = list.querySelector('.item[data-i="' + i + '"]');
-  el?.classList.add('sel');
-  el?.scrollIntoView({ block: 'nearest' });
+  const previous = /** @type {HTMLElement | null} */ (list.querySelector('.item.sel'));
+  if (previous) { previous.classList.remove('sel'); previous.tabIndex = -1; }
+  const el = /** @type {HTMLElement | null} */ (list.querySelector('.item[data-i="' + i + '"]'));
+  if (el) {
+    el.classList.add('sel');
+    el.tabIndex = 0;
+    if (focus || (previous && document.activeElement === previous) || document.activeElement === list) el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'nearest' });
+  }
   contextButton(s);
   showSelected(s);
 }
@@ -333,11 +359,15 @@ function transcriptKey(e) {
   e.preventDefault();
   const rows = listedRows(s), at = rows.findIndex((r) => r.i === s.sel);
   const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
-  if (next) selectRow(s, next.i);
+  if (next) selectRow(s, next.i, true);
 }
 // The dialog's controls; client.js wires them as the page starts.
 function wireTranscript() {
   byId('tclose').onclick = () => setTranscriptHash(false);
+  const list = byId('tlist');
+  list.tabIndex = -1;
+  byId('tfirst').onclick = () => { if (transcriptState) { list.focus({ preventScroll: true }); jumpTranscriptEdge(transcriptState, 'first'); } };
+  byId('tlast').onclick = () => { if (transcriptState) { list.focus({ preventScroll: true }); jumpTranscriptEdge(transcriptState, 'last'); } };
   byId('tctx').onclick = () => { if (transcriptState) clearSearch(transcriptState); };
   byId('tdlg').addEventListener('mousedown', (e) => { if (e.target === byId('tdlg')) setTranscriptHash(false); });
   const raw = /** @type {HTMLInputElement} */ (byId('traw')), wrap = /** @type {HTMLInputElement} */ (byId('twrap'));
@@ -361,6 +391,6 @@ function wireTranscript() {
     const agent = at('[data-agent]');
     if (agent) return showAgent(agent.dataset.agent ?? null); // its transcript: the dialog stays open
     const item = at('#tlist .item');
-    if (item && s) selectRow(s, Number(item.dataset.i));
+    if (item && s) selectRow(s, Number(item.dataset.i), true);
   });
 }
