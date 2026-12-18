@@ -626,6 +626,13 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     appendFileSync(agentFile, lines.at(-1) + '\n');
     assert.match((await agent.next()).usage, /^13k \//);
     assert.equal((await events.next()).agents[0].usage, '13k (6%)');
+    // The session grows and the agent doesn't: the agent's page still gets the picker's new main entry.
+    appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm10', role: 'assistant', content: [{ type: 'text', text: 'Waiting.' }],
+      usage: { input_tokens: 10, cache_read_input_tokens: 40000, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
+    const grown = await events.next(), same = await agent.next();
+    assert.notEqual(grown.main.usage, listed.main.usage);
+    assert.equal(same.main.usage, grown.main.usage);
+    assert.match(same.usage, /^13k \//, 'the agent as it was');
 
     // The agent starts one of its own: its Agent call names the nested agent, which is listed under it.
     const sidechain = { isSidechain: true, agentId: 'a1', sessionId: 'fixture-request', timestamp: '2026-01-15T09:01:30.000Z' };

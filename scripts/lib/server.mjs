@@ -40,12 +40,19 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   const earlierSessions = sessionLister();
   inputs.sessions = earlierSessions(tx.file);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
-  // when they change.
+  // when they change. A model built once (an earlier session's, a subagent's that didn't change) keeps its details,
+  // which are encoded once.
+  /** @type {WeakMap<object, string>} */
+  const detailsJson = new WeakMap();
   /**
    * @param {Data} data
    * @returns {[string, string]}
    */
-  const encode = ({ details, ...rest }) => [JSON.stringify(rest), JSON.stringify(details)];
+  const encode = ({ details, ...rest }) => {
+    let json = detailsJson.get(details);
+    if (json === undefined) detailsJson.set(details, json = JSON.stringify(details));
+    return [JSON.stringify(rest), json];
+  };
   // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
   // 409 and the next run starts one.
   let { data, warnings, restart: stale } = buildData(live, inputs), port = 0;
@@ -73,6 +80,11 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   }
   /** @returns {Picker} */
   const picker = () => ({ main: data.main, agents: data.agents, sessions: data.sessions });
+  // The page model of each subagent of the session a page shows, with what it was built from: the agent's transcript
+  // (`live`), the session's agents (agentsKey: its sidebar lists them) and the /context output. The picker in it is the
+  // session's, as it is now.
+  /** @type {Map<string, { live: Live, agents: string, ctx: Inputs['ctx'], model: Data | null }>} */
+  const agentModels = new Map();
   // What a view shows and the inputs of its page model, or null for a session the picker doesn't list or an agent its
   // session doesn't have (any more).
   /**
@@ -98,7 +110,14 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (v.session == null && v.agent == null) return data;
     /** @returns {Data | null} */
     const build = () => { const s = source(v); return s && buildData(s.live, s.inputs).data; };
-    if (v.session == null) return build();
+    if (v.session == null) { // a subagent of the session: built again only when what it is built from changed
+      const t = inputs.agents.find((a) => a.agent.id === v.agent);
+      if (!t) return null;
+      let m = agentModels.get(t.agent.id);
+      if (m?.live !== t.live || m.agents !== agentsSeen || m.ctx !== inputs.ctx)
+        agentModels.set(t.agent.id, m = { live: t.live, agents: agentsSeen, ctx: inputs.ctx, model: build() });
+      return m.model && { ...m.model, ...picker() };
+    }
     const e = earlierOf(v.session);
     if (!e) return null;
     let model = e.models.get(v.agent);
@@ -281,6 +300,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     for (const key of views.keys()) if (!shown.has(key)) views.delete(key);
     const sessionsShown = new Set([...shown].map((key) => viewAtKey(key).session));
     for (const id of earlier.keys()) if (!sessionsShown.has(id)) earlier.delete(id);
+    for (const id of agentModels.keys()) if (!shown.has(keyOf({ session: null, agent: id }))) agentModels.delete(id);
     for (const key of shown) {
       const model = viewModel(viewAtKey(key)), before = views.get(key);
       if (!model) {

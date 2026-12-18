@@ -4,9 +4,9 @@
 - [x] timelineOf bumps version only when a row the page may have changed, and says from which row (rows are still rebuilt whole: an earlier row's tile and size can change with a later reply)
 - [x] refreshTranscript redraws rows only when what the chips depend on changed; the pane only when its row changed
 - [x] The search text of a row is cached in a WeakMap by its source (like sizeOf), not per timeline build
-- [ ] publish() rebuilds a subagent view only when that agent's offset, finished or name changed, or the picker did
-- [ ] An earlier session's view keeps its encoded details and re-encodes only the rest
-- [ ] trackAgents skips readEntries when an agent's file size equals its offset, and reads meta.json again only when it changed
+- [x] publish() rebuilds a subagent view only when that agent's offset, finished or name changed, or the picker did
+- [x] An earlier session's view keeps its encoded details and re-encodes only the rest
+- [x] trackAgents skips readEntries when an agent's file size equals its offset, and reads meta.json again only when it changed
 
 ## Phase 3: one reader for a project's transcript heads
 - [ ] One cached head reader per project folder in transcript.mjs: via, first prompt, start time

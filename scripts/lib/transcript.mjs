@@ -31,11 +31,13 @@ export function sessionTranscript() {
 // An agent can start agents of its own: they are in the same folder, and their meta names the parent (parentAgentId).
 // Listed as a tree, each agent right after its parent, in the order they started; `depth` is 1 for an agent the session
 // started. An agent whose parent isn't there is listed at the top, and one whose meta can't be read by its id.
+// `metas`: the metas read before, by path, with their mtime and size: one that didn't change is not read again.
 /**
  * @param {string} file
+ * @param {Map<string, { stamp: string, meta: Record<string, any> }>} [metas]
  * @returns {Subagent[]}
  */
-export function subagentsOf(file) {
+export function subagentsOf(file, metas = new Map()) {
   const dir = join(dirname(file), basename(file, '.jsonl'), 'subagents');
   /** @type {{ agent: Subagent, born: number }[]} */
   const out = [];
@@ -47,7 +49,12 @@ export function subagentsOf(file) {
     const path = join(dir, name);
     /** @type {Record<string, any>} */
     let meta = {};
-    try { meta = JSON.parse(readFileSync(join(dir, 'agent-' + m[1] + '.meta.json'), 'utf8')); } catch {}
+    try {
+      const metaPath = join(dir, 'agent-' + m[1] + '.meta.json'), st = statSync(metaPath), stamp = st.mtimeMs + ':' + st.size;
+      let read = metas.get(metaPath);
+      if (read?.stamp !== stamp) metas.set(metaPath, read = { stamp, meta: JSON.parse(readFileSync(metaPath, 'utf8')) });
+      meta = read.meta;
+    } catch {}
     let born = 0;
     try { born = statSync(path).birthtimeMs; } catch { continue; }
     const agentName = meta.name ?? meta.agentType ?? m[1];
