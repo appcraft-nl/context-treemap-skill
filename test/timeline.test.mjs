@@ -86,3 +86,19 @@ test('a result row in full names its call\'s file', () => {
   const result = rows.find((r) => r.kind === 'result');
   assert.equal(full(result.i).sections[0].path, '/w/a.py');
 });
+
+// A screenshot a tool returned shows in the result's section, as the content view shows it, after the result's text.
+test('a result in full carries the images it returned', () => {
+  const png = { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' };
+  const entries = [
+    { type: 'user', timestamp: '2026-01-15T09:00:00.000Z', message: { role: 'user', content: 'Take a screenshot.' } },
+    { type: 'assistant', timestamp: '2026-01-15T09:00:01.000Z', message: { role: 'assistant', id: 'msg_1',
+      content: [{ type: 'tool_use', id: 'toolu_1', name: 'computer', input: { action: 'screenshot' } }] } },
+    { type: 'user', timestamp: '2026-01-15T09:00:02.000Z', message: { role: 'user', content: [{ type: 'tool_result',
+      tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'Captured.' }, { type: 'image', source: png }] }] } },
+  ];
+  const { rows, full } = timeline(entries, liveSession(entries));
+  const [s] = full(rows.find((r) => r.kind === 'result').i).sections;
+  assert.equal(s.text, 'Captured.\n[image]');
+  assert.deepEqual(s.images, ['data:image/png;base64,iVBORw0KGgo=']);
+});

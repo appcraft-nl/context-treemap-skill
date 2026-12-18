@@ -1,5 +1,5 @@
 // The transcript view (/transcript): every entry of a session, or of a subagent, as rows in the order they were written.
-import { callSummary, contentItem, firstLine, resultText, section, summaryOf } from './content.mjs';
+import { callSummary, contentItem, firstLine, resultText, section, summaryOf, withImages } from './content.mjs';
 import { estTok } from './shared.mjs';
 import { INTERNAL_ATTACHMENTS, typedText } from './transcript.mjs';
 /** @import { AgentOf } from './content.mjs' */
@@ -151,7 +151,8 @@ const fullOf = (rows, sources) => (i) => {
   if (row.kind === 'call') return { ...base, sections: [{ label: 'Input', tokens: row.tokens, input: block?.input ?? {} }] };
   if (row.kind === 'result') { // with the file its call read or wrote, which says what language it is in
     const path = row.answers != null ? sources[row.answers].block?.input?.file_path : undefined;
-    return { ...base, sections: [{ ...section('Result', row.tokens, resultText(block?.content)), ...(typeof path === 'string' && { path }) }] };
+    const s = withImages(section('Result', row.tokens, resultText(block?.content)), block?.content);
+    return { ...base, sections: [{ ...s, ...(typeof path === 'string' && { path }) }] };
   }
   if (attachment || block) return { ...contentItem({ attachment, block, v: row.tokens, w: 0, time: row.time }), summary: row.summary };
   if (row.kind === 'raw') return { ...base, sections: [section('JSON', 0, JSON.stringify(entry, null, 2))] };

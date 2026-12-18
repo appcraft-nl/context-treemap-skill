@@ -83,7 +83,7 @@ export function contentItem(x, agentOf = () => undefined) {
  * @param {any} blocks
  * @returns {ContentSection}
  */
-function withImages(s, blocks) {
+export function withImages(s, blocks) {
   const images = Array.isArray(blocks) ? blocks.map(imageUrl).filter((u) => u != null) : [];
   return images.length ? { ...s, images } : s;
 }
