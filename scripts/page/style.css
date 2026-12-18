@@ -79,6 +79,29 @@
   #tview .kv { grid-template-columns:1fr; gap:2px; } /* labels above their fields, which start at the left */
   #tview .kv code { padding-top:4px; }
   #dview .kv pre { padding:4px 8px; }
+  /* syntax colours (highlight.js): ranges over the text, so search marks keep theirs; an edit's sides as a diff's lines */
+  ::highlight(hl-kw) { color:#c792ea; } ::highlight(hl-str) { color:#a5d48a; } ::highlight(hl-num) { color:#f0a36b; }
+  ::highlight(hl-com) { color:#6f7a8c; } ::highlight(hl-gut) { color:#4f5767; } ::highlight(hl-hunk) { color:#7aa2f7; }
+  ::highlight(hl-h) { color:#7aa2f7; } ::highlight(hl-em) { color:#f0c674; } ::highlight(hl-mk) { color:#f0a36b; }
+  ::highlight(hl-code) { color:#a5d48a; background-color:#ffffff0d; } ::highlight(hl-link) { color:#61afef; text-decoration:underline; }
+  ::highlight(hl-ok) { color:#98c379; } ::highlight(hl-bad) { color:#ff7b86; } ::highlight(hl-warn) { color:#e5c07b; }
+  /* a command's own colours (its ANSI codes, highlight.js): the 16, as foreground (a0–a15) and background (ab0–ab15) */
+  ::highlight(hl-dim) { color:#6f7a8c; } ::highlight(hl-ul) { text-decoration:underline; }
+  ::highlight(hl-a0) { color:#5c6370; } ::highlight(hl-a1) { color:#e06c75; } ::highlight(hl-a2) { color:#98c379; }
+  ::highlight(hl-a3) { color:#e5c07b; } ::highlight(hl-a4) { color:#61afef; } ::highlight(hl-a5) { color:#c678dd; }
+  ::highlight(hl-a6) { color:#56b6c2; } ::highlight(hl-a7) { color:#abb2bf; } ::highlight(hl-a8) { color:#7f848e; }
+  ::highlight(hl-a9) { color:#ff7b86; } ::highlight(hl-a10) { color:#b5e890; } ::highlight(hl-a11) { color:#f0d197; }
+  ::highlight(hl-a12) { color:#82c4ff; } ::highlight(hl-a13) { color:#e19ef5; } ::highlight(hl-a14) { color:#7fd8e3; }
+  ::highlight(hl-a15) { color:#ffffff; }
+  ::highlight(hl-ab0) { background-color:#5c637055; } ::highlight(hl-ab1) { background-color:#e06c7555; }
+  ::highlight(hl-ab2) { background-color:#98c37955; } ::highlight(hl-ab3) { background-color:#e5c07b55; }
+  ::highlight(hl-ab4) { background-color:#61afef55; } ::highlight(hl-ab5) { background-color:#c678dd55; }
+  ::highlight(hl-ab6) { background-color:#56b6c255; } ::highlight(hl-ab7) { background-color:#abb2bf55; }
+  ::highlight(hl-ab8) { background-color:#7f848e55; } ::highlight(hl-ab9) { background-color:#ff7b8655; }
+  ::highlight(hl-ab10) { background-color:#b5e89055; } ::highlight(hl-ab11) { background-color:#f0d19755; }
+  ::highlight(hl-ab12) { background-color:#82c4ff55; } ::highlight(hl-ab13) { background-color:#e19ef555; }
+  ::highlight(hl-ab14) { background-color:#7fd8e355; } ::highlight(hl-ab15) { background-color:#ffffff55; }
+  ::highlight(hl-add) { background-color:#2ea04338; } ::highlight(hl-del) { background-color:#f8514938; }
   #detail pre.json { font:11px/1.4 ui-monospace, monospace; white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto; margin:6px 0 0; }
   #detail summary { cursor:pointer; color:var(--dim); font-size:12px; margin-top:6px; }
   #detail .prop { display:grid; grid-template-columns: 1fr auto; gap:0 10px; font-size:12px; margin-bottom:3px; }

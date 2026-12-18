@@ -130,13 +130,15 @@ export const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ?
   : b.type === 'tool_reference' ? '[loaded tool ' + b.tool_name + ']' : '[' + b.type + ']')).join('\n') : JSON.stringify(c ?? ''));
 /** @param {string} t */
 export const clipLine = (t, n = 160) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
-// The first line of a text worth showing; a JSON object (a tool schema) by its name.
+// ANSI escape codes, left out of a summary line (the page's copy, HL_ESC in highlight.js, keeps their colours).
+const ANSI = /\x1b(?:\[[0-9;?]*[ -\/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;
+// The first line of a text worth showing, without ANSI codes; a JSON object (a tool schema) by its name.
 /**
  * @param {any} value
  * @returns {string}
  */
 export function firstLine(value) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+  const text = (typeof value === 'string' ? value : JSON.stringify(value ?? '')).replace(ANSI, '');
   if (/^\s*\{/.test(text)) try { const o = JSON.parse(text); if (typeof o.name === 'string') return o.name; } catch {}
   return clipLine(text.split('\n').map((l) => l.trim()).find((l) => l && !/^[{[]$/.test(l)) ?? '');
 }

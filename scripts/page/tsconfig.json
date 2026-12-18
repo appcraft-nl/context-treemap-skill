@@ -11,5 +11,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["helpers.js", "agents.js", "transcript.js", "treemap.js", "content.js", "client.js", "globals.d.ts"]
+  "include": ["helpers.js", "highlight.js", "agents.js", "transcript.js", "treemap.js", "content.js", "client.js", "globals.d.ts"]
 }

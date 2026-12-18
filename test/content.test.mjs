@@ -1,7 +1,7 @@
 // The content view's item in full: images come with a data URL the page can show.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contentItem } from '../scripts/lib/content.mjs';
+import { contentItem, firstLine } from '../scripts/lib/content.mjs';
 
 const png = { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' };
 
@@ -26,4 +26,8 @@ test('an environment snapshot sent as an object is shown as its fields', () => {
   const attachment = { type: 'environment', snapshot: { workingDirectory: '/w', platform: 'darwin' } };
   const [s] = contentItem({ w: 1, v: 1, attachment }).sections;
   assert.equal(s.text, 'workingDirectory: /w\nplatform: darwin');
+});
+
+test('a summary line leaves out ANSI codes', () => {
+  assert.equal(firstLine('\x1b[1mContext usage\x1b[22m\nmore'), 'Context usage');
 });

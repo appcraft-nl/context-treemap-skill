@@ -149,7 +149,10 @@ const fullOf = (rows, sources) => (i) => {
   const { entry, block, attachment } = src;
   const base = { time: row.time, summary: row.summary, ...(row.error && { error: /** @type {true} */ (true) }), ...(row.agent && { agent: row.agent }) };
   if (row.kind === 'call') return { ...base, sections: [{ label: 'Input', tokens: row.tokens, input: block?.input ?? {} }] };
-  if (row.kind === 'result') return { ...base, sections: [section('Result', row.tokens, resultText(block?.content))] };
+  if (row.kind === 'result') { // with the file its call read or wrote, which says what language it is in
+    const path = row.answers != null ? sources[row.answers].block?.input?.file_path : undefined;
+    return { ...base, sections: [{ ...section('Result', row.tokens, resultText(block?.content)), ...(typeof path === 'string' && { path }) }] };
+  }
   if (attachment || block) return { ...contentItem({ attachment, block, v: row.tokens, w: 0, time: row.time }), summary: row.summary };
   if (row.kind === 'raw') return { ...base, sections: [section('JSON', 0, JSON.stringify(entry, null, 2))] };
   const c = entry.message?.content ?? entry.content;

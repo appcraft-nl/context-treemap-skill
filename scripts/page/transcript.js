@@ -305,7 +305,8 @@ async function showSelected(s) {
     s.cache.set(id, item);
   }
   const top = el.scrollTop;
-  el.innerHTML = paneHead(row) + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x, s.re)).join('');
+  el.innerHTML = paneHead(row) + sectionsHtml(item.sections, s.re);
+  highlightIn(el);
   el.scrollTop = same ? top : 0;
   if (!s.re) return;
   if (same) el.querySelectorAll('mark')[s.mark]?.classList.add('cur'); // drawn again in place: the same match

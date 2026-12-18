@@ -135,20 +135,34 @@ async function loadItem(v) {
   }
   el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')
-    + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x)).join('');
+    + sectionsHtml(item.sections);
+  highlightIn(el);
   el.scrollTop = 0;
 }
-// An item's section: a call's input as one row per argument, or a text below the images it holds; what `re` finds marked.
+// An item's sections under their heads; a call's file (Read, Write, Edit) says what language its arguments and result are
+// in, from its input or, for a transcript's result row, its own `path`.
 /**
- * @param {ContentItem['sections'][number]} x
+ * @param {ContentItem['sections']} sections
  * @param {RegExp | null} [re]
  */
-function sectionHtml(x, re = null) {
-  const pre = (/** @type {string} */ t) => '<pre>' + markText(t, re) + '</pre>';
-  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + markText(k, re) + '</code>' + pre(typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('')
+function sectionsHtml(sections, re = null) {
+  const path = sections.find((x) => x.input)?.input?.file_path;
+  return sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x, re, x.path ?? path)).join('');
+}
+// An item's section: a call's input as one row per argument, or a text below the images it holds; what `re` finds marked,
+// and each <pre> saying what it holds, for highlightIn (highlight.js) to colour.
+/**
+ * @param {ContentItem['sections'][number]} x
+ * @param {RegExp | null} re
+ * @param {unknown} path the call's file_path
+ */
+function sectionHtml(x, re, path) {
+  const pre = (/** @type {string} */ t, /** @type {string} */ attrs) => preHtml(t, attrs, (s) => markText(s, re));
+  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + markText(k, re) + '</code>'
+    + (typeof v === 'string' ? pre(v, argAttrs(k, path)) : pre(JSON.stringify(v, null, 2), ' data-hl="json"'))).join('')
     || '<code>(no arguments)</code><span></span>') + '</div>';
   const images = (x.images ?? []).map((u) => '<img class="shot" src="' + esc(u) + '" alt="">').join('');
-  return images + pre(x.text ?? '') + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
+  return images + pre(x.text ?? '', textAttrs(path)) + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
 }
 /** @param {KeyboardEvent} e */
 function dialogKey(e) {

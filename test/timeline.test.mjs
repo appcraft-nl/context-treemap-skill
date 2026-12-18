@@ -73,3 +73,16 @@ test('rows tell what the user typed from what Claude Code added in their name', 
   assert.deepEqual(rows.map((r) => [r.kind, r.summary]), [['prompt', '/init'], ['system', '<system-reminder>x</system-reminder>'],
     ['prompt', 'fix the bug'], ['prompt', '!ls'], ['system', '<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>']]);
 });
+
+// A result row names the file its call read or wrote, so the page colours it in that file's language.
+test('a result row in full names its call\'s file', () => {
+  const entries = [
+    { type: 'user', uuid: 'u1', message: { role: 'user', content: 'read it' } },
+    { type: 'assistant', uuid: 'a1', message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/w/a.py' } }],
+      usage: { input_tokens: 10, output_tokens: 5 } } },
+    { type: 'user', uuid: 'u2', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '1\tx = None' }] } },
+  ];
+  const { rows, full } = timeline(/** @type {any} */ (entries), liveSession(/** @type {any} */ (entries), {}));
+  const result = rows.find((r) => r.kind === 'result');
+  assert.equal(full(result.i).sections[0].path, '/w/a.py');
+});

@@ -1,0 +1,111 @@
+// The dialogs' syntax colours (page/highlight.js): what each kind of text gets coloured as. The script is a classic page
+// script; its tokenizer needs no DOM, so it runs here on its own.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const hl = /** @type {any} */ ({});
+runInNewContext(readFileSync(new URL('../scripts/page/highlight.js', import.meta.url), 'utf8'), hl, { filename: 'highlight.js' });
+// Each coloured span as [kind, its text], in this realm's arrays.
+const shown = (/** @type {string} */ text, /** @type {string} */ lang) => Array.from(hl.spans(text, lang), ([s, e, k]) => [k, text.slice(s, e)]);
+
+test('code: keywords, strings, numbers and comments', () => {
+  assert.deepEqual(shown('const a = "x // y"; // note\nlet b = 0x1f;', 'c'),
+    [['kw', 'const'], ['str', '"x // y"'], ['com', '// note'], ['kw', 'let'], ['num', '0x1f']]);
+  assert.deepEqual(shown('def f():\n    return None  # done', 'py'), [['kw', 'def'], ['kw', 'return'], ['kw', 'None'], ['com', '# done']]);
+});
+
+test('a regex literal is one string, so the quotes in it start none', () => {
+  assert.deepEqual(shown('const re = /"|\'|`[/]/g; let x = a / 2 / b;\nreturn /x\\/y/;', 'c'),
+    [['kw', 'const'], ['str', '/"|\'|`[/]/g'], ['kw', 'let'], ['num', '2'], ['kw', 'return'], ['str', '/x\\/y/']]);
+});
+
+test('a Read result\'s line numbers are a gutter, not numbers', () => {
+  assert.deepEqual(shown('     1\tconst a = 2;\n    10→x', 'c'), [['gut', '     1\t'], ['kw', 'const'], ['num', '2'], ['gut', '    10→']]);
+});
+
+test('shell: a # starts a comment only after a space or at the start of a line', () => {
+  assert.deepEqual(shown('echo a#b # why\n# all', 'sh'), [['com', '# why'], ['com', '# all']]);
+});
+
+test('auto: a diff, JSON, Markdown fences, else nothing', () => {
+  assert.deepEqual(shown('@@ -1 +1 @@\n-old\n+new\n same', 'auto'), [['hunk', '@@ -1 +1 @@'], ['del', '-old'], ['add', '+new']]);
+  assert.deepEqual(shown('{"a": [1, true]}', 'auto'), [['str', '"a"'], ['num', '1'], ['kw', 'true']]);
+  assert.deepEqual(shown('Say "hi"\n```py\nx = None\n```\nand it\'s 3', 'auto'), [['kw', 'None']]);
+  assert.deepEqual(shown('Done: it\'s 3 "files" for (now)', 'auto'), []);
+});
+
+test('Markdown: heads, inline code, bold, links, list marks, quotes and tags', () => {
+  assert.deepEqual(shown('# Title\nSome `code` and **bold**, see [docs](https://x.y).\n- item\n> quote\n<system-reminder a="1">hi</system-reminder>', 'auto'),
+    [['h', '# Title'], ['code', '`code`'], ['em', '**bold**'], ['link', '[docs](https://x.y)'], ['mk', '-'], ['com', '> quote'],
+      ['kw', '<system-reminder a="1">'], ['kw', '</system-reminder>']]);
+  assert.deepEqual(shown('1\t# Title\n2\t- item', 'md'), [['gut', '1\t'], ['h', '# Title'], ['gut', '2\t'], ['mk', '-']]);
+});
+
+test('XML: tags, attribute values, declarations and CDATA; the text between tags stays plain', () => {
+  assert.deepEqual(shown('<?xml version="1.0"?>\n<a:b x=\'1\'>say "hi" 3<![CDATA[<x>]]></a:b>', 'auto'),
+    [['kw', '<?xml'], ['str', '"1.0"'], ['kw', '?>'], ['kw', '<a:b'], ['str', "'1'"], ['kw', '>'], ['str', '<![CDATA[<x>]]>'], ['kw', '</a:b'], ['kw', '>']]);
+});
+
+test('Java, C# and C++: their keywords, preprocessor lines and annotations', () => {
+  assert.deepEqual(shown('#include <vector>\n@Override public sealed class A { std::string s; int n = 0; }', 'c'),
+    [['kw', '#include'], ['kw', '@Override'], ['kw', 'public'], ['kw', 'sealed'], ['kw', 'class'], ['kw', 'string'], ['kw', 'int'], ['num', '0']]);
+});
+
+test('guessing: code in an argument from one telltale, a whole text from several', () => {
+  assert.deepEqual(shown("location.reload(); 'ok'", 'code'), [['str', "'ok'"]]);
+  assert.deepEqual(shown('hello world', 'code'), []);
+  assert.deepEqual(shown('import os\n\ndef main():\n    print(os.getcwd())', 'auto'), [['kw', 'import'], ['kw', 'def']]);
+  assert.deepEqual(shown('cd into the folder; then run it', 'auto'), []);
+});
+
+test('a fence without a language may hold a diff', () => {
+  assert.deepEqual(shown('```\n--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n```', 'md'), [['hunk', '@@ -1 +1 @@'], ['del', '-x'], ['add', '+y']]);
+});
+
+test('a file\'s language comes from its extension', () => {
+  assert.equal(hl.langOf('/w/src/a.tsx'), 'c');
+  assert.equal(hl.langOf('/w/run.SH'), 'sh');
+  assert.equal(hl.langOf('/w/README.md'), 'md');
+  assert.equal(hl.langOf('/w/notes.txt'), null);
+  assert.equal(hl.langOf(undefined), null);
+});
+
+test('a <pre> says what it holds: a call\'s arguments by their name and file, a text by its file', () => {
+  assert.equal(hl.argAttrs('command', undefined), ' data-hl="sh"');
+  assert.equal(hl.argAttrs('old_string', '/w/a.py'), ' data-hl="py" data-tint="del"');
+  assert.equal(hl.argAttrs('new_string', '/w/a.txt'), ' data-hl="auto" data-tint="add"');
+  assert.equal(hl.argAttrs('description', '/w/a.py'), '');
+  assert.equal(hl.argAttrs('text', undefined), ' data-hl="code"');
+  assert.equal(hl.textAttrs('/w/a.go'), ' data-hl="c"');
+  assert.equal(hl.textAttrs(undefined), ' data-hl="auto"');
+});
+
+// Spans as [kind, their text] in this realm's arrays.
+const runs = (/** @type {{ text: string, spans: [number, number, string][] }} */ a) => Array.from(a.spans, ([s, e, k]) => [k, a.text.slice(s, e)]);
+
+test('ANSI: the codes go, their colours stay; bold brightens, 256 and 24-bit colours take the nearest of the 16', () => {
+  const a = hl.ansiSplit('\x1b[31mred\x1b[0m plain \x1b[1;32mok\x1b[0m \x1b[38;2;224;165;68morange\x1b[39m \x1b[2mdim\x1b[0m \x1b[44mbg\x1b[49m'
+    + ' \x1b[38;5;9mx\x1b[38;5;244mg\x1b[0m \x1b[4mu\x1b[24m\x1b[?25l');
+  assert.equal(a.text, 'red plain ok orange dim bg xg u');
+  assert.deepEqual(runs(a), [['a1', 'red'], ['a10', 'ok'], ['a3', 'orange'], ['dim', 'dim'], ['ab4', 'bg'], ['a9', 'x'], ['a8', 'g'], ['ul', 'u']]);
+  assert.deepEqual(runs(hl.ansiSplit('plain')), []);
+});
+
+test('ANSI: a spinner\'s frames, each drawn over the last, leave the last', () => {
+  assert.equal(hl.ansiSplit('a\n\x1b[999D\x1b[J◐ one\x1b[999D\x1b[J◓ two\ndone').text, 'a\n◓ two\ndone');
+});
+
+test('a <pre> with ANSI colours carries them, without the codes', () => {
+  assert.equal(hl.preHtml('\x1b[31mx\x1b[0m y', ' data-hl="auto"', (/** @type {string} */ t) => t), '<pre data-hl="auto" data-ansi="0,1,a1">x y</pre>');
+  assert.equal(hl.preHtml('x', '', (/** @type {string} */ t) => '[' + t + ']'), '<pre>[x]</pre>');
+});
+
+test('test and log output: passes green, failures and errors red, warnings yellow, info and stack frames dim', () => {
+  const out = '✔ adds (0.5ms)\n✖ subtracts (1ms)\n  AssertionError [ERR_ASSERTION]: no\n      at TestContext.<anonymous> (file:///a.mjs:3:9)\nℹ pass 1\n'
+    + '(node:1) ExperimentalWarning: x\n tests/a.py::test_b FAILED\nTest Files  1 failed | 2 passed (3)\n 0 failed';
+  assert.deepEqual(shown(out, 'auto'), [['ok', '✔ adds (0.5ms)'], ['bad', '✖ subtracts (1ms)'], ['bad', '  AssertionError [ERR_ASSERTION]: no'],
+    ['com', '      at TestContext.<anonymous> (file:///a.mjs:3:9)'], ['com', 'ℹ pass 1'], ['warn', '(node:1) ExperimentalWarning: x'], ['bad', 'FAILED'],
+    ['bad', '1 failed'], ['ok', '2 passed']]);
+});
