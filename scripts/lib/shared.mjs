@@ -1,6 +1,6 @@
-// What the script and the browser page share: page() (page.mjs) writes every export of this file ahead of client.js,
-// as its source, so the page sizes and labels things the way the script does. Keep it free of imports (types aside) and
-// of anything a browser lacks; JSDoc goes above a declaration, never inline in its parameters.
+// What the script and the browser page share: page() (page.mjs) writes every export of this file ahead of the page's
+// scripts, as its source, so the page sizes and labels things the way the script does. Keep it free of imports (types
+// aside) and of anything a browser lacks; JSDoc goes above a declaration, never inline in its parameters.
 // Tokens are estimated as ≈ chars/4 for text and ~1.5k per image wherever the API's own counts aren't available.
 /** @import { Row } from './types.js' */
 /**

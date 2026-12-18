@@ -1,6 +1,6 @@
 // The HTML page: page/'s files, with the page model and the helpers the page shares with the script (every export of
-// shared.mjs) written ahead of the page's scripts, as their source. agents.js only declares; transcript.js declares what
-// client.js, which runs the page, uses as it starts.
+// shared.mjs) written ahead of the page's scripts, as their source. helpers.js comes first, as the others use it as they
+// load; client.js, which runs the page, comes last, once everything it uses as it starts exists.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as shared from './shared.mjs';
@@ -11,7 +11,7 @@ const pageDir = fileURLToPath(new URL('../page/', import.meta.url));
 /** @type {Record<string, string> | undefined} */
 let pageFiles;
 // The page's scripts, in the order they are inlined.
-const SCRIPTS = ['agents.js', 'transcript.js', 'client.js'];
+const SCRIPTS = ['helpers.js', 'agents.js', 'transcript.js', 'treemap.js', 'content.js', 'client.js'];
 // `build`: the script version of a live page, which follows the server's /events stream and reloads when the server
 // runs another version; null for a static page.
 /**

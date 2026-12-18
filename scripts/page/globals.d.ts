@@ -1,4 +1,4 @@
-// What page() (lib/page.mjs) writes ahead of agents.js and client.js: the page model and the helpers the page shares with the script.
+// What page() (lib/page.mjs) writes ahead of the page's scripts: the page model and the helpers the page shares with the script.
 import type * as Model from '../lib/types';
 import type * as Shared from '../lib/shared.mjs';
 
@@ -36,7 +36,7 @@ declare global {
   type ContentRow = Model.ContentRow;
   type ContentItem = Model.ContentItem;
   type TimelineRow = Model.TimelineRow;
-  /** The open tile (see `view` in client.js): its list once it came (`status` null), else why there is none. */
+  /** The open tile (see `view` in content.js): its list once it came (`status` null), else why there is none. */
   type ContentView = ContentViewBase & ({ status: null; list: ContentRow[] } | { status: 'loading' | 'error' | 'empty'; list: null });
   interface ContentViewBase {
     key: string;
