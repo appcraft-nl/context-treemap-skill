@@ -61,8 +61,8 @@ function renderContent(v) { // the sidebar summary
 const dlgEl = byId('dlg'), dsort = /** @type {HTMLSelectElement} */ (byId('dsort'));
 const dwrap = /** @type {HTMLInputElement} */ (byId('dwrap'));
 dsort.value = store('sort') === 'size' ? 'size' : 'time';
-dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // wrapped unless turned off
 dsort.onchange = () => { store('sort', dsort.value); if (view) renderDialog(view, true); };
+// Lines are wrapped unless turned off, in both dialogs; openDialog reads the setting.
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
 byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
@@ -81,6 +81,7 @@ const ordered = () => (view?.list ? (dsort.value === 'size' ? view.list.slice().
  */
 function openDialog(v, item) {
   if (item != null) v.sel = item;
+  dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // the transcript may have changed it
   dlgEl.hidden = false; tip.style.display = 'none';
   renderDialog(v, true);
 }
@@ -137,13 +138,10 @@ async function loadItem(v) {
     + item.sections.map((x) => '<h4>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h4>' + sectionHtml(x)).join('');
   el.scrollTop = 0;
 }
-// An item's section: a call's input as one row per argument, or a text. `pre` draws each text (the transcript cuts
-// long ones short).
-/**
- * @param {ContentItem['sections'][number]} x
- * @param {(text: string) => string} [pre]
- */
-function sectionHtml(x, pre = (t) => '<pre>' + esc(t) + '</pre>') {
+// An item's section: a call's input as one row per argument, or a text.
+/** @param {ContentItem['sections'][number]} x */
+function sectionHtml(x) {
+  const pre = (/** @type {string} */ t) => '<pre>' + esc(t) + '</pre>';
   if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + esc(k) + '</code>' + pre(typeof v === 'string' ? v : JSON.stringify(v, null, 2))).join('')
     || '<code>(no arguments)</code><span></span>') + '</div>';
   return pre(x.text ?? '') + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');

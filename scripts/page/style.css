@@ -59,22 +59,24 @@
   :is(#dlg, #tdlg) .dhead label { color:var(--dim); display:flex; gap:6px; align-items:center; cursor:pointer; }
   :is(#dlg, #tdlg) .dhead select { font:12px system-ui; color:var(--fg); background:#262b36; border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
   :is(#dlg, #tdlg) .close { font-size:20px; padding:0 2px; margin-left:auto; }
-  #dlg .cols { display:grid; grid-template-columns:minmax(280px, 30%) 1fr; min-height:0; }
-  #dlist { overflow:auto; border-right:1px solid var(--line); }
-  #dlist .item { display:grid; grid-template-columns:1fr auto; gap:1px 10px; padding:6px 12px 7px; border-bottom:1px solid #20242d; cursor:pointer; }
-  #dlist .item:hover { background:#20252f; } #dlist .item.sel { background:#2a3242; }
-  #dlist .item .s { font:12px ui-monospace, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #dlist .item.err .s { color:#f29b9b; }
-  #dlist .item .m { color:var(--dim); font-size:11px; } #dlist .item .v { color:var(--dim); font-variant-numeric:tabular-nums; font-size:12px; }
-  #dview { overflow:auto; padding:12px 16px 20px; min-width:0; }
-  #dview h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 6px; }
-  #dview h4:first-of-type { margin-top:4px; }
-  #dview .sum { font:12px ui-monospace, monospace; color:var(--dim); word-break:break-all; margin:0 0 4px; }
-  :is(#dview, #tlist) pre { font:12px/1.5 ui-monospace, monospace; margin:0; padding:8px 10px; background:#14171d; border:1px solid var(--line);
+  :is(#dlg, #tdlg) .cols { display:grid; grid-template-columns:minmax(280px, 30%) 1fr; min-height:0; }
+  :is(#dlist, #tlist) { overflow:auto; border-right:1px solid var(--line); }
+  :is(#dlist, #tlist) .item { display:grid; grid-template-columns:1fr auto; gap:1px 10px; padding:6px 12px 7px; border-bottom:1px solid #20242d; cursor:pointer; }
+  :is(#dlist, #tlist) .item:hover { background:#20252f; } :is(#dlist, #tlist) .item.sel { background:#2a3242; }
+  :is(#dlist, #tlist) .item .s { font:12px ui-monospace, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  :is(#dlist, #tlist) .item.err .s { color:#f29b9b; }
+  :is(#dlist, #tlist) .item .m { color:var(--dim); font-size:11px; } :is(#dlist, #tlist) .item .v { color:var(--dim); font-variant-numeric:tabular-nums; font-size:12px; }
+  :is(#dview, #tview) { overflow:auto; padding:12px 16px 20px; min-width:0; }
+  :is(#dview, #tview) h4 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 6px; }
+  :is(#dview, #tview) h4:first-of-type { margin-top:4px; }
+  :is(#dview, #tview) .sum { font:12px ui-monospace, monospace; color:var(--dim); word-break:break-all; margin:0 0 4px; }
+  :is(#dview, #tview) pre { font:12px/1.5 ui-monospace, monospace; margin:0; padding:8px 10px; background:#14171d; border:1px solid var(--line);
                border-radius:4px; white-space:pre; overflow:auto; tab-size:4; }
-  #dlg.wrap #dview pre { white-space:pre-wrap; word-break:break-word; }
-  :is(#dview, #tlist) .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; }
-  :is(#dview, #tlist) .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:5px; }
+  :is(#dlg.wrap #dview, #tdlg.wrap #tview) pre { white-space:pre-wrap; word-break:break-word; }
+  :is(#dview, #tview) .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; }
+  :is(#dview, #tview) .kv code { font:12px ui-monospace, monospace; color:var(--dim); padding-top:5px; }
+  #tview .kv { grid-template-columns:1fr; gap:2px; } /* labels above their fields, which start at the left */
+  #tview .kv code { padding-top:4px; }
   #dview .kv pre { padding:4px 8px; }
   #detail pre.json { font:11px/1.4 ui-monospace, monospace; white-space:pre-wrap; word-break:break-all; max-height:320px; overflow:auto; margin:6px 0 0; }
   #detail summary { cursor:pointer; color:var(--dim); font-size:12px; margin-top:6px; }
@@ -97,17 +99,12 @@
     10% { box-shadow:0 0 0 0 #6fcf8acc; }
     25%, 75% { opacity:.15; box-shadow:0 0 0 7px #6fcf8a00; }
   }
-  /* the transcript dialog (transcript.js): one column of rows, each with its kind, a chip for its tile and its text */
-  #tlist { overflow:auto; min-height:0; padding:0 0 20px; }
-  #tlist .trow { padding:6px 14px 8px; border-bottom:1px solid #20242d; }
-  #tlist .trow.k-raw { display:none; } #tlist.showraw .trow.k-raw { display:block; opacity:.7; }
-  #tlist .thead { display:flex; gap:10px; align-items:center; font-size:11px; color:var(--dim); }
-  #tlist .kind { font:600 10px system-ui; text-transform:uppercase; letter-spacing:.04em; color:var(--fg); background:#262b36; border-radius:3px; padding:1px 5px; min-width:64px; text-align:center; }
-  #tlist .k-prompt .kind, #tlist .k-reply .kind { background:#3a4256; }
-  #tlist .chip { color:#fff; background:var(--c); border-radius:9px; padding:0 8px; cursor:pointer; }
-  #tlist a.m { cursor:pointer; text-decoration:underline; }
-  #tlist .v { margin-left:auto; font-variant-numeric:tabular-nums; }
-  #tlist .s { font:12px ui-monospace, monospace; margin:3px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #tlist .err .s { color:#f29b9b; }
-  #tlist pre { margin:4px 0; white-space:pre-wrap; word-break:break-word; max-height:60vh; } /* else as #dview's */
+  /* the transcript dialog (transcript.js): laid out as the content dialog, each row with its kind and its tile's chip */
+  #tlist .item.k-raw { display:none; } #tlist.showraw .item.k-raw { display:grid; opacity:.7; }
+  #tlist #tmore { padding:8px 12px; }
+  :is(#tlist, #tview) .kind { display:inline-block; font:600 10px system-ui; text-transform:uppercase; letter-spacing:.04em; color:var(--fg);
+              background:#262b36; border-radius:3px; padding:1px 5px; margin-right:8px; min-width:60px; text-align:center; vertical-align:1px; }
+  #tlist :is(.k-prompt, .k-reply) .kind { background:#3a4256; }
+  :is(#tlist, #tview) .chip { color:#fff; background:var(--c); border-radius:9px; padding:0 8px; margin-left:8px; cursor:pointer; }
+  #tview .sum a.m { margin-left:10px; cursor:pointer; text-decoration:underline; }
   #tbtn[hidden] { display:none; }

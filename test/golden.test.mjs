@@ -669,8 +669,8 @@ function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Erro
   g.window = g;
   run(() => runInNewContext(script, g, { filename: 'page.js' }));
   for (const f of queued.splice(0)) run(f);
-  // fire(type): the page's window listeners for an event, such as hashchange.
-  const fire = (type) => { for (const f of listeners[type] ?? []) run(() => f({})); for (const f of queued.splice(0)) run(f); };
+  // fire(type, event): the page's window listeners for an event, such as hashchange.
+  const fire = (type, event = {}) => { for (const f of listeners[type] ?? []) run(() => f(event)); for (const f of queued.splice(0)) run(f); };
   return { errors, location, el: (id) => elements.get(id), streams, observers, fetched, fire };
 }
 
@@ -742,9 +742,12 @@ test('a deep link into a subagent keeps its zoom path until the agent\'s model a
   assert.equal(p.location.hash, hash);
 });
 
-// The transcript dialog: opened by the hash, rows in order from /transcript, a row's text only once it is on screen,
-// and new rows appended when the live page gets a new model.
-test('the transcript dialog loads rows in order, their text lazily, and appends new ones', async () => {
+// A transcript row's summary, as the list draws it.
+const summary = (el) => /<span class="t">([^<]*)/.exec(el.innerHTML)[1];
+
+// The transcript dialog: opened by the hash, rows in order from /transcript, the first selected and only its text
+// fetched, and new rows appended when the live page gets a new model.
+test('the transcript dialog loads rows in order, the selected one\'s text, and appends new ones', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const key = data.nodes.flatMap(function all(n) { return [n, ...(n.children ?? []).flatMap(all)]; }).find((n) => n.content)?.content;
   const rows = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10, key }, { i: 1, at: 1, kind: 'reply', summary: 'Second', tokens: 20 }];
@@ -762,20 +765,20 @@ test('the transcript dialog loads rows in order, their text lazily, and appends 
   await settle();
   assert.deepEqual(p.errors.map(String), []);
   assert.equal(p.el('tdlg').hidden, false, 'opened by the hash');
-  assert.deepEqual(inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]), ['First', 'Second']);
+  assert.deepEqual(inserted.map(summary), ['First', 'Second']);
   assert.match(inserted[0].innerHTML, /class="chip"/, 'a counted row has its tile\'s chip');
   assert.doesNotMatch(inserted[1].innerHTML, /class="chip"/);
-  assert.ok(!p.fetched.some((u) => u.includes('entry=')), 'no text before a row is on screen');
-  const seen = p.observers.find((o) => o.observed.includes(inserted[1]));
-  seen.callback([{ isIntersecting: true, target: inserted[1] }]);
+  assert.deepEqual(p.fetched.filter((u) => u.includes('entry=')), ['/transcript?entry=0'], 'only the selected row\'s text');
+  assert.match(String(p.el('tview').innerHTML), /full text 0/);
+  p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} });
   await settle();
-  assert.ok(p.fetched.includes('/transcript?entry=1'), p.fetched.join(' '));
+  assert.match(String(p.el('tview').innerHTML), /full text 1/, 'the arrow keys move the selection');
 
   rows.push({ i: 2, at: 2, kind: 'call', summary: 'Third', tokens: 5, tool: 'Read' }); total = 3;
   p.streams.at(-1).send({ ...data, usage: 'changed' });
   await settle();
   assert.deepEqual(p.errors.map(String), []);
-  assert.deepEqual(inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]), ['First', 'Second', 'Third']);
+  assert.deepEqual(inserted.map(summary), ['First', 'Second', 'Third']);
   assert.match(p.location.hash, /transcript=1/, 'a live update keeps the dialog in the hash');
 });
 
@@ -787,24 +790,25 @@ test('the transcript dialog starts over after /clear, refreshes rebuilt rows, an
   let state = { file: 'a', version: 1, rows: [row(0, 'A0'), row(1, 'A1')] };
   const answer = (url) => {
     const q = new URL(url, 'http://x').searchParams, from = Number(q.get('from')), limit = Number(q.get('limit'));
+    if (q.has('entry')) return { summary: 'row', sections: [] };
     return { file: state.file, version: state.version, total: state.rows.length, rows: state.rows.slice(from, from + limit) };
   };
   const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
   const inserted = [];
   p.el('tlist').insertBefore = (el) => inserted.push(el);
-  const heads = [];
-  p.el('tlist').querySelectorAll = () => inserted.map((el, i) => ({ dataset: { i: String(i) }, querySelector: () => (heads[i] ??= {}) }));
+  p.el('tlist').querySelectorAll = () => inserted;
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
-  const summaries = () => inserted.map((el) => /<div class="s">([^<]*)/.exec(el.innerHTML)[1]);
+  const summaries = () => inserted.map(summary);
   await settle();
   assert.deepEqual(summaries(), ['A0', 'A1']);
 
-  // Rebuilt: the same rows, now one with a link to the agent it started, and one more.
-  state = { file: 'a', version: 2, rows: [row(0, 'A0'), row(1, 'A1', { kind: 'call', agent: 'a1' }), row(2, 'A2')] };
+  // Rebuilt: the same rows, now the first with a link to the agent it started, and one more.
+  state = { file: 'a', version: 2, rows: [row(0, 'A0', { kind: 'call', agent: 'a1' }), row(1, 'A1'), row(2, 'A2')] };
   p.streams.at(-1).send({ ...data, usage: '1' });
   await settle();
   assert.deepEqual(summaries(), ['A0', 'A1', 'A2']);
-  assert.match(heads[1]?.innerHTML ?? '', /data-agent="a1"/, 'the rebuilt row\'s head is drawn again');
+  assert.match(inserted[0].innerHTML, /class="kind">call</, 'the rebuilt row is drawn again');
+  assert.match(String(p.el('tview').innerHTML), /data-agent="a1"/, 'and so is the selected one, in the pane');
 
   // Closed, and the session gains a row meanwhile: opening it again catches up.
   p.location.hash = '#'; p.fire('hashchange');

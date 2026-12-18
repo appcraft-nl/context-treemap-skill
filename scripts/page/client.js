@@ -74,7 +74,7 @@ canvas.addEventListener('click', (e) => {
 });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
-  if (!byId('tdlg').hidden) { if (e.key === 'Escape') setTranscriptHash(false); return; }
+  if (!byId('tdlg').hidden) return transcriptKey(e);
   if (!dlgEl.hidden) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
