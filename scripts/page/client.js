@@ -9,6 +9,8 @@ let shownSession = null;
 let shownAgent = null;
 /** @type {EventSource | null} */
 let events = null; // the shown view's stream (see connect)
+let paused = false; // hidden long enough to close it (see the end)
+let stopped = false; // its server is gone (see connect)
 
 // ---------- interaction ----------
 const tip = byId('tip');
@@ -373,20 +375,44 @@ applyHash();
 // One stream at a time, for the view shown: the session's, an earlier session's (/events?session=) or a subagent's
 // (&agent=). A view the server no longer knows answers 404, which closes the stream: the page goes back to the session.
 // An earlier session's model changes only with the picker: its indicator says it is not live.
+// The indicator: 'live' (green), 'not live' (an earlier session), 'reconnecting', 'paused' (hidden; see below) or
+// 'stopped' (the server is gone, and a page can't start one).
+const STOPPED = 'stopped: run /context-treemap again';
+/** @param {'live' | 'reconnecting' | 'paused' | 'stopped'} state */
+function liveIndicator(state) {
+  const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
+  live.hidden = false;
+  live.classList.toggle('on', state === 'live' && !shownSession);
+  label.textContent = state === 'live' && shownSession ? 'not live' : state === 'stopped' ? STOPPED : state;
+}
+// How long a dropped stream retries before the page asks whether the server is still there: a server that hands over
+// to a new one (see handOver in server.mjs) is back within a few seconds.
+const RETRY_MS = 5e3;
 function connect() {
   if (!LIVE) return;
-  events?.close();
-  const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
+  events?.close(); events = null; stopped = false;
+  if (paused) return; // the page connects when it is shown again
+  const live = byId('live');
   const stream = events = new EventSource('/events' + (shownView() && '?' + shownView()));
-  /** @param {boolean} on */
-  const connected = (on) => { live.classList.toggle('on', on && !shownSession); label.textContent = !on ? 'reconnecting' : shownSession ? 'not live' : 'live'; };
   // Remove and re-add the class (with a reflow in between) so the animation starts over on every update.
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
   const { details: _, ...model } = DATA;
   let last = pending ? '' : JSON.stringify(model); // the model without its details, as the server sends it
   live.hidden = false;
-  stream.onopen = () => connected(true);
-  stream.onerror = () => { connected(false); if (stream.readyState === EventSource.CLOSED && shownView()) showView(null, null); };
+  let open = false;
+  stream.onopen = () => { open = true; liveIndicator('live'); };
+  stream.onerror = () => {
+    open = false;
+    liveIndicator('reconnecting');
+    if (stream.readyState === EventSource.CLOSED && shownView()) return showView(null, null);
+    // Still not back: if the server doesn't answer either, it stopped (it may have while the page was frozen in the
+    // background), and the page stops trying.
+    setTimeout(async () => {
+      if (open || events !== stream || await fetchText('/ping') != null || open || events !== stream) return;
+      stream.close(); events = null; stopped = true;
+      liveIndicator('stopped');
+    }, RETRY_MS);
+  };
   stream.addEventListener('build', (e) => { if (JSON.parse(e.data) !== BUILD) location.reload(); });
   stream.addEventListener('details', (e) => {
     const details = JSON.parse(e.data);
@@ -402,3 +428,24 @@ function connect() {
     panels(); retoggle(); blink(); refreshContent(); refreshTranscript();
   };
 }
+
+// ---------- a hidden page lets go of its stream ----------
+// A browser opens at most 6 connections to a host, and every open page's stream holds one: with a few pages open, the
+// requests of the page in use (a transcript entry, a tile's items) would wait behind the others' streams. A page hidden
+// for HIDE_MS closes its stream and pings every PING_MS instead, so the server knows a page is still open (it stops
+// 10 minutes after the last one goes; a hidden page's timers run about once a minute). Shown again, it connects, and
+// the server sends it the current model.
+const HIDE_MS = 30e3, PING_MS = 3 * 60e3;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let hiding;
+/** @type {ReturnType<typeof setInterval> | undefined} */
+let pinging;
+const ping = () => { fetchText('/ping'); };
+if (LIVE) document.addEventListener('visibilitychange', () => {
+  clearTimeout(hiding);
+  if (document.hidden && !stopped) hiding = setTimeout(() => {
+    paused = true; connect(); liveIndicator('paused');
+    ping(); pinging = setInterval(ping, PING_MS);
+  }, HIDE_MS);
+  else if (paused) { paused = false; clearInterval(pinging); connect(); }
+});

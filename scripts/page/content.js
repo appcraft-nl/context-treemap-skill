@@ -4,7 +4,8 @@
 // the selected one in full on the right. The list comes from /content?key=…, each item's text from &item=N.
 // The open tile, replaced whole when another one opens: { key, title, ref, list (rows, or null), status (a STATUS key
 // or null), raw (the list as last received), sel (index of the selected item), cache (item fetches by index:size),
-// shown (the index:size on screen, also what a pending fetch checks it is still wanted), seq (list fetches) }.
+// shown (the index:size on screen, also what a pending fetch checks it is still wanted), fetching (item fetches on the
+// way, by index:size, which selecting the item again waits for), seq (list fetches) }.
 /** @type {ContentView | null} */
 let view = null;
 const STATUS = { loading: 'Loading…', error: 'Could not reach the live server.', empty: 'Nothing in the transcript for this tile.' };
@@ -24,7 +25,7 @@ const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's
  */
 function openContent(key, title, ref) {
   if (view?.key === key) Object.assign(view, { title, ref });
-  else view = { key, title, ref, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), shown: null, seq: 0 };
+  else view = { key, title, ref, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), fetching: new Map(), shown: null, seq: 0 };
   openRef = null;
   renderContent(view); byId('side').scrollTop = 0;
   openDialog(view);
@@ -35,9 +36,7 @@ async function refreshContent() {
   const v = view;
   if (!v) return;
   const seq = ++v.seq;
-  /** @type {string | null} */
-  let raw = null;
-  try { const r = await fetch(contentUrl(v.key)); if (r.ok || r.status === 404) raw = await r.text(); } catch {}
+  const raw = await fetchText(contentUrl(v.key), (r) => r.ok || r.status === 404);
   if (v !== view || seq !== v.seq || (raw === v.raw && raw != null)) return;
   v.raw = raw; v.list = raw != null ? JSON.parse(raw) : null;
   v.status = raw == null ? 'error' : v.list ? null : 'empty';
@@ -69,7 +68,9 @@ djson.onchange = () => { store('rawjson', djson.checked ? '1' : '0'); if (view) 
 byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
 byId('dview').addEventListener('click', (e) => {
-  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-agent]'));
+  const at = (/** @type {string} */ sel) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(sel));
+  if (at('[data-retry]')) { if (view) loadItem(view); return; }
+  const b = at('[data-agent]');
   if (b) { closeDialog(); showAgent(b.dataset.agent ?? null); }
 });
 byId('dlist').addEventListener('click', (e) => {
@@ -120,7 +121,8 @@ function select(v, i) {
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
   loadItem(v);
 }
-// Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched again.
+// Show the selected item, fetching it unless cached; an item whose size changed (a call whose result came in) is fetched
+// again. A fetch that fails or gives up leaves a Retry link, and selecting the item again fetches it again.
 /** @param {ContentView} v */
 async function loadItem(v) {
   const sel = v.sel;
@@ -128,13 +130,14 @@ async function loadItem(v) {
   const size = v.list[sel].tokens, id = sel + ':' + size, el = byId('dview');
   if (v.shown === id) return;
   v.shown = id;
-  let item = v.cache.get(id);
+  let item = v.cache.get(id) ?? null;
   if (!item) {
     el.innerHTML = '<p class="note">Loading…</p>';
-    try { const r = await fetch(contentUrl(v.key, sel)); if (r.ok) item = await r.json(); } catch {}
+    let fetching = v.fetching.get(id);
+    if (!fetching) v.fetching.set(id, fetching = fetchJson(contentUrl(v.key, sel)).then((x) => { v.fetching.delete(id); if (x) v.cache.set(id, x); return x; }));
+    item = await fetching;
     if (v !== view || v.shown !== id) return; // another tile or item was opened meanwhile
-    if (!item) { el.innerHTML = '<p class="note">Could not load this item.</p>'; v.shown = null; return; }
-    v.cache.set(id, item);
+    if (!item) { el.innerHTML = '<p class="note">Could not load this item. <a data-retry>Retry</a></p>'; v.shown = null; return; }
   }
   el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')

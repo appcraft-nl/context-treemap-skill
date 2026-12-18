@@ -809,6 +809,25 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
   }
 });
 
+// A hidden page closes its stream and pings instead. A browser may freeze a hidden page, which stops its pings: after
+// one, the server waits longer than after its last stream closes, so it is still there when the page is shown again.
+test('after a ping the server waits longer before it stops', async () => {
+  const env = { CONTEXT_TREEMAP_IDLE_MS: '600', CONTEXT_TREEMAP_PAUSED_IDLE_MS: '2500' };
+  const { cli, statePath, cleanup } = sandbox('fixture-exact', { env });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    assert.equal((await get(url + 'ping')).status, 204);
+    await sleep(1500);
+    assert.ok(existsSync(statePath), 'still running well past its idle time');
+    await sleep(2000);
+    assert.ok(!existsSync(statePath), 'stopped once the wait after the ping passed');
+    await assert.rejects(get(url));
+  } finally {
+    cleanup();
+  }
+});
+
 test('--serve refuses a saved /context dump', () => {
   const { cli, cleanup } = sandbox();
   try {

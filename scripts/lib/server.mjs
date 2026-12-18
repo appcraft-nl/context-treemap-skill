@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { contentItem, contentList, tileItems } from './content.mjs';
 import { contextModel, runContext } from './context.mjs';
-import { FOLLOW_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
+import { FOLLOW_ENV, IDLE_ENV, PAUSED_IDLE_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
 import { liveSession } from './messages.mjs';
 import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
@@ -26,7 +26,8 @@ import { sourceHash, sourceStamp } from './version.mjs';
 /** @param {ServeStart} start */
 export async function serve({ live, md, inputs, trackAgents, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
   const tx = /** @type {ServedTx} */ (inputs.tx), contextPath = () => besideState(statePath, '.context.json');
-  const IDLE_MS = 10 * 60e3, POLL_MS = 1000, HEARTBEAT_MS = 20e3;
+  const IDLE_MS = Number(process.env[IDLE_ENV]) || 10 * 60e3, PAUSED_IDLE_MS = Number(process.env[PAUSED_IDLE_ENV]) || 2 * 3600e3;
+  const POLL_MS = 1000, HEARTBEAT_MS = 20e3;
   // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
   const follow = process.env[FOLLOW_ENV];
   if (follow && follow !== tx.file && existsSync(follow)) {
@@ -168,7 +169,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       clients.set(res, key); keepAlive();
       sendDetails(res); send(res); // the page may be older than the model
       req.on('close', () => { clients.delete(res); keepAlive(); });
-    } else res.writeHead(404).end();
+    }
+    else if (path === '/ping') { lastPing = Date.now(); keepAlive(); res.writeHead(204, { 'cache-control': 'no-store' }).end(); } // a hidden page, without its stream
+    else res.writeHead(404).end();
   });
   // When this script changes (an edit, a pull: any of its files), hand over to a new server running it. The files'
   // sizes and mtimes are checked every poll; a change is acted on once they have stayed the same for a poll, so a save
@@ -202,9 +205,15 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     claimState();
   }
   // No page for IDLE_MS: stop, and forget the `claude -p /context` output, which may be out of date by the next run.
+  // A page hidden for a while closes its stream and pings instead (see client.js). The browser may freeze a hidden
+  // page, which stops its pings: the server waits PAUSED_IDLE_MS after the last one, so it is likely still there when
+  // the page is shown again.
+  // Each change in the number of open streams goes to the log: a browser allows only 6 connections to a host.
+  let streamsSeen = 0, lastPing = -Infinity;
   function keepAlive() {
+    if (clients.size !== streamsSeen) console.error(new Date().toISOString() + ' open streams: ' + (streamsSeen = clients.size));
     clearTimeout(idle);
-    if (!clients.size) idle = setTimeout(() => { rmSync(contextPath(), { force: true }); shutdown(); }, IDLE_MS);
+    if (!clients.size) idle = setTimeout(() => { rmSync(contextPath(), { force: true }); shutdown(); }, Math.max(IDLE_MS, lastPing + PAUSED_IDLE_MS - Date.now()));
   }
   // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
   // server of its own, this one stops following and keeps its pages until they close.

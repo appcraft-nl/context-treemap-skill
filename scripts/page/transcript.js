@@ -6,7 +6,8 @@
 // as it starts: its state and constants exist by then, and it uses client.js's only once called.
 // `rows`: the rows in the list, as the server built them (`version`) for its transcript (`file`); `tree`: the tree their
 // chips were drawn from; `max`: the largest row, which the bars are scaled to; `sel`: the selected row; `shown`: the
-// row (index:size) in the pane, also what a pending fetch checks it is still wanted; `cache`: fetched rows by index:size.
+// row (index:size) in the pane, also what a pending fetch checks it is still wanted; `cache`: fetched rows by index:size;
+// `fetching`: the fetches on the way, by index:size, which selecting the row again waits for.
 // The search box at the top narrows the list to the rows whose text holds what it has: `q`, and `re` that marks it in
 // the list and the pane; `hits`: the rows the server found (null while there is no search); `mark`: the pane's current
 // match (-1: its last), which Enter and Shift+Enter move, on to the next or previous row past the pane's ends.
@@ -14,7 +15,7 @@
 // last row, and a selection on that row follows the rows that come after it.
 /**
  * @typedef {{ rows: TimelineRow[], total: number, loading: boolean, view: string, file: string | null, version: number,
- *   tree: PageNode | null, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>,
+ *   tree: PageNode | null, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>, fetching: Map<string, Promise<ContentItem | null>>,
  *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, edge: 'first' | 'last' | null }} TranscriptState
  */
 /** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[] }} TranscriptPage */
@@ -52,7 +53,7 @@ function resetTranscript() {
   byId('tview').innerHTML = '';
   list.classList.toggle('showraw', rawShown());
   const s = transcriptState = {
-    rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, tree, max: 1, sel: null, shown: null, cache: new Map(),
+    rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, tree, max: 1, sel: null, shown: null, cache: new Map(), fetching: new Map(),
     // The marker at the end of the list in view: the next page.
     more: new IntersectionObserver((xs) => { if (xs.some((x) => x.isIntersecting)) loadRows(s); }, { root: list, rootMargin: '400px' }),
     q: '', re: null, hits: null, mark: 0, edge: 'last',
@@ -158,10 +159,7 @@ async function loadRows(s, follow) {
  * @param {number} limit
  * @returns {Promise<TranscriptPage | null>}
  */
-async function fetchRows(from, limit) {
-  try { const r = await fetch(transcriptUrl('from=' + from + '&limit=' + limit)); if (r.ok) return await r.json(); } catch {}
-  return null;
-}
+const fetchRows = (from, limit) => fetchJson(transcriptUrl('from=' + from + '&limit=' + limit));
 // The rows on screen as the server has them now, drawn again.
 /** @param {TranscriptState} s */
 async function refetchRows(s) {
@@ -206,7 +204,8 @@ async function search(s, q, jump = true) {
   /** @type {Set<number> | null} */
   let hits = null;
   if (q) {
-    try { const r = await fetch(transcriptUrl('q=' + encodeURIComponent(q))); if (r.ok) hits = new Set((await r.json()).hits); } catch {}
+    const found = await fetchJson(transcriptUrl('q=' + encodeURIComponent(q)));
+    if (found) hits = new Set(found.hits);
     if (s !== transcriptState || s.q !== q) return; // typed on, or another transcript, meanwhile
     if (!hits) { byId('tnote').textContent = 'Could not search.'; return; }
   }
@@ -317,21 +316,25 @@ function selectRow(s, i, focus = false) {
   showSelected(s);
 }
 // The selected row in the pane: its head at once, its sections once fetched. Drawn again in place (keeping the pane's
-// scroll) when its size is unchanged; a row whose size changed (a call whose result came in) is fetched again.
+// scroll) when its size is unchanged; a row whose size changed (a call whose result came in) is fetched again. A fetch
+// that fails or gives up leaves a Retry link, and selecting the row again fetches it again.
 /** @param {TranscriptState} s */
 async function showSelected(s) {
   const row = s.sel != null ? s.rows[s.sel] : null, el = byId('tview');
   if (!row) { el.innerHTML = s.hits?.size === 0 ? '<p class="note">No rows hold this.</p>' : ''; s.shown = null; return; }
   const id = row.i + ':' + row.tokens, same = s.shown === id;
   s.shown = id;
-  let item = s.cache.get(id);
+  let item = s.cache.get(id) ?? null;
   if (!item) {
-    if (same) return; // being fetched
     el.innerHTML = paneHead(row) + '<p class="note">Loading…</p>';
-    try { const r = await fetch(transcriptUrl('entry=' + row.i)); if (r.ok) item = await r.json(); } catch {}
+    let fetching = s.fetching.get(id);
+    if (!fetching) {
+      const at = s;
+      s.fetching.set(id, fetching = fetchJson(transcriptUrl('entry=' + row.i)).then((x) => { at.fetching.delete(id); if (x) at.cache.set(id, x); return x; }));
+    }
+    item = await fetching;
     if (s !== transcriptState || s.shown !== id) return; // another row or transcript meanwhile
-    if (!item) { el.innerHTML = paneHead(row) + '<p class="note">Could not load this entry.</p>'; s.shown = null; return; }
-    s.cache.set(id, item);
+    if (!item) { el.innerHTML = paneHead(row) + '<p class="note">Could not load this entry. <a data-retry>Retry</a></p>'; s.shown = null; return; }
   }
   const top = el.scrollTop;
   el.innerHTML = paneHead(row) + sectionsHtml(item.sections, s.re);
@@ -397,6 +400,7 @@ function wireTranscript() {
     const s = transcriptState;
     const chip = at('[data-key]'), node = chip && nodeFor(/** @type {string} */ (chip.dataset.key));
     if (node) { transcriptShown = false; const target = node.children ? node : node.parent; if (target) go(target); if (hasDetail(node)) openNode(node); return; }
+    if (at('[data-retry]') && s) return showSelected(s);
     const to = at('[data-goto]');
     if (to && s) return selectRow(s, Number(to.dataset.goto));
     const agent = at('[data-agent]');

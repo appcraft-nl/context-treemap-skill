@@ -31,3 +31,21 @@ function markText(text, re) {
 }
 /** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+// The text of the live server's answer to `url`, or null: no answer within FETCH_MS (a request can wait behind other
+// pages' streams, see client.js), or a status `accept` doesn't take (by default, any but 2xx).
+const FETCH_MS = 10e3;
+/**
+ * @param {string} url
+ * @param {(r: Response) => boolean} [accept]
+ * @returns {Promise<string | null>}
+ */
+async function fetchText(url, accept = (r) => r.ok) {
+  const abort = new AbortController(), timer = setTimeout(() => abort.abort(), FETCH_MS);
+  try { const r = await fetch(url, { signal: abort.signal }); return accept(r) ? await r.text() : null; } catch { return null; } finally { clearTimeout(timer); }
+}
+// The JSON of the answer, or null as fetchText.
+/**
+ * @param {string} url
+ * @returns {Promise<any>}
+ */
+const fetchJson = async (url) => { const text = await fetchText(url); return text == null ? null : JSON.parse(text); };

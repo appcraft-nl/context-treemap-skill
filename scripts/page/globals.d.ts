@@ -45,6 +45,7 @@ declare global {
     raw: string | null;
     sel: number | null;
     cache: Map<string, ContentItem>;
+    fetching: Map<string, Promise<ContentItem | null>>;
     shown: string | null;
     seq: number;
   }

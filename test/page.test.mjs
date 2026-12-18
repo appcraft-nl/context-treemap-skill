@@ -22,36 +22,50 @@ const standIn = () => {
 /**
  * Loads a page model's page at `hash`, live or static. Returns what its start and the callbacks it queued threw, its
  * location, the elements it asked for by id, its event streams, each with a send(model) that delivers a message, and
- * fire(type) for window events.
+ * fire(type) for window events ('document:<type>' for the document's).
  */
-// `fetch`: answers the page's requests (url -> JSON); every IntersectionObserver is in `observers`.
+// `fetch`: answers the page's requests (url -> JSON, or a promise of it; null: an error status); every IntersectionObserver is in
+// `observers`. Timers of 10s or more (a fetch's time limit, the wait before a hidden page pauses) and intervals wait for
+// elapse(), which runs each timer once and each interval again; the others run once the current step is done.
 function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Error('offline')) }) {
   const script = page(data, live ? 'test-build' : null).match(/<script>\n([\s\S]*)<\/script>/)?.[1];
   assert.ok(script, 'page has no inline script');
-  const queued = [], errors = [], queue = (f) => (queued.push(f), queued.length), run = (f) => { try { f(); } catch (e) { errors.push(e); } };
+  const queued = [], late = [], errors = [], queue = (f) => (queued.push(f), queued.length), run = (f) => { try { f(); } catch (e) { errors.push(e); } };
   const listeners = {}, elements = new Map(), streams = [], observers = [], fetched = [], location = { hash, reload() {}, replace(h) { this.hash = h; } };
+  const cancel = (id) => { if (id < 0) late[-id - 1] = null; }; // a long timer or an interval
   const document = standIn();
+  document.addEventListener = (type, f) => (listeners['document:' + type] ??= []).push(f);
   document.getElementById = (id) => elements.get(id) ?? (elements.set(id, standIn()), elements.get(id));
-  for (const id of ['tdlg', 'side']) document.getElementById(id).addEventListener = (type, f) => (listeners[id + ':' + type] ??= []).push(f);
+  for (const id of ['tdlg', 'side', 'dview']) document.getElementById(id).addEventListener = (type, f) => (listeners[id + ':' + type] ??= []).push(f);
   document.getElementById('tfind').value = ''; // a text box starts empty
   function EventSource(url) {
     const s = standIn();
     s.url = url;
+    s.close = () => { s.closed = true; };
     s.send = (model) => { run(() => s.onmessage({ data: JSON.stringify({ ...model, details: undefined }) })); for (const f of queued.splice(0)) run(f); };
     streams.push(s);
     return s;
   }
   function IntersectionObserver(callback) { const o = { callback, observed: [], observe: (el) => o.observed.push(el), unobserve: (el) => o.observed.splice(o.observed.indexOf(el), 1), disconnect() {} }; observers.push(o); return o; }
-  const fetchJson = (url) => { fetched.push(url); return Promise.resolve(fetch(url)).then((body) => ({ ok: body != null, json: async () => body, text: async () => JSON.stringify(body) })); };
+  const fetchJson = (url, { signal } = {}) => {
+    fetched.push(url);
+    const aborted = new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+    return Promise.race([Promise.resolve(fetch(url)), aborted])
+      .then((body) => ({ ok: body != null, status: body != null ? 200 : 404, json: async () => body, text: async () => JSON.stringify(body) }));
+  };
   const g = { document, localStorage: standIn(), navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
     location, devicePixelRatio: 1, addEventListener: (type, f) => (listeners[type] ??= []).push(f), URLSearchParams, structuredClone, Event: standIn(),
-    setTimeout: queue, clearTimeout() {}, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
+    setTimeout: (f, ms) => (ms >= 10e3 ? -late.push({ f }) : queue(f)), clearTimeout: cancel, setInterval: (f) => -late.push({ f, every: true }), clearInterval: cancel, AbortController, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
   g.window = g;
   run(() => runInNewContext(script, g, { filename: 'page.js' }));
   for (const f of queued.splice(0)) run(f);
   // fire(type, event): the page's window listeners for an event, such as hashchange.
   const fire = (type, event = {}) => { for (const f of listeners[type] ?? []) run(() => f(event)); for (const f of queued.splice(0)) run(f); };
-  return { errors, location, document, el: (id) => elements.get(id), streams, observers, fetched, fire };
+  const elapse = () => {
+    late.forEach((t, i) => { if (!t) return; if (!t.every) late[i] = null; run(t.f); });
+    for (const f of queued.splice(0)) run(f);
+  };
+  return { errors, location, document, el: (id) => elements.get(id), streams, observers, fetched, fire, elapse };
 }
 
 test('the page starts without errors: static, live, and live on a nested subagent', () => {
@@ -122,6 +136,55 @@ test('a deep link into a subagent keeps its zoom path until the agent\'s model a
   assert.equal(p.location.hash, hash);
 });
 
+// A browser opens 6 connections to a host: a page hidden for a while closes its stream, so other pages' requests go
+// through, and pings the server so it keeps running. Shown again, it connects for the current model.
+test('a hidden page closes its stream and pings, and connects again when shown', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const p = loadPage(data, { live: true, fetch: () => ({}) });
+  const label = {};
+  p.el('live').querySelector = () => label;
+  const visible = (shown) => { p.document.hidden = !shown; p.fire('document:visibilitychange'); };
+  assert.equal(p.streams.length, 1);
+
+  visible(false); visible(true); p.elapse();
+  assert.notEqual(p.streams[0].closed, true, 'shown again within the wait: the stream stays');
+
+  visible(false); p.elapse();
+  assert.equal(p.streams[0].closed, true, 'hidden past the wait: the stream is closed');
+  assert.equal(label.textContent, 'paused');
+  assert.equal(p.fetched.filter((u) => u === '/ping').length, 1, 'it pings at once');
+  p.elapse();
+  assert.equal(p.fetched.filter((u) => u === '/ping').length, 2, 'and on');
+  p.fire('hashchange'); // a hash change while hidden does not connect
+  assert.equal(p.streams.length, 1);
+
+  visible(true);
+  assert.equal(p.streams.length, 2, 'shown: a new stream');
+  p.streams[1].onopen();
+  assert.equal(label.textContent, 'live');
+  p.elapse();
+  assert.equal(p.fetched.filter((u) => u === '/ping').length, 2, 'the pings stop');
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+// A stream that drops while the server hands over reconnects by itself. When the server is gone (it stopped while the
+// page was frozen in the background, say), the page stops trying and says how to get a new one.
+test('a page whose server stopped says so, and one whose server answers keeps reconnecting', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  for (const [up, text] of [[false, 'stopped: run /context-treemap again'], [true, 'reconnecting']]) {
+    const p = loadPage(data, { live: true, fetch: (url) => (url === '/ping' && up ? {} : null) });
+    const label = {};
+    p.el('live').querySelector = () => label;
+    p.streams[0].onopen();
+    p.streams[0].onerror();
+    await new Promise((r) => setImmediate(r));
+    p.fire('none'); await new Promise((r) => setImmediate(r)); // the wait before it asks the server
+    assert.equal(label.textContent, text, up ? 'the server answers' : 'the server is gone');
+    assert.equal(p.streams[0].closed === true, !up, up ? 'it keeps reconnecting' : 'it stops trying');
+    assert.deepEqual(p.errors.map(String), []);
+  }
+});
+
 test('the content dialog orders entries by size and navigates them in that order', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 60, content: 'test' }] };
@@ -137,6 +200,32 @@ test('the content dialog orders entries by size and navigates them in that order
   p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} }); await settle();
   assert.match(String(p.el('dview').innerHTML), /#3 ·/);
   assert.doesNotMatch(page(model, 'test-build'), /id="dsort"/);
+});
+
+// An item whose fetch hangs gives up after a while; selecting it again, or Retry, fetches it again.
+test('a content item that did not load is fetched again when selected again', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 60, content: 'test' }] };
+  const rows = [{ i: 0, summary: 'Only', tokens: 10 }], pending = [];
+  const p = loadPage(model, { live: true, fetch: (url) => new URL(url, 'http://x').searchParams.has('item')
+    ? new Promise((resolve) => pending.push(resolve)) : rows });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const view = () => String(p.el('dview').innerHTML), itemFetches = () => p.fetched.filter((u) => u.includes('item=')).length;
+  p.fire('side:click', { target: { closest: (selector) => selector === '[data-cat]' ? { dataset: { cat: 'Test content' } } : null } });
+  await settle();
+  assert.equal(itemFetches(), 1);
+  p.elapse(); await settle();
+  assert.match(view(), /Could not load this item/);
+  p.fire('dview:click', { target: { closest: (selector) => (selector === '[data-retry]' ? {} : null) } }); await settle();
+  assert.equal(itemFetches(), 2, 'Retry fetches it again');
+  pending.at(-1)(null); await settle(); // an error status
+  assert.match(view(), /Could not load this item/);
+  p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} }); await settle(); // the only item, selected again
+  assert.equal(itemFetches(), 3, 'selected again: fetched again');
+  pending.at(-1)({ sections: [{ label: 'Input', tokens: 1, input: { command: 'ls' } }] });
+  await settle();
+  assert.match(view(), /#1 ·/);
+  assert.deepEqual(p.errors.map(String), []);
 });
 
 // A transcript row's summary, as the list draws it.
@@ -210,6 +299,53 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
 });
 
 // Every view opens at its last row, even when its rows take more than one page. The edge buttons move between them.
+// A request can hang (behind other pages' streams, say): it gives up after a while, and the row can be loaded again by
+// selecting it or with Retry. Selected again while its text is on the way, a row waits for that request.
+test('a transcript entry that did not load is fetched again when selected again', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const rows = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10 }, { i: 1, at: 1, kind: 'reply', summary: 'Second', tokens: 20 }];
+  const pending = []; // entry fetches the test answers itself, as { entry, resolve }
+  const answer = (url) => {
+    const q = new URL(url, 'http://x').searchParams;
+    if (!q.has('entry')) return { file: 'fixture-exact', version: 1, total: 2, rows };
+    return new Promise((resolve) => pending.push({ entry: q.get('entry'), resolve }));
+  };
+  const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
+  const inserted = [], list = p.el('tlist');
+  list.insertBefore = (el) => { el.classList = { add() {}, remove() {}, contains: () => false }; el.focus = () => {}; inserted.push(el); };
+  list.querySelector = () => null;
+  const settle = () => new Promise((r) => setImmediate(r));
+  const entryFetches = () => p.fetched.filter((u) => u.includes('entry='));
+  const click = async (target) => { p.fire('tdlg:click', { target: { closest: (sel) => target(sel) } }); await settle(); };
+  const selectRow = (i) => click((sel) => (sel === '#tlist .item' ? inserted[i] : null));
+  const pane = () => String(p.el('tview').innerHTML);
+  await settle();
+  assert.deepEqual(entryFetches(), ['/transcript?entry=1'], 'the last row is selected');
+  assert.match(pane(), /Loading…/);
+
+  p.elapse(); await settle(); // it hangs past the time limit
+  assert.match(pane(), /Could not load this entry/);
+  assert.match(pane(), /data-retry/);
+  await selectRow(1);
+  assert.equal(entryFetches().length, 2, 'selected again: fetched again');
+  await selectRow(0); await selectRow(1);
+  assert.equal(entryFetches().length, 3, 'only the other row: row 1 is still on the way');
+  pending.find((x) => x.entry === '1' && pending.indexOf(x) > 0).resolve({ sections: [{ label: 'Text', tokens: 1, text: 'full text 1' }] });
+  await settle();
+  assert.match(pane(), /full text 1/);
+
+  await selectRow(0);
+  pending.find((x) => x.entry === '0').resolve(null); // an error status
+  await settle();
+  assert.match(pane(), /Could not load this entry/);
+  await click((sel) => (sel === '[data-retry]' ? {} : null));
+  assert.equal(entryFetches().filter((u) => u.endsWith('=0')).length, 2, 'Retry fetches it again');
+  pending.at(-1).resolve({ sections: [{ label: 'Text', tokens: 1, text: 'full text 0' }] });
+  await settle();
+  assert.match(pane(), /full text 0/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
 test('the transcript dialog opens every view at its last row and jumps to either end', async () => {
   const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
   const rows = Array.from({ length: 450 }, (_, i) => ({ i, at: i, kind: 'reply', summary: 'Row ' + i, tokens: 1 }));
