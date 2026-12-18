@@ -78,6 +78,8 @@
   /* JSON as a tree (json.js): each level indented under its key */
   :is(#dview, #tview) .jt .jt { padding-left:12px; border-left:1px solid var(--line); margin-bottom:4px; }
   :is(#dview, #tview) .jnote { font:italic 11px system-ui, sans-serif; margin-left:8px; }
+  :is(#dview, #tview) .jrow { display:flex; gap:10px; align-items:baseline; min-width:0; } :is(#dview, #tview) .jrow code { flex:none; }
+  :is(#dview, #tview) pre.jv { background:none; border:0; padding:4px 0 0; min-width:0; }
   /* syntax colours (highlight.js): ranges over the text, so search marks keep theirs; an edit's sides as a diff's lines */
   ::highlight(hl-kw) { color:#c792ea; } ::highlight(hl-str) { color:#a5d48a; } ::highlight(hl-num) { color:#f0a36b; }
   ::highlight(hl-com) { color:#6f7a8c; } ::highlight(hl-gut) { color:#4f5767; } ::highlight(hl-hunk) { color:#7aa2f7; }
