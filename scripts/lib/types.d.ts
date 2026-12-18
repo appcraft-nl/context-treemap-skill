@@ -183,7 +183,7 @@ export interface TimelineRow {
 /** A row of the live page's content list (/content, contentList in content.mjs). */
 export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true; /** The subagent an Agent call started. */ agent?: string }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */
-export interface ContentSection { label: string; tokens: number; text?: string; cut?: number; input?: Record<string, unknown> }
+export interface ContentSection { label: string; tokens: number; text?: string; cut?: number; images?: string[]; input?: Record<string, unknown> }
 /** One item in full (/content?i=, contentItem in content.mjs). */
 export interface ContentItem { time?: string; summary: string; error?: true; sections: ContentSection[]; agent?: string }
 /** What a transcript entry or the first request put into context, weighted ≈ chars/4 (`w`), with the content block or

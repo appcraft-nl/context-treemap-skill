@@ -69,14 +69,32 @@ export function contentItem(x, agentOf = () => undefined) {
   let sections;
   if ('input' in x) {
     sections = [{ label: 'Input', tokens: Math.round(x.input), input: x.use?.input ?? {} }];
-    if (x.res) sections.push(section('Result', x.result, resultText(x.res.content)));
+    if (x.res) sections.push(withImages(section('Result', x.result, resultText(x.res.content)), x.res.content));
   } else {
     const [label, text] = 'text' in x ? ['Text', startText(x.text)] : x.attachment ? attachmentView(x.attachment) : blockView(x.block ?? { type: 'text' });
-    sections = [section(label, x.v, text)];
+    sections = [withImages(section(label, x.v, text), 'block' in x && x.block ? [x.block] : [])];
   }
   const agent = 'input' in x ? agentOf(x.use?.id) : undefined;
   return { time: x.time, summary: summaryOf(x), sections, ...(isError(x) && { error: true }), ...(agent && { agent }) };
 }
+// A section with the images among its blocks, as data URLs the page shows (an image is sent whole, never cut).
+/**
+ * @param {ContentSection} s
+ * @param {any} blocks
+ * @returns {ContentSection}
+ */
+function withImages(s, blocks) {
+  const images = Array.isArray(blocks) ? blocks.map(imageUrl).filter((u) => u != null) : [];
+  return images.length ? { ...s, images } : s;
+}
+/**
+ * @param {Block} b
+ * @returns {string | undefined}
+ */
+const imageUrl = (b) => (b?.type !== 'image' ? undefined
+  : b.source?.type === 'base64' && /^image\/[\w.+-]+$/.test(b.source.media_type ?? '') && typeof b.source.data === 'string'
+    ? 'data:' + b.source.media_type + ';base64,' + b.source.data
+    : b.source?.type === 'url' && /^https?:/.test(b.source.url ?? '') ? b.source.url : undefined);
 /**
  * @param {Attachment} a
  * @returns {[string, string]}
