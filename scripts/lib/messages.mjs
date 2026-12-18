@@ -503,6 +503,14 @@ function splitSections(text, add, details, instructionServers) {
   for (const chunk of instructions) splitInstructions(chunk, add, details, instructionServers);
 }
 
+// The environment snapshot: a text, or (newer Claude Code) an object, shown one field per line.
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
+const snapshotText = (s) => (s == null ? '' : typeof s === 'string' ? s : typeof s !== 'object' ? String(s)
+  : Object.entries(s).map(([k, v]) => k + ': ' + (Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : v)).join('\n'));
+
 // ---------- listings sent after the first reply ----------
 // Claude Code may send the listings later than the first request (when a session opens on a background task's
 // notification, the first request has none). They arrive as attachments, which say by their type what they hold, so
@@ -518,7 +526,7 @@ export const LATE_ATTACHMENTS = {
   agent_listing_delta: { name: 'Agent listing', text: (a) => (a.addedLines ?? []).join('\n') },
   deferred_tools_delta: { name: 'Deferred tool names', text: (a) => (a.addedLines ?? []).join('\n'),
     leaves: (text, _a, add, details) => deferredLines(text.split('\n'), add, details) },
-  environment: { name: 'Environment & session', text: (a) => a.snapshot ?? '' },
+  environment: { name: 'Environment & session', text: (a) => snapshotText(a.snapshot) },
   model: { name: 'Environment & session', text: (a) => a.text ?? '' },
   auto_mode: { name: 'Environment & session', text: (a) => JSON.stringify(a) },
 };
