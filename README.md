@@ -8,6 +8,10 @@ On the live page (the default), you can also see the text behind a tile, such as
 
 ![context-treemap on the live page: a dialog over the treemap showing the full text of the system prompt, with its size in tokens](docs/screenshot-system-prompt.jpg)
 
+And search the session's transcript, with code in the results syntax highlighted:
+
+![context-treemap's transcript dialog: a search for changedSince lists the 11 matching rows (prompts, replies, tool calls and results, thinking); the selected Bash result shows JavaScript source, syntax highlighted, with the match marked](docs/screenshot-transcript-search.jpg)
+
 ## What it shows
 
 One treemap of your current session's context window, as it is right now. You don't need to run `/context` first.
@@ -116,7 +120,7 @@ claude -p /context | node scripts/context-treemap.mjs -      # a snapshot of a f
   The page file holds this text: tool descriptions, server instructions, skill descriptions and folder paths. Keep that in mind before sharing it.
 - **Subagents** (live page only): the picker next to the title names the session and each subagent with its model, effort, size and (for an agent) whether it still runs. It switches between them, as does a row of the *Subagents* section. In the content dialog, an Agent call has a button that opens the subagent it started. In a nested agent's view the breadcrumbs start with `main › <parent> › <agent>`, each a link back.
 - **Earlier sessions** (live page only): below `main` and its subagents, the picker has a group *Earlier sessions*: the project's 30 most recently written other transcripts, newest first, each named by when it started and its first prompt, with its subagents under it. `main` is always the current session. An earlier session is read from its transcript once and is not live: the header and the breadcrumbs (`main › <date — prompt> (earlier, not live)`) say so. Its start is its recorded first request, else one *At start* tile; the window size comes from the current session's `/context`, and its MCP servers, skills and history are left out.
-- **Transcript** (live page only): the button in the header opens every entry of the view shown (the session, an earlier session or a subagent), top to bottom, in the order it happened. Each prompt, reply, thinking block, tool call, result, attachment and system entry is a row with a label for its kind; a result is its own row where it arrived, with a link to the call it answers, and a call that started a subagent links to that agent's transcript. A row has a chip with the name of the tile that counts it, in that tile's color: click it to open the tile. Rows load as you scroll and their text once they are on screen; long texts are cut, with *show all*. Records the view doesn't understand are hidden behind *raw entries*, which shows their JSON. It opens at the last entry of every view. The *First* and *Last* buttons clear the search and jump to either end of the transcript. While it is open, new entries are added at the end, and the selection follows them while it is on the last row. The search box at the top (⌘F / Ctrl+F) lists only the rows whose text holds what you type, case ignored, and highlights the matches; Enter and Shift+Enter step through them. *Show in transcript* (or Esc) clears the search and shows the selected row among the rows around it.
+- **Transcript** (live page only): the button in the header opens every entry of the view shown (the session, an earlier session or a subagent), top to bottom, in the order it happened. Each prompt, reply, thinking block, tool call, result, attachment and system entry is a row with a label for its kind; a result is its own row where it arrived, with a link to the call it answers, and a call that started a subagent links to that agent's transcript. A row has a chip with the name of the tile that counts it, in that tile's color: click it to open the tile. Rows load as you scroll and their text once they are on screen; long texts are cut, with *show all*. Records the view doesn't understand are hidden behind *raw entries*, which shows their JSON. It opens at the last entry of every view. The *First* and *Last* buttons clear the search and jump to either end of the transcript. While it is open, new entries are added at the end, and the selection follows them while it is on the last row. The search box at the top (⌘F / Ctrl+F) lists only the rows whose text holds what you type, case ignored, and highlights the matches; Enter and Shift+Enter step through them. *Show in transcript* (or Esc) clears the search and shows the selected row among the rows around it. The third screenshot at the top shows a search.
 - **Browser back/forward** steps through your zoom levels, subagents and sessions. Each one has its own URL (`#session=…&agent=…&path=Messages>Tool calls`, with `&transcript=1` while the transcript is open), so you can reload or bookmark it.
 - **Hover** a tile for its exact tokens, its share of the view, its path and, for tool calls, call counts.
 
@@ -144,6 +148,7 @@ Newer Claude Code versions (seen from 2.1.340) write each API request into the s
 ```
 .claude-plugin/        plugin manifest and marketplace listing
 SKILL.md               skill definition (slash command)
+CHANGELOG.md           what changed for users, by version
 scripts/               the script (no dependencies): context-treemap.mjs is the entry, lib/ its modules, page/ the browser page
 docs/                  screenshots used in this README
 test/                  golden tests on synthetic fixtures, and tests of the live server
