@@ -137,7 +137,7 @@ async function loadItem(v) {
     if (!fetching) v.fetching.set(id, fetching = fetchJson(contentUrl(v.key, sel)).then((x) => { v.fetching.delete(id); if (x) v.cache.set(id, x); return x; }));
     item = await fetching;
     if (v !== view || v.shown !== id) return; // another tile or item was opened meanwhile
-    if (!item) { el.innerHTML = '<p class="note">Could not load this item. <a data-retry>Retry</a></p>'; v.shown = null; return; }
+    if (!item) { el.innerHTML = '<p class="note">Could not load this item. <a class="link" data-retry>Retry</a></p>'; v.shown = null; return; }
   }
   el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')

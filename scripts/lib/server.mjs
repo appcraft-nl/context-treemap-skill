@@ -10,7 +10,7 @@ import { agentInputs, buildData, earlierInputs, missingServers, summary } from '
 import { page } from './page.mjs';
 import { readEarlier, sessionLister } from './sessions.mjs';
 import { timeline } from './timeline.mjs';
-import { readEntries, readTranscript, transcriptChain } from './transcript.mjs';
+import { readMore, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ServerResponse } from 'node:http' */
@@ -232,13 +232,8 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   let agentsSeen = agentsKey(inputs.agents);
   function update() {
     const file = nextTranscript(), switched = file !== tx.file;
-    let changed = true;
-    try {
-      const r = !switched && readEntries(file, tx.offset);
-      if (!r || r.size < tx.offset) readTranscript(tx, file);
-      else if (r.entries.length) { tx.entries.push(...r.entries); tx.offset = r.next; }
-      else changed = false;
-    } catch { return; } // it may be mid-rename; the next poll retries
+    let changed;
+    try { changed = readMore(tx, file); } catch { return; } // it may be mid-rename; the next poll retries
     if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
     if (changed) live = liveSession(tx.entries);
     inputs.agents = trackAgents(tx.file);

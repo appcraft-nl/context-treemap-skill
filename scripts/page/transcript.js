@@ -328,13 +328,10 @@ async function showSelected(s) {
   if (!item) {
     el.innerHTML = paneHead(row) + '<p class="note">Loading…</p>';
     let fetching = s.fetching.get(id);
-    if (!fetching) {
-      const at = s;
-      s.fetching.set(id, fetching = fetchJson(transcriptUrl('entry=' + row.i)).then((x) => { at.fetching.delete(id); if (x) at.cache.set(id, x); return x; }));
-    }
+    if (!fetching) s.fetching.set(id, fetching = fetchJson(transcriptUrl('entry=' + row.i)).then((x) => { s.fetching.delete(id); if (x) s.cache.set(id, x); return x; }));
     item = await fetching;
     if (s !== transcriptState || s.shown !== id) return; // another row or transcript meanwhile
-    if (!item) { el.innerHTML = paneHead(row) + '<p class="note">Could not load this entry. <a data-retry>Retry</a></p>'; s.shown = null; return; }
+    if (!item) { el.innerHTML = paneHead(row) + '<p class="note">Could not load this entry. <a class="link" data-retry>Retry</a></p>'; s.shown = null; return; }
   }
   const top = el.scrollTop;
   el.innerHTML = paneHead(row) + sectionsHtml(item.sections, s.re);

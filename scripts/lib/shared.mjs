@@ -50,3 +50,10 @@ export const rowTitle = (r) => (r.title || r.name)
   + (r.estimatedTools ? ': estimated, because /context did not list ' + rowTools(r, r.estimatedTools) : '')
   + (!r.unsized ? '' : r.unsized === r.tools ? ': size unknown, because /context did not list this server'
     : ': /context gave no size for ' + rowTools(r, r.unsized));
+// A search as a pattern that finds it anywhere, case ignored: the script's search (timeline.mjs) and the page's marks.
+/**
+ * @param {string} q
+ * @param {string} [flags]
+ * @returns {RegExp}
+ */
+export const searchPattern = (q, flags = 'i') => new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);

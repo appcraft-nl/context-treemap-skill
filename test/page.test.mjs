@@ -40,12 +40,13 @@ function loadPage(data, { live, hash = '', fetch = () => Promise.reject(new Erro
   document.getElementById('tfind').value = ''; // a text box starts empty
   function EventSource(url) {
     const s = standIn();
-    s.url = url;
+    s.url = url; s.readyState = 0; // CONNECTING
     s.close = () => { s.closed = true; };
     s.send = (model) => { run(() => s.onmessage({ data: JSON.stringify({ ...model, details: undefined }) })); for (const f of queued.splice(0)) run(f); };
     streams.push(s);
     return s;
   }
+  Object.assign(EventSource, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
   function IntersectionObserver(callback) { const o = { callback, observed: [], observe: (el) => o.observed.push(el), unobserve: (el) => o.observed.splice(o.observed.indexOf(el), 1), disconnect() {} }; observers.push(o); return o; }
   const fetchJson = (url, { signal } = {}) => {
     fetched.push(url);

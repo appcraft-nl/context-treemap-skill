@@ -62,4 +62,5 @@ declare global {
   const rowSize: typeof Shared.rowSize;
   const rowTools: typeof Shared.rowTools;
   const rowTitle: typeof Shared.rowTitle;
+  const searchPattern: typeof Shared.searchPattern;
 }

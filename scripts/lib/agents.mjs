@@ -1,6 +1,6 @@
 // The session's subagents as the page shows them: each one's transcript, read as it grows, and what it holds now.
 import { liveSession } from './messages.mjs';
-import { readEntries, subagentsOf } from './transcript.mjs';
+import { readMore, subagentsOf } from './transcript.mjs';
 import { sum, sumLeaves } from './util.mjs';
 /** @import { Live, ServedTx, TrackedAgent } from './types.js' */
 
@@ -24,10 +24,7 @@ export function agentTracker() {
       }
       t.agent = agent;
       try {
-        let r = readEntries(agent.file, t.tx.offset);
-        if (r.size < t.tx.offset) { t.tx.entries = []; r = readEntries(agent.file, 0); }
-        if (r.entries.length || fresh) {
-          t.tx.entries.push(...r.entries); t.tx.offset = r.next;
+        if (readMore(t.tx, agent.file) || fresh) {
           t.live = liveSession(t.tx.entries, { agent: true }); t.total = totalOf(t.live);
         }
       } catch {} // gone, or mid-write: the next call reads it again

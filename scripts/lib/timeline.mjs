@@ -1,6 +1,6 @@
 // The transcript view (/transcript): every entry of a session, or of a subagent, as rows in the order they were written.
 import { callSummary, contentItem, firstLine, resultText, section, summaryOf, withImages } from './content.mjs';
-import { estTok } from './shared.mjs';
+import { estTok, searchPattern } from './shared.mjs';
 import { INTERNAL_ATTACHMENTS, typedText } from './transcript.mjs';
 /** @import { AgentOf } from './content.mjs' */
 /** @import { Attachment, Block, ContentItem, Entry, Live, TimelineRow } from './types.js' */
@@ -91,7 +91,7 @@ function searchOf(rows, full) {
     ? Object.entries(x.input).flatMap(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v, null, 2)]) : [x.text ?? ''])].join('\n'));
   return (q) => {
     if (!q) return [];
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const re = searchPattern(q);
     return rows.filter((r) => re.test(textOf(r.i))).map((r) => r.i);
   };
 }

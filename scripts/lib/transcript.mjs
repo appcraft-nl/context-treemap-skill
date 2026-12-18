@@ -2,7 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, 
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { getOrInsert, walkFiles } from './util.mjs';
-/** @import { Block, Entry, Subagent, Tx } from './types.js' */
+/** @import { Block, Entry, ServedTx, Subagent, Tx } from './types.js' */
 
 // Transcripts: finding the session's, reading them as JSONL, following /clear, and what their entries hold.
 export const projectsRoot = join(homedir(), '.claude', 'projects');
@@ -214,4 +214,18 @@ export const contextStart = (entries) => entries.findLastIndex((o) => o.type ===
 export function readTranscript(tx, file) {
   const { entries, next } = readEntries(file);
   Object.assign(tx, { snapshotAt: file === tx.file ? tx.snapshotAt : -1, file, entries, offset: next });
+}
+// Follows `file` from where `tx` left off: a file that is new to it, or rewritten (shorter), is read again from the start.
+// Whether it read new entries.
+/**
+ * @param {ServedTx} tx
+ * @param {string} file
+ * @returns {boolean}
+ */
+export function readMore(tx, file) {
+  const r = file === tx.file && readEntries(file, tx.offset);
+  if (!r || r.size < tx.offset) { readTranscript(tx, file); return true; }
+  if (!r.entries.length) return false;
+  tx.entries.push(...r.entries); tx.offset = r.next;
+  return true;
 }

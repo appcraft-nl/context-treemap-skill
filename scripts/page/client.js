@@ -377,13 +377,12 @@ applyHash();
 // An earlier session's model changes only with the picker: its indicator says it is not live.
 // The indicator: 'live' (green), 'not live' (an earlier session), 'reconnecting', 'paused' (hidden; see below) or
 // 'stopped' (the server is gone, and a page can't start one).
-const STOPPED = 'stopped: run /context-treemap again';
 /** @param {'live' | 'reconnecting' | 'paused' | 'stopped'} state */
 function liveIndicator(state) {
   const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
   live.hidden = false;
   live.classList.toggle('on', state === 'live' && !shownSession);
-  label.textContent = state === 'live' && shownSession ? 'not live' : state === 'stopped' ? STOPPED : state;
+  label.textContent = state === 'live' && shownSession ? 'not live' : state === 'stopped' ? 'stopped: run /context-treemap again' : state;
 }
 // How long a dropped stream retries before the page asks whether the server is still there: a server that hands over
 // to a new one (see handOver in server.mjs) is back within a few seconds.
@@ -398,17 +397,15 @@ function connect() {
   const blink = () => { live.classList.remove('blink'); void live.offsetWidth; live.classList.add('blink'); };
   const { details: _, ...model } = DATA;
   let last = pending ? '' : JSON.stringify(model); // the model without its details, as the server sends it
-  live.hidden = false;
-  let open = false;
-  stream.onopen = () => { open = true; liveIndicator('live'); };
+  stream.onopen = () => liveIndicator('live');
   stream.onerror = () => {
-    open = false;
     liveIndicator('reconnecting');
     if (stream.readyState === EventSource.CLOSED && shownView()) return showView(null, null);
     // Still not back: if the server doesn't answer either, it stopped (it may have while the page was frozen in the
     // background), and the page stops trying.
+    const back = () => stream.readyState === EventSource.OPEN || events !== stream;
     setTimeout(async () => {
-      if (open || events !== stream || await fetchText('/ping') != null || open || events !== stream) return;
+      if (back() || await fetchText('/ping') != null || back()) return;
       stream.close(); events = null; stopped = true;
       liveIndicator('stopped');
     }, RETRY_MS);
