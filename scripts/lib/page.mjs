@@ -11,7 +11,7 @@ const pageDir = fileURLToPath(new URL('../page/', import.meta.url));
 /** @type {Record<string, string> | undefined} */
 let pageFiles;
 // The page's scripts, in the order they are inlined.
-const SCRIPTS = ['helpers.js', 'highlight.js', 'agents.js', 'transcript.js', 'treemap.js', 'content.js', 'client.js'];
+const SCRIPTS = ['helpers.js', 'highlight.js', 'json.js', 'agents.js', 'transcript.js', 'treemap.js', 'content.js', 'client.js'];
 // `build`: the script version of a live page, which follows the server's /events stream and reloads when the server
 // runs another version; null for a static page.
 /**

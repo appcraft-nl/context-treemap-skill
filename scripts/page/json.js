@@ -1,0 +1,63 @@
+// JSON as a tree, for the dialogs' JSON whose strings hold Markdown, code or JSON of their own: escaped in one long
+// line, those read badly. sectionHtml (content.js) draws such JSON with jsonTreeHtml, unless the dialog's "raw JSON"
+// is on. A string of more than a line gets its own <pre>, its escapes decoded and coloured as what it holds; a string
+// that holds an object or array is drawn as a tree of its own; the keys and values around them stay JSON, a run of
+// them in one <pre>.
+
+// How deep strings that hold JSON are opened, one in another.
+const JSON_DEPTH = 8;
+/**
+ * `s` parsed, if it is the JSON of an object or array and nothing else.
+ * @param {string} s
+ * @returns {object | undefined}
+ */
+function jsonIn(s) {
+  if (!/^\s*[[{]/.test(s)) return undefined;
+  try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : undefined; } catch { return undefined; }
+}
+/**
+ * Whether `v` holds a string the tree draws on its own: of more than a line, or holding JSON.
+ * @param {unknown} v
+ * @param {number} [depth] how many strings holding JSON `v` is in
+ * @returns {boolean}
+ */
+function jsonNeedsTree(v, depth = 0) {
+  if (typeof v === 'string') return v.includes('\n') || (depth < JSON_DEPTH && jsonIn(v) !== undefined);
+  return !!v && typeof v === 'object' && Object.values(v).some((x) => jsonNeedsTree(x, depth));
+}
+// A string's <pre>, by its key: a command is shell; a file's text and an edit's sides are in the file's language (and
+// tinted), as a call's arguments are (argAttrs); anything else is told from what it holds, as a whole text is.
+/**
+ * @param {string | null} key
+ * @param {unknown} path
+ */
+const jsonStringAttrs = (key, path) => (key != null && HL_ARGS[key] && HL_ARGS[key][0] !== 'code' ? argAttrs(key, path) : ' data-hl="auto"');
+/**
+ * An object or array: a row per entry, its key (an array's: [index]) above its value; entries the tree need not
+ * open are JSON, `"key": value` (an array's: value) a line, a run of them in one <pre>.
+ * @param {object} value
+ * @param {(text: string) => string} mark the search's marks, and escaping
+ * @param {unknown} path the file the text is about: the call's file_path, or an object's own path or file_path
+ * @param {number} [depth]
+ * @returns {string}
+ */
+function jsonTreeHtml(value, mark, path, depth = 0) {
+  const list = Array.isArray(value);
+  const own = /** @type {Record<string, unknown>} */ (value);
+  if (!list) path = [own.file_path, own.path].find((p) => typeof p === 'string') ?? path;
+  let out = '';
+  /** @type {string[]} */
+  let flat = [];
+  const flush = () => { if (flat.length) out += preHtml(flat.join('\n'), ' data-hl="json"', mark); flat = []; };
+  for (const [k, v] of Object.entries(value)) {
+    const key = list ? null : k;
+    if (!jsonNeedsTree(v, depth)) { flat.push((key == null ? '' : JSON.stringify(key) + ': ') + JSON.stringify(v, null, 2)); continue; }
+    flush();
+    const inner = typeof v === 'string' && depth < JSON_DEPTH ? jsonIn(v) : undefined;
+    out += '<code>' + mark(key ?? '[' + k + ']') + (inner ? '<span class="jnote">JSON in a string</span>' : '') + '</code>'
+      + (inner ? jsonTreeHtml(inner, mark, path, depth + 1)
+        : typeof v === 'string' ? preHtml(v, jsonStringAttrs(key, path), mark) : jsonTreeHtml(/** @type {object} */ (v), mark, path, depth));
+  }
+  flush();
+  return '<div class="kv jt">' + out + '</div>';
+}

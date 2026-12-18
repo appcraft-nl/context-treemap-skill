@@ -39,6 +39,9 @@ function syncTranscript(show) {
     // The content dialog may have changed the shared setting meanwhile.
     const wrap = /** @type {HTMLInputElement} */ (byId('twrap'));
     wrap.checked = store('wrap') !== '0'; el.classList.toggle('wrap', wrap.checked);
+    const json = /** @type {HTMLInputElement} */ (byId('tjson'));
+    if (json.checked !== rawJson() && transcriptState && !fresh) { transcriptState.shown = null; showSelected(transcriptState); } // set in the other dialog
+    json.checked = rawJson();
     if (!fresh && transcriptState) { jumpTranscriptEdge(transcriptState, 'last'); refreshTranscript(); }
   }
 }
@@ -384,8 +387,10 @@ function wireTranscript() {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let typing;
   find.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (transcriptState) search(transcriptState, findText()); }, 150); };
-  // The content dialog's setting: one for both.
+  // The content dialog's settings: one for both.
   wrap.onchange = () => { store('wrap', wrap.checked ? '1' : '0'); byId('tdlg').classList.toggle('wrap', wrap.checked); };
+  const json = /** @type {HTMLInputElement} */ (byId('tjson'));
+  json.onchange = () => { store('rawjson', json.checked ? '1' : '0'); if (transcriptState) { transcriptState.shown = null; showSelected(transcriptState); } };
   byId('tdlg').addEventListener('click', (e) => {
     /** @param {string} sel */
     const at = (sel) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(sel));

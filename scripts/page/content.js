@@ -62,6 +62,10 @@ const dlgEl = byId('dlg');
 const dwrap = /** @type {HTMLInputElement} */ (byId('dwrap'));
 // Lines are wrapped unless turned off, in both dialogs; openDialog reads the setting.
 dwrap.onchange = () => { store('wrap', dwrap.checked ? '1' : '0'); dlgEl.classList.toggle('wrap', dwrap.checked); };
+// JSON as it is, not as a tree (json.js): one setting for both dialogs, read as each draws.
+const djson = /** @type {HTMLInputElement} */ (byId('djson'));
+const rawJson = () => store('rawjson') === '1';
+djson.onchange = () => { store('rawjson', djson.checked ? '1' : '0'); if (view) { view.shown = null; loadItem(view); } };
 byId('dclose').onclick = () => closeDialog();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
 byId('dview').addEventListener('click', (e) => {
@@ -80,6 +84,7 @@ const ordered = () => view?.list ? view.list.slice().sort((a, b) => b.tokens - a
 function openDialog(v, item) {
   if (item != null) v.sel = item;
   dwrap.checked = store('wrap') !== '0'; dlgEl.classList.toggle('wrap', dwrap.checked); // the transcript may have changed it
+  if (djson.checked !== rawJson()) { djson.checked = rawJson(); v.shown = null; } // drawn again, as the setting says
   dlgEl.hidden = false; tip.style.display = 'none';
   renderDialog(v, true);
 }
@@ -148,19 +153,29 @@ function sectionsHtml(sections, re = null) {
   return sections.map((x) => '<h3>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h3>' + sectionHtml(x, re, x.path ?? path)).join('');
 }
 // An item's section: a call's input as one row per argument, or a text below the images it holds; what `re` finds marked,
-// and each <pre> saying what it holds, for highlightIn (highlight.js) to colour.
+// and each <pre> saying what it holds, for highlightIn (highlight.js) to colour. JSON whose strings hold text or JSON
+// of their own is drawn as a tree (json.js), unless raw JSON is asked for: a text in no other language, an argument
+// that isn't a string, and one that is but holds JSON and isn't a file's text or code.
 /**
  * @param {ContentItem['sections'][number]} x
  * @param {RegExp | null} re
  * @param {unknown} path the call's file_path
  */
 function sectionHtml(x, re, path) {
-  const pre = (/** @type {string} */ t, /** @type {string} */ attrs) => preHtml(t, attrs, (s) => markText(s, re));
-  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => '<code>' + markText(k, re) + '</code>'
-    + (typeof v === 'string' ? pre(v, argAttrs(k, path)) : pre(JSON.stringify(v, null, 2), ' data-hl="json"'))).join('')
-    || '<code>(no arguments)</code><span></span>') + '</div>';
+  const mark = (/** @type {string} */ s) => markText(s, re), raw = rawJson();
+  const pre = (/** @type {string} */ t, /** @type {string} */ attrs) => preHtml(t, attrs, mark);
+  if (x.input) return '<div class="kv">' + (Object.entries(x.input).map(([k, v]) => {
+    const inner = !raw && typeof v === 'string' && !HL_ARGS[k] ? jsonIn(v) : undefined;
+    return '<code>' + mark(k) + (inner ? '<span class="jnote">JSON in a string</span>' : '') + '</code>'
+      + (inner ? jsonTreeHtml(inner, mark, path, 1)
+        : typeof v === 'string' ? pre(v, argAttrs(k, path))
+        : !raw && jsonNeedsTree(v) ? jsonTreeHtml(/** @type {object} */ (v), mark, path)
+        : pre(JSON.stringify(v, null, 2), ' data-hl="json"'));
+  }).join('') || '<code>(no arguments)</code><span></span>') + '</div>';
   const images = (x.images ?? []).map((u) => '<img class="shot" src="' + esc(u) + '" alt="">').join('');
-  return images + pre(x.text ?? '', textAttrs(path)) + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
+  const text = x.text ?? '', json = !raw && (langOf(path) ?? 'json') === 'json' ? jsonIn(text) : undefined;
+  return images + (json && jsonNeedsTree(json) ? jsonTreeHtml(json, mark, path) : pre(text, textAttrs(path)))
+    + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
 }
 /** @param {KeyboardEvent} e */
 function dialogKey(e) {
