@@ -1,0 +1,5 @@
+exports[`--serve lists subagents as they start, and serves each one's own model and content 1`] = `
+[
+  "Claude Code 2.1.341"
+]
+`;

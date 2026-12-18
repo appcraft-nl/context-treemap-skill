@@ -11,12 +11,6 @@ exports[`--serve follows the session that /clear starts 2`] = `
 ]
 `;
 
-exports[`--serve lists subagents as they start, and serves each one's own model and content 1`] = `
-[
-  "Claude Code 2.1.341"
-]
-`;
-
 exports[`--serve pushes transcript changes to the page and stops on --stop 1`] = `
 [
   "newer /context output: run with --serve again to use it"
