@@ -9,7 +9,7 @@ import { liveSession } from './messages.mjs';
 import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
 import { readEarlier, sessionLister } from './sessions.mjs';
-import { timeline } from './timeline.mjs';
+import { firstChanged, timeline } from './timeline.mjs';
 import { readMore, readTranscript, transcriptChain } from './transcript.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
@@ -106,18 +106,43 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     return model && { ...model, ...picker() };
   };
   // The transcript view's rows of each transcript a page asked for, rebuilt only when it grew (or was read again) or
-  // its subagents changed (a call links the agent it started). Each build has a version, so a page knows to fetch the
-  // rows it has again; the transcript's name tells it another transcript (after /clear) from the same one grown.
-  /** @type {WeakMap<object, { live: Live, agents: string, version: number, rows: ReturnType<typeof timeline> }>} */
+  // its subagents changed (a call links the agent it started). A build that changes rows a page may have (a prompt
+  // counted once the reply after it came, a compaction, a link to an agent) is a new version, which records the first
+  // row it changed; one that only adds rows at the end keeps the version. So a page that has the rows of a version
+  // fetches again only those from the first changed since (changedSince). The transcript's name tells a page another
+  // transcript (after /clear) from the same one grown.
+  /** @typedef {{ live: Live, agents: string, version: number, rows: ReturnType<typeof timeline>, changes: [number, number][], known: number }} Timeline */
+  /** @type {WeakMap<object, Timeline>} */
   const timelines = new WeakMap();
+  const CHANGES_KEPT = 200;
   let builds = 0;
   /** @param {{ live: Live, inputs: Inputs }} s */
   function timelineOf({ live: shown, inputs: { tx: shownTx, agents } }) {
     const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries), ids = agents.map((a) => a.agent.toolUseId + ':' + a.agent.id).join('|');
     let t = timelines.get(entries);
-    if (t?.live !== shown || t.agents !== ids) timelines.set(entries, t = { live: shown, agents: ids, version: ++builds, rows: timeline(entries, shown, startedBy(agents)) });
+    if (t?.live !== shown || t.agents !== ids) {
+      const rows = timeline(entries, shown, startedBy(agents));
+      if (!t) { const version = ++builds; t = { live: shown, agents: ids, version, rows, changes: [], known: version }; }
+      else {
+        const from = firstChanged(t.rows.rows, rows.rows);
+        if (from < t.rows.rows.length) {
+          t.changes.push([t.version = ++builds, from]);
+          if (t.changes.length > CHANGES_KEPT) t.known = /** @type {[number, number]} */ (t.changes.shift())[0];
+        }
+        Object.assign(t, { live: shown, agents: ids, rows });
+      }
+      timelines.set(entries, t);
+    }
     return { ...t, file: basename(/** @type {string} */ (shownTx.file), '.jsonl') };
   }
+  // The first row of the build a page has (`since`) that changed: the rows' count when none did, 0 for a build this
+  // timeline doesn't know (an older transcript's, or one past the changes kept).
+  /**
+   * @param {Timeline} t
+   * @param {number} since
+   */
+  const changedSince = (t, since) => (since < t.known ? 0
+    : t.changes.reduce((first, [version, from]) => (version > since ? Math.min(first, from) : first), t.rows.rows.length));
   // The subagent a call started, by the call's id, among a view's agents.
   /**
    * @param {TrackedAgent[]} agents
@@ -153,13 +178,15 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
-    else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total; &entry=N: one row in full; &q=…: the rows
-      // whose text holds it (`hits`); &session=, &agent=: of that view
-      const q = url.searchParams, shown = source(viewAt(q)), t = shown && timelineOf(shown), rows = t?.rows;
+    else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total, &since=V: with the first row changed
+      // since version V (`changed`); &entry=N: one row in full; &q=…: the rows whose text holds it (`hits`); &session=,
+      // &agent=: of that view
+      const q = url.searchParams, shown = source(viewAt(q)), t = shown && timelineOf(shown);
       const from = Math.max(0, Number(q.get('from')) || 0), limit = Math.min(500, Number(q.get('limit')) || 200);
-      const body = !rows ? null : q.has('entry') ? rows.full(Number(q.get('entry')))
-        : q.has('q') ? { file: t?.file, version: t?.version, total: rows.rows.length, hits: rows.search(q.get('q') ?? '') }
-        : { file: t?.file, version: t?.version, total: rows.rows.length, rows: rows.rows.slice(from, from + limit) };
+      const body = !t ? null : q.has('entry') ? t.rows.full(Number(q.get('entry')))
+        : q.has('q') ? { file: t.file, version: t.version, total: t.rows.rows.length, hits: t.rows.search(q.get('q') ?? '') }
+        : { file: t.file, version: t.version, total: t.rows.rows.length, rows: t.rows.rows.slice(from, from + limit),
+          ...(q.has('since') && { changed: changedSince(t, Number(q.get('since'))) }) };
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     }
     else if (path === '/events') { // ?session=<id>: an earlier session's model instead of this one's; &agent=<id>: of its subagent

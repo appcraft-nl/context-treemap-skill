@@ -72,23 +72,42 @@ export function timeline(entries, live, agentOf = () => undefined) {
     }
   });
   const full = fullOf(rows, sources);
-  return { rows, full, search: searchOf(rows, full) };
+  return { rows, full, search: searchOf(rows, sources, full) };
+}
+
+// The first of the rows `before` that `after` has otherwise (its tile, size, link to an agent …), or their count when
+// none.
+/**
+ * @param {TimelineRow[]} before
+ * @param {TimelineRow[]} after
+ * @returns {number}
+ */
+export function firstChanged(before, after) {
+  const i = before.findIndex((r, i) => JSON.stringify(r) !== JSON.stringify(after[i]));
+  return i < 0 ? before.length : i;
 }
 
 // The rows whose text holds `q`, case ignored, in order: the text the page shows of each, its summary and its sections
 // in full (a call's arguments by name and value), images left out. Each row's text is put together once, when first
-// searched; the page highlights the same matches (see markText in helpers.js).
+// searched, and kept by what the row was made from, which never changes once read: the next build of the rows (the
+// transcript grew) has it too. The page highlights the same matches (see markText in helpers.js).
+/** @type {WeakMap<object, string>} */
+const searchTexts = new WeakMap();
 /**
  * @param {TimelineRow[]} rows
+ * @param {Source[]} sources
  * @param {(i: number) => ContentItem | null} full
  * @returns {(q: string) => number[]}
  */
-function searchOf(rows, full) {
-  /** @type {string[]} */
-  const texts = [];
+function searchOf(rows, sources, full) {
   /** @param {number} i */
-  const textOf = (i) => (texts[i] ??= [rows[i].summary, ...(full(i)?.sections ?? []).flatMap((x) => x.input
-    ? Object.entries(x.input).flatMap(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v, null, 2)]) : [x.text ?? ''])].join('\n'));
+  const textOf = (i) => {
+    const { entry, block, attachment } = sources[i], from = block ?? attachment ?? entry;
+    let text = searchTexts.get(from);
+    if (text === undefined) searchTexts.set(from, text = [rows[i].summary, ...(full(i)?.sections ?? []).flatMap((x) => x.input
+      ? Object.entries(x.input).flatMap(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v, null, 2)]) : [x.text ?? ''])].join('\n'));
+    return text;
+  };
   return (q) => {
     if (!q) return [];
     const re = searchPattern(q);

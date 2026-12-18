@@ -4,8 +4,8 @@
 // label for its kind and, when a tile counts it, a chip with that tile's name in its hue, which opens it.
 // The URL hash carries transcript=1 (applyHash opens and closes it). It is inlined ahead of client.js, which calls it
 // as it starts: its state and constants exist by then, and it uses client.js's only once called.
-// `rows`: the rows in the list, as the server built them (`version`) for its transcript (`file`); `tree`: the tree their
-// chips were drawn from; `max`: the largest row, which the bars are scaled to; `sel`: the selected row; `shown`: the
+// `rows`: the rows in the list, as the server built them (`version`) for its transcript (`file`); `chips`: what their
+// chips were drawn from (chipTiles); `max`: the largest row, which the bars are scaled to; `sel`: the selected row; `shown`: the
 // row (index:size) in the pane, also what a pending fetch checks it is still wanted; `cache`: fetched rows by index:size;
 // `fetching`: the fetches on the way, by index:size, which selecting the row again waits for.
 // The search box at the top narrows the list to the rows whose text holds what it has: `q`, and `re` that marks it in
@@ -15,10 +15,10 @@
 // last row, and a selection on that row follows the rows that come after it.
 /**
  * @typedef {{ rows: TimelineRow[], total: number, loading: boolean, view: string, file: string | null, version: number,
- *   tree: PageNode | null, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>, fetching: Map<string, Promise<ContentItem | null>>,
+ *   chips: string, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>, fetching: Map<string, Promise<ContentItem | null>>,
  *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, edge: 'first' | 'last' | null }} TranscriptState
  */
-/** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[] }} TranscriptPage */
+/** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[], changed?: number }} TranscriptPage */
 /** @type {TranscriptState | null} */
 let transcriptState = null;
 // Whether the hash asks for the dialog (see applyHash and hashFor).
@@ -53,7 +53,7 @@ function resetTranscript() {
   byId('tview').innerHTML = '';
   list.classList.toggle('showraw', rawShown());
   const s = transcriptState = {
-    rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, tree, max: 1, sel: null, shown: null, cache: new Map(), fetching: new Map(),
+    rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, chips: chipTiles(), max: 1, sel: null, shown: null, cache: new Map(), fetching: new Map(),
     // The marker at the end of the list in view: the next page.
     more: new IntersectionObserver((xs) => { if (xs.some((x) => x.isIntersecting)) loadRows(s); }, { root: list, rootMargin: '400px' }),
     q: '', re: null, hits: null, mark: 0, edge: 'last',
@@ -121,7 +121,7 @@ async function loadRows(s, follow) {
   if (s.loading) return;
   const selected = s.sel;
   s.loading = true;
-  const page = await fetchRows(s.rows.length, TRANSCRIPT_PAGE);
+  const page = await fetchRows(s.rows.length, TRANSCRIPT_PAGE, s.version);
   if (s !== transcriptState) return;
   const list = byId('tlist'), marker = byId('tmore');
   if (!page) { s.loading = false; marker.textContent = 'Could not reach the live server.'; return; }
@@ -129,8 +129,8 @@ async function loadRows(s, follow) {
   if ((s.file != null && page.file !== s.file) || page.total < s.rows.length) return resetTranscript();
   const onLast = onLastRow(s);
   s.file = page.file; s.total = page.total;
-  // Rebuilt since the rows on screen came: their chips, sizes and links may have changed.
-  if (s.version && page.version !== s.version && s.rows.length) await refetchRows(s);
+  // Rebuilt since the rows on screen came: their chips, sizes and links may have changed, from the first it says.
+  if (s.version && page.version !== s.version && s.rows.length) await refetchRows(s, page.changed ?? 0);
   if (s !== transcriptState) return;
   s.version = page.version;
   const max = Math.max(s.max, ...page.rows.map((r) => r.tokens));
@@ -154,39 +154,51 @@ async function loadRows(s, follow) {
   // Still room on screen: the marker stays in view and observers don't fire again for it.
   if (s.rows.length < s.total && (s.edge || marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400)) loadRows(s, follow);
 }
+// A page of rows; `since`: the version the page has, so the server says which rows changed since (`changed`).
 /**
  * @param {number} from
  * @param {number} limit
+ * @param {number} [since]
  * @returns {Promise<TranscriptPage | null>}
  */
-const fetchRows = (from, limit) => fetchJson(transcriptUrl('from=' + from + '&limit=' + limit));
-// The rows on screen as the server has them now, drawn again.
-/** @param {TranscriptState} s */
-async function refetchRows(s) {
-  for (let from = 0; from < s.rows.length; from += 500) {
+const fetchRows = (from, limit, since) => fetchJson(transcriptUrl('from=' + from + '&limit=' + limit + (since ? '&since=' + since : '')));
+// The rows on screen from `first` on as the server has them now, drawn again, and the selected one in the pane if it
+// changed (fetched again if its size did).
+/**
+ * @param {TranscriptState} s
+ * @param {number} first
+ */
+async function refetchRows(s, first) {
+  const selected = s.sel != null ? JSON.stringify(s.rows[s.sel]) : null;
+  for (let from = first; from < s.rows.length; from += 500) {
     const page = await fetchRows(from, 500);
     if (!page || s !== transcriptState) return;
     for (const row of page.rows) if (row.i < s.rows.length) s.rows[row.i] = row;
   }
-  s.max = Math.max(1, ...s.rows.map((r) => r.tokens));
-  redrawRows(s);
+  const max = Math.max(1, ...s.rows.map((r) => r.tokens));
+  redrawRows(s, max === s.max ? first : 0); // a new largest: the bars of every row
+  s.max = max;
+  if (s.sel != null && JSON.stringify(s.rows[s.sel]) !== selected) showSelected(s);
 }
-// Every row of the list drawn again, and the selected one in the pane (fetched again if its size changed).
-/** @param {TranscriptState} s */
-function redrawRows(s) {
-  s.tree = tree;
+// The rows of the list from row `first` on drawn again (their chips, sizes and bars).
+/**
+ * @param {TranscriptState} s
+ * @param {number} [first]
+ */
+function redrawRows(s, first = 0) {
+  s.chips = chipTiles();
   for (const el of /** @type {NodeListOf<HTMLElement>} */ (byId('tlist').querySelectorAll('.item'))) {
     const row = s.rows[Number(el.dataset.i)];
-    if (row) el.innerHTML = rowHtml(s, row);
+    if (row && row.i >= first) el.innerHTML = rowHtml(s, row);
   }
-  showSelected(s);
 }
-// The live page got a new model: rows drawn before its tree came get their chips, and rows the transcript gained
-// since are appended, if the list has them all.
+// The live page got a new model: when the tiles the chips name changed (rows drawn before the tree came, a tile
+// renamed), the rows and the pane are drawn again; rows the transcript gained since are appended, if the list has them
+// all.
 function refreshTranscript() {
   const s = transcriptState;
   if (!s || !transcriptShown) return;
-  if (s.tree !== tree) redrawRows(s);
+  if (s.chips !== chipTiles()) { redrawRows(s); showSelected(s); }
   if (s.rows.length < s.total) return;
   const list = byId('tlist');
   loadRows(s, list.scrollTop + list.clientHeight >= list.scrollHeight - 8).then(() => { if (s.q) search(s, s.q, false); });
@@ -278,22 +290,26 @@ function rowHtml(s, row) {
     + '<span class="m">#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + (row.error ? ' · error' : '') + chipHtml(row) + '</span>'
     + bar(row.tokens, s.max, node?.hue ?? ITEM_HUE);
 }
-// The node of the current tree whose tile has content `key`; the tree's keys are indexed once per tree.
-/** @type {{ tree: PageNode | null, nodes: Map<string, PageNode> }} */
-let contentIndex = { tree: null, nodes: new Map() };
-/**
- * @param {string} key
- * @returns {PageNode | null}
- */
-function nodeFor(key) {
+// The nodes of the current tree with content, by their key, indexed once per tree; `chips`: what a chip shows of each
+// (its name, hue and path), so the rows are drawn again only when that changed.
+/** @type {{ tree: PageNode | null, nodes: Map<string, PageNode>, chips: string }} */
+let contentIndex = { tree: null, nodes: new Map(), chips: '' };
+function contentNodes() {
   if (contentIndex.tree !== tree) {
     /** @type {Map<string, PageNode>} */
     const nodes = new Map();
     (/** @param {PageNode} n */ function walk(n) { if (n.content && !nodes.has(n.content)) nodes.set(n.content, n); n.children?.forEach(walk); })(tree);
-    contentIndex = { tree, nodes };
+    const chips = JSON.stringify([...nodes].map(([key, n]) => [key, n.name, n.hue, names(n)]));
+    contentIndex = { tree, nodes, chips };
   }
-  return contentIndex.nodes.get(key) ?? null;
+  return contentIndex;
 }
+/**
+ * @param {string} key
+ * @returns {PageNode | null}
+ */
+const nodeFor = (key) => contentNodes().nodes.get(key) ?? null;
+const chipTiles = () => contentNodes().chips;
 /**
  * @param {TranscriptState} s
  * @param {number} i

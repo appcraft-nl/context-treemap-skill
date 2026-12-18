@@ -500,6 +500,48 @@ test('the transcript dialog starts over after /clear, refreshes rebuilt rows, an
   assert.deepEqual(p.errors.map(String), []);
 });
 
+// A live update draws again only what changed: the rows when their chips' tiles did, the rows from the first the server
+// changed (it says which, since the version the page has), and the pane when its row changed.
+test('the transcript dialog draws again only what changed', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const key = data.nodes.flatMap(function all(n) { return [n, ...(n.children ?? []).flatMap(all)]; }).find((n) => n.content)?.content;
+  const row = (i, extra) => ({ i, at: i, kind: 'prompt', summary: 'R' + i, tokens: 10, key, ...extra });
+  let state = { version: 1, changed: 3, rows: [row(0), row(1), row(2)] };
+  const answer = (url) => {
+    const q = new URL(url, 'http://x').searchParams, from = Number(q.get('from')), limit = Number(q.get('limit'));
+    if (q.has('entry')) return { summary: 'row', sections: [{ label: 'Text', tokens: 1, text: 'full text ' + q.get('entry') }] };
+    return { file: 'a', version: state.version, total: state.rows.length, rows: state.rows.slice(from, from + limit), ...(q.has('since') && { changed: state.changed }) };
+  };
+  const p = loadPage(data, { live: true, hash: '#transcript=1', fetch: answer });
+  const inserted = [];
+  p.el('tlist').insertBefore = (el) => inserted.push(el);
+  p.el('tlist').querySelectorAll = () => inserted;
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  await settle();
+  p.fire('keydown', { key: 'Home', target: {}, preventDefault() {} }); // the first row selected
+  await settle();
+  assert.match(String(p.el('tview').innerHTML), /full text 0/);
+  // What is drawn again loses its mark.
+  const mark = () => { for (const el of [...inserted, p.el('tview')]) el.innerHTML = 'MARK'; };
+  const drawn = () => [...inserted.map((el, i) => el.innerHTML !== 'MARK' && 'row ' + i), p.el('tview').innerHTML !== 'MARK' && 'pane'].filter(Boolean);
+  const update = async (usage) => { mark(); p.fetched.length = 0; p.streams.at(-1).send({ ...data, usage }); await settle(); };
+
+  await update('1');
+  assert.deepEqual(drawn(), [], 'the same tiles: nothing');
+
+  state = { version: 2, changed: 2, rows: [row(0), row(1), row(2, { tokens: 5 })] };
+  await update('2');
+  assert.deepEqual(drawn(), ['row 2'], 'the row the server changed');
+  assert.ok(p.fetched.some((u) => /since=1/.test(u)), 'it says which version it has');
+  assert.deepEqual(p.fetched.filter((u) => /limit=500/.test(u)).map((u) => new URL(u, 'http://x').searchParams.get('from')), ['2'], 'fetched from there');
+
+  state = { version: 3, changed: 0, rows: [row(0, { kind: 'call', agent: 'a1' }), row(1), row(2, { tokens: 5 })] };
+  await update('3');
+  assert.deepEqual(drawn(), ['row 0', 'row 1', 'row 2', 'pane'], 'from the first changed on; the selected row changed: the pane too');
+  assert.match(String(p.el('tview').innerHTML), /data-agent="a1"/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
 // The live indicator, whose hover says whether the figures are exact and when the last reply came in, is live-only.
 test('a static page says in its header whether the figures are exact, and as of when', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });

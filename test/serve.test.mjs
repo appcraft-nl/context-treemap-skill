@@ -814,10 +814,27 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
     let grown;
     await until(async () => (grown = (await json('from=0')).body).total === all.total + 1);
     assert.equal(grown.rows.at(-1).summary, 'One more.');
-    assert.notEqual(grown.version, all.version);
+    assert.equal(grown.version, all.version, 'rows added at the end change none the page has');
+    assert.equal((await json('from=0&since=' + all.version)).body.changed, grown.total, 'none changed since');
+    // A prompt is sized ≈ until the reply after it says what it added: that changes a row the page may have.
+    appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: 'And one more?' } }));
+    await until(async () => (grown = (await json('from=0')).body).total === all.total + 2);
+    const prompt = grown.total - 1;
+    assert.equal(grown.rows[prompt].key, undefined, 'not counted yet');
+    appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm8', role: 'assistant', content: [{ type: 'text', text: 'Sure.' }],
+      usage: { input_tokens: 10, cache_read_input_tokens: 30200, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
+    let counted;
+    await until(async () => (counted = (await json('from=0&since=' + grown.version)).body).total === all.total + 3);
+    assert.ok(counted.rows[prompt].key, 'counted now');
+    assert.notEqual(counted.version, grown.version, 'a row the page has changed');
+    assert.equal(counted.changed, prompt, 'the first row that changed');
+    assert.equal((await json('from=0&since=' + all.version)).body.changed, prompt, 'since an older build, too');
+    assert.equal((await json('from=0&since=-1')).body.changed, 0, 'a build it no longer knows: every row');
+    assert.equal((await json('from=0')).body.changed, undefined, 'only when asked');
+    grown = counted;
     // Search: the rows whose text holds the query, of the build the page has.
     const found = (await json('q=one%20MORE')).body;
-    assert.deepEqual(found.hits, [grown.total - 1]);
+    assert.deepEqual(found.hits, [prompt - 1, prompt], 'the reply and the prompt after it');
     assert.equal(found.version, grown.version);
     assert.deepEqual((await json('q=')).body.hits, []);
 
