@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { contentItem, contentList, tileItems } from './content.mjs';
 import { contextModel, runContext } from './context.mjs';
-import { FOLLOW_ENV, IDLE_ENV, PAUSED_IDLE_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
+import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
 import { liveSession } from './messages.mjs';
 import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
 import { page } from './page.mjs';
@@ -142,7 +142,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
     const url = new URL(/** @type {string} */ (req.url), 'http://localhost'), path = url.pathname;
     if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
-    else if (path === '/summary') res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8' }).end(summary(data));
+    else if (path === '/summary') { // with the number of open pages (their streams), so a run doesn't open another tab
+      res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8', [OPEN_PAGES]: String(clients.size) }).end(summary(data));
+    }
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &session=, &agent=: of that view
       const q = url.searchParams, shown = source(viewAt(q));
       const items = shown ? tileItems(shown.live, q.get('key') ?? '') : [];
@@ -170,6 +172,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       sendDetails(res); send(res); // the page may be older than the model
       req.on('close', () => { clients.delete(res); keepAlive(); });
     }
+    else if (path === '/alive') res.writeHead(204, { 'cache-control': 'no-store' }).end(); // a page whose stream dropped
     else if (path === '/ping') { lastPing = Date.now(); keepAlive(); res.writeHead(204, { 'cache-control': 'no-store' }).end(); } // a hidden page, without its stream
     else res.writeHead(404).end();
   });

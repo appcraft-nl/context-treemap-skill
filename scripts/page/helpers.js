@@ -31,8 +31,8 @@ function markText(text, re) {
 }
 /** @param {string | undefined} t */
 const clock = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
-// The text of the live server's answer to `url`, or null: no answer within FETCH_MS (a request can wait behind other
-// pages' streams, see client.js), or a status `accept` doesn't take (by default, any but 2xx).
+// The text of the live server's answer to `url`, or null: no answer within FETCH_MS (a server that hangs or is gone),
+// or a status `accept` doesn't take (by default, any but 2xx).
 const FETCH_MS = 10e3;
 /**
  * @param {string} url

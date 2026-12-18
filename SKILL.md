@@ -26,7 +26,7 @@ The user doesn't need to run `/context` first. The baseline comes from the sessi
 
 This is the default. The script starts a small server on 127.0.0.1 and returns; the server keeps running and pushes every change in the transcript to the open page, without losing the zoom position.
 
-- **Reuse:** running the script again in the same session reuses the server. After `/clear` the server follows the new session, and the open page with it.
+- **Reuse:** running the script again in the same session reuses the server, and opens no other tab while a page of it is open. After `/clear` the server follows the new session, and the open page with it.
 - **Other views:** the picker also lists the project's earlier sessions and their subagents. Those are read once and don't update; the summary covers only the current session.
 - **Transcript:** the *Transcript* button lists every entry of the view shown, in order, each linked to the tile that counts it.
 - **Background tabs:** a page left in the background for 30 seconds lets go of its connection (its indicator says *paused*) and catches up when shown again. This keeps several open pages from blocking each other, as a browser allows only 6 connections to one server.

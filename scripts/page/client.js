@@ -401,11 +401,11 @@ function connect() {
   stream.onerror = () => {
     liveIndicator('reconnecting');
     if (stream.readyState === EventSource.CLOSED && shownView()) return showView(null, null);
-    // Still not back: if the server doesn't answer either, it stopped (it may have while the page was frozen in the
-    // background), and the page stops trying.
+    // Still not back: if the server doesn't answer /alive either (unlike /ping, it doesn't keep the server running), it
+    // stopped (it may have while the page was frozen in the background), and the page stops trying.
     const back = () => stream.readyState === EventSource.OPEN || events !== stream;
     setTimeout(async () => {
-      if (back() || await fetchText('/ping') != null || back()) return;
+      if (back() || await fetchText('/alive') != null || back()) return;
       stream.close(); events = null; stopped = true;
       liveIndicator('stopped');
     }, RETRY_MS);

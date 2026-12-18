@@ -173,7 +173,7 @@ test('a hidden page closes its stream and pings, and connects again when shown',
 test('a page whose server stopped says so, and one whose server answers keeps reconnecting', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   for (const [up, text] of [[false, 'stopped: run /context-treemap again'], [true, 'reconnecting']]) {
-    const p = loadPage(data, { live: true, fetch: (url) => (url === '/ping' && up ? {} : null) });
+    const p = loadPage(data, { live: true, fetch: (url) => (url === '/alive' && up ? {} : null) });
     const label = {};
     p.el('live').querySelector = () => label;
     p.streams[0].onopen();

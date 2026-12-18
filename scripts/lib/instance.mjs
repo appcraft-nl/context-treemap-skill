@@ -18,10 +18,12 @@ import { basename, join } from 'node:path';
 // RECHECK_ENV: the wait in ms before each background `claude -p /context` (recheckContext), for the tests.
 // IDLE_ENV: how long in ms the server runs on with no page open (10 minutes), and PAUSED_IDLE_ENV after a hidden
 // page's last ping (2 hours), for the tests.
+// OPEN_PAGES: the header of a server's /summary that gives its open pages (event streams): a run that reuses the
+// server, or replaces it on the same port (where its pages reconnect), opens no other tab.
 // FOLLOW_ENV: the transcript the server that handed over was showing (after /clear, not this session's).
 export const SERVER_ENV = 'CONTEXT_TREEMAP_SERVER', PORT_ENV = 'CONTEXT_TREEMAP_PORT', RECHECK_ENV = 'CONTEXT_TREEMAP_RECHECK_MS';
 export const FOLLOW_ENV = 'CONTEXT_TREEMAP_FOLLOW', IDLE_ENV = 'CONTEXT_TREEMAP_IDLE_MS',
-  PAUSED_IDLE_ENV = 'CONTEXT_TREEMAP_PAUSED_IDLE_MS';
+  PAUSED_IDLE_ENV = 'CONTEXT_TREEMAP_PAUSED_IDLE_MS', OPEN_PAGES = 'x-open-pages';
 /**
  * @param {string} id
  * @returns {string}

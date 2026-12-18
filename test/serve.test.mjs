@@ -3,7 +3,7 @@
 // Sealed like the golden tests: fixture HOME, scratch TMPDIR (where the state file goes), a stub `claude` that fails.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -39,6 +39,8 @@ function sandbox(session = 'fixture-exact', { claude, env: extraEnv, copyScript 
   const run = (id, args) => execFileSync(process.execPath, [scriptPath, ...args], { cwd: tmp, env: { ...env, CLAUDE_CODE_SESSION_ID: id }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const cli = (...args) => run(session, args);
   cli.as = (id) => (...args) => run(id, args);
+  // What a run wrote to stderr.
+  cli.stderr = (...args) => spawnSync(process.execPath, [scriptPath, ...args], { cwd: tmp, env, encoding: 'utf8' }).stderr;
   const statePathOf = (id) => join(tmp, 'context-treemap-' + id + '.json');
   const statePath = statePathOf(session);
   const cleanup = () => {
@@ -381,6 +383,27 @@ test('a server of another script version is replaced on the same port, so an ope
     try { assert.ok((await sub.next()).nodes.length); } finally { sub.close(); }
     assert.equal(cli('--no-open', '--history', 'none').split('\n')[0], url, 'the same version reuses it');
     assert.equal(pid(), after);
+  } finally {
+    cleanup();
+  }
+});
+
+// Each run opens the page in a browser, unless the server it reuses, or replaces on the same port, already has a page
+// open: that page stays (or reconnects), and the run does not add a tab to it.
+test('a run does not open another tab for a server whose page is open', async () => {
+  const { statePath, state, cli, cleanup } = sandbox();
+  const OPEN = /already open in a browser/;
+  try {
+    const url = cli('--no-open', '--history', 'none').split('\n')[0];
+    assert.doesNotMatch(cli.stderr('--no-open', '--history', 'none'), OPEN, 'no page open: a tab');
+    const sub = subscribe(url + 'events');
+    try {
+      await sub.next();
+      assert.match(cli.stderr('--no-open', '--history', 'none'), OPEN, 'reused');
+      const key = JSON.parse(state().key); // as if it ran an older version: the run replaces it on the same port
+      writeFileSync(statePath, JSON.stringify({ ...state(), key: JSON.stringify(['0'.repeat(40), ...key.slice(1)]) }));
+      assert.match(cli.stderr('--no-open', '--history', 'none'), OPEN, 'replaced');
+    } finally { sub.close(); }
   } finally {
     cleanup();
   }
@@ -817,7 +840,11 @@ test('after a ping the server waits longer before it stops', async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
-    assert.equal((await get(url + 'ping')).status, 204);
+    assert.equal((await get(url + 'alive')).status, 204, 'a page asking whether the server is there');
+    await sleep(900);
+    assert.ok(!existsSync(statePath), 'which keeps it no longer');
+    const again = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    assert.equal((await get(again + 'ping')).status, 204);
     await sleep(1500);
     assert.ok(existsSync(statePath), 'still running well past its idle time');
     await sleep(2000);

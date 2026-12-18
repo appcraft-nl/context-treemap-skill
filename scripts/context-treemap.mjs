@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { agentTracker } from './lib/agents.mjs';
 import { contextModel, runContext } from './lib/context.mjs';
 import { scanHistory } from './lib/history.mjs';
-import { SERVER_ENV, besideState, readState, startServer, statePathOf } from './lib/instance.mjs';
+import { OPEN_PAGES, SERVER_ENV, besideState, readState, startServer, statePathOf } from './lib/instance.mjs';
 import { liveSession } from './lib/messages.mjs';
 import { buildData, summary } from './lib/model.mjs';
 import { page } from './lib/page.mjs';
@@ -115,10 +115,12 @@ async function launchServer() {
   // A server handing over to a changed script: wait for the new one, which a run of the same script can reuse.
   for (const end = Date.now() + 60e3; running?.handingOver && Date.now() < end; running = readState(statePath))
     await new Promise((r) => setTimeout(r, 100));
-  if (running?.key === serverKey()) { // 409: a new server would read a newer snapshot (snapshotDrift)
-    const text = await fetch(running.url + 'summary').then((r) => (r.ok ? r.text() : null), () => null);
-    if (text != null) { report(running.url, text, []); return true; }
-  }
+  // Its summary (null on 409: a new server would read a newer snapshot, see snapshotDrift) and its open pages, which
+  // stay, or reconnect to a server that replaces it on the same port.
+  const answer = running && await fetch(running.url + 'summary')
+    .then(async (r) => ({ text: r.ok ? await r.text() : null, pages: Number(r.headers.get(OPEN_PAGES)) || 0 }), () => null);
+  const pages = answer?.pages ?? 0;
+  if (running?.key === serverKey() && answer?.text != null) { report(running.url, answer.text, [], pages); return true; }
   if (running) stopServer(false); // the new server takes over its port once it has let go of it
   if (flag('--fresh')) rmSync(contextPath, { force: true }); // asked for a new measurement
   const logPath = besideState(statePath, '.log'), log = openSync(logPath, 'w');
@@ -132,20 +134,22 @@ async function launchServer() {
     if (!serveFlag) process.stderr.write('Writing a static page instead.\n');
     return false;
   }
-  report(ready.url, ready.summary, ready.warnings);
+  report(ready.url, ready.summary, ready.warnings, pages);
   return true;
 }
-// What both modes print: the page's location, then the summary.
+// What both modes print: the page's location, then the summary. The page opens in a browser unless one is open already.
 /**
  * @param {string} where
  * @param {string} text
  * @param {string[]} warnings
+ * @param {number} [pages] the pages of it open in a browser
  */
-function report(where, text, warnings) {
+function report(where, text, warnings, pages = 0) {
   for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
   console.log(where);
   console.log('\n' + text);
-  if (!flag('--no-open')) openInBrowser(where);
+  if (pages) process.stderr.write('The live treemap is already open in a browser; not opening another tab.\n');
+  else if (!flag('--no-open')) openInBrowser(where);
 }
 
 // ---------- what the page is built from: the session and its /context output ----------
