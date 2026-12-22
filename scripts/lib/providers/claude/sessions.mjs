@@ -3,11 +3,11 @@
 // (headReader), which they share.
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { agentTracker } from './agents.mjs';
-import { clipLine, firstLine } from './content.mjs';
-import { liveSession } from './messages.mjs';
-import { readEntries, readTranscript, subagentsOf, typedText } from './transcript.mjs';
-/** @import { Entry, Live, ServedTx, SessionOption, TrackedAgent } from './types.js' */
+import { clipLine, firstLine } from '../../content.mjs';
+import { subagentsOf, typedText } from './transcript.mjs';
+import { readEntries } from '../../jsonl.mjs';
+/** @import { SessionOption } from '../../types.js' */
+/** @import { Entry } from './types.js' */
 
 // The transcripts listed: the ones written to last, ordered by when they started. A project can hold hundreds.
 const MAX_SESSIONS = 30;
@@ -163,15 +163,3 @@ export function promptOf(o) {
   return '';
 }
 const PROMPT_CHARS = 80;
-
-// An earlier session as the page shows it: its transcript, the session it describes and its subagents, read once.
-/**
- * @param {string} file
- * @returns {{ tx: ServedTx, live: Live, agents: TrackedAgent[] }}
- */
-export function readEarlier(file) {
-  /** @type {ServedTx} */
-  const tx = { file, entries: [], offset: 0, snapshotAt: -1 };
-  readTranscript(tx, file);
-  return { tx, live: liveSession(tx.entries), agents: agentTracker()(file) };
-}

@@ -1,9 +1,10 @@
 // The transcript view (/transcript): every entry of a session, or of a subagent, as rows in the order they were written.
-import { callSummary, contentItem, firstLine, resultText, section, summaryOf, withImages } from './content.mjs';
-import { estTok, searchPattern } from './shared.mjs';
+import { callSummary, firstLine, section } from '../../content.mjs';
+import { contentItem, resultText, summaryOf, withImages } from './content.mjs';
+import { estTok, searchPattern } from '../../shared.mjs';
 import { INTERNAL_ATTACHMENTS, typedText } from './transcript.mjs';
-/** @import { AgentOf } from './content.mjs' */
-/** @import { Attachment, Block, ContentItem, Entry, Live, TimelineRow } from './types.js' */
+/** @import { AgentOf, ContentItem, TimelineRow } from '../../types.js' */
+/** @import { Attachment, Block, Entry, Live } from './types.js' */
 
 // What a row was made from: a content block of its entry, its attachment, or the entry itself (system, compact, raw).
 /** @typedef {{ entry: Entry, block?: Block, attachment?: Attachment }} Source */
@@ -73,18 +74,6 @@ export function timeline(entries, live, agentOf = () => undefined) {
   });
   const full = fullOf(rows, sources);
   return { rows, full, search: searchOf(rows, sources, full) };
-}
-
-// The first of the rows `before` that `after` has otherwise (its tile, size, link to an agent …), or their count when
-// none.
-/**
- * @param {TimelineRow[]} before
- * @param {TimelineRow[]} after
- * @returns {number}
- */
-export function firstChanged(before, after) {
-  const i = before.findIndex((r, i) => JSON.stringify(r) !== JSON.stringify(after[i]));
-  return i < 0 ? before.length : i;
 }
 
 // The rows whose text holds `q`, case ignored, in order: the text the page shows of each, its summary and its sections

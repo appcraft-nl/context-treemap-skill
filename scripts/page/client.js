@@ -141,16 +141,17 @@ function contextBar() {
   const free = empty('Free space'), buffer = empty('Autocompact buffer');
   const usedTotal = used.reduce((s, n) => s + n.value, 0), total = usedTotal + (free?.value ?? 0) + (buffer?.value ?? 0);
   const el = byId('ctxbar');
-  if (!total) { el.innerHTML = ''; return; }
+  const unknownWindow = DATA.provider === 'codex' && DATA.windowSize == null;
+  if (!total) { el.innerHTML = DATA.provider === 'codex' ? '<div class="cap"><span>Recorded context</span><span>' + esc(DATA.usage) + '</span></div>' : ''; return; }
   /**
    * @param {{ name: string, value: number } | undefined} n
    * @param {string} cls
    * @param {string} [hue]
    */
   const seg = (n, cls, hue) => n && n.value > 0 ? '<i' + (cls ? ' class="' + cls + '"' : '') + ' style="--w:' + n.value
-    + (hue != null ? ';--c:' + hue : '') + '" title="' + esc(n.name + ': ' + fmt(n.value) + ' (' + (100 * n.value / total).toFixed(1) + '%)') + '"></i>' : '';
+    + (hue != null ? ';--c:' + hue : '') + '" title="' + esc(n.name + ': ' + fmt(n.value) + (unknownWindow ? '' : ' (' + (100 * n.value / total).toFixed(1) + '%)')) + '"></i>' : '';
   const usage = DATA.usage ?? fmt(usedTotal) + ' / ' + fmt(total) + ' (' + Math.round(100 * usedTotal / total) + '%)';
-  el.innerHTML = '<div class="cap"><span>Context window</span><span>' + esc(usage) + '</span></div>'
+  el.innerHTML = '<div class="cap"><span>' + (unknownWindow ? 'Recorded context' : 'Context window') + '</span><span>' + esc(usage) + '</span></div>'
     + '<div class="segs">' + used.map((n) => seg(n, '', 'hsl(' + hueFor(n.name, inContext.indexOf(n)) + ' 62% 46%)')).join('')
     + seg(free, 'free') + seg(buffer, 'off', BUFFER_COLOR) + '</div>';
 }
@@ -163,7 +164,7 @@ const refAttr = (ref) => (detailOf(ref) ? ' data-ref="' + esc(ref) + '"' : '');
  * @param {number} mx
  * @param {number | undefined} hue
  */
-const bar = (value, mx, hue) => '<div class="bar"><i style="width:' + (100 * value / mx) + '%;--c:hsl(' + hue + ' 60% 55%)"></i></div>';
+const bar = (value, mx, hue) => '<div class="bar"><i style="width:' + (mx > 0 ? 100 * value / mx : 0) + '%;--c:hsl(' + hue + ' 60% 55%)"></i></div>';
 /**
  * @param {Row} r
  * @param {number} mx
@@ -193,12 +194,17 @@ function renderDetail() {
 /** @param {ServerDetail} d */
 function serverDetail(d) {
   const tools = d.tools.flatMap((t) => { const x = detailOf('tool:' + t); return x?.kind === 'tool' ? [x] : []; });
-  return '<p class="note">MCP server' + (d.id !== d.name ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
+  const prefix = 'mcp__' + d.id + '__';
+  const codexNamespace = DATA.provider === 'codex' && tools.length > 0 && !tools.some((t) => t.name.startsWith(prefix));
+  /** @param {string} name */
+  const shortName = (name) => DATA.provider !== 'codex' || name.startsWith(prefix) ? name.slice(prefix.length)
+    : name.startsWith(d.id + '.') ? name.slice(d.id.length + 1) : name;
+  return '<p class="note">' + (codexNamespace ? 'Tool namespace' : 'MCP server') + (d.id !== d.name && !codexNamespace ? ' · tools named mcp__' + esc(d.id) + '__…' : '') + '</p>'
     + (d.instructions != null
       ? '<h4>Instructions · ≈' + fmt(d.tokens) + ' tokens</h4><p class="text">' + esc(d.instructions || '(empty)') + '</p>'
-      : '<p class="note">No server instructions.</p>')
+      : '<p class="note">' + (DATA.provider === 'codex' ? 'No recorded instructions.' : 'No server instructions.') + '</p>')
     + (tools.length ? '<h4>Tools · ' + tools.length + '</h4>' + tools.map((t) =>
-      '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(t.name.slice(('mcp__' + d.id + '__').length)) + '</code><span>'
+      '<div class="prop"' + refAttr('tool:' + t.name) + '><code class="link">' + esc(shortName(t.name)) + '</code><span>'
       + (t.deferred ? (t.loaded ? 'loaded' : 'deferred') : '≈' + fmt(t.tokens)) + '</span></div>').join('') : '');
 }
 /** @param {ToolDetail} d */
@@ -233,7 +239,7 @@ function skillDetail(d) {
   const fm = Object.entries(d.frontmatter ?? {}), files = d.files ?? [];
   const description = d.description || d.listing, dir = d.dir, more = parseInt(String(d.fileCount)) - files.length;
   return '<p class="note">Skill' + (d.alias ? ' (' + esc(d.alias) + ')' : '') + (d.source ? ' · ' + esc(d.source) : '')
-      + (d.tokens ? ' · ≈' + fmt(d.tokens) + ' tokens in the listing of every session' : '') + '</p>'
+      + (d.tokens ? ' · ≈' + fmt(d.tokens) + (DATA.provider === 'codex' ? ' tokens in the recorded listing' : ' tokens in the listing of every session') : '') + '</p>'
     + (description ? '<h4>Description</h4><p class="text">' + esc(description) + '</p>'
       + (!d.description && /…$/.test(description) ? '<p class="note">Cut short in the listing.</p>' : '') : '')
     + (d.skillTokens ? '<h4>When it fires</h4><p class="note">SKILL.md adds ≈' + fmt(d.skillTokens) + ' tokens; other files only when read.</p>' : '')
@@ -246,7 +252,7 @@ function skillDetail(d) {
           + (DATA.editor ? '<a href="' + esc(editorUrl(inDir(dir, f.path))) + '">' + esc(f.path) + '</a>' : esc(f.path))
           + '</code><span>≈' + fmt(Math.ceil(f.size / 4)) + '</span></div>').join('')
           + (more > 0 ? '<p class="note">and ' + more + (String(d.fileCount).endsWith('+') ? '+' : '') + ' more</p>' : '') : '')
-      : '<p class="note">No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.</p>');
+      : '<p class="note">' + (DATA.provider === 'codex' ? 'No local skill folder was found.' : 'No local folder: built into Claude Code, a claude.ai skill, provided by an MCP server, or installed where this page does not look.') + '</p>');
 }
 // A sidebar category acts like a click on its tile: zoom into it (showing the hidden kind first), else open its details.
 /** @param {string} name */

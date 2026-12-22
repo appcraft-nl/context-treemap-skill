@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { liveSession } from '../scripts/lib/messages.mjs';
-import { timeline } from '../scripts/lib/timeline.mjs';
-import { readEntries } from '../scripts/lib/transcript.mjs';
+import { liveSession } from '../scripts/lib/providers/claude/messages.mjs';
+import { timeline } from '../scripts/lib/providers/claude/timeline.mjs';
+import { readEntries } from '../scripts/lib/jsonl.mjs';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'home', '.claude', 'projects', '-fixture-project');
 const rowsOf = (file, opts) => { const entries = readEntries(join(dir, file)).entries; return timeline(entries, liveSession(entries, opts)); };

@@ -1,7 +1,8 @@
 // The content view's item in full: images come with a data URL the page can show.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contentItem, firstLine } from '../scripts/lib/content.mjs';
+import { firstLine } from '../scripts/lib/content.mjs';
+import { contentItem } from '../scripts/lib/providers/claude/content.mjs';
 
 const png = { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' };
 

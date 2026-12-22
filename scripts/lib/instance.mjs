@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 /** @import { Ready, ServerState } from './types.js' */
 
 // `--serve` starts this script again as a detached server (marked by SERVER_ENV) and waits only until it is listening:
@@ -27,14 +27,10 @@ export const FOLLOW_ENV = 'CONTEXT_TREEMAP_FOLLOW', IDLE_ENV = 'CONTEXT_TREEMAP_
   PAUSED_IDLE_ENV = 'CONTEXT_TREEMAP_PAUSED_IDLE_MS', OPEN_PAGES = 'x-open-pages';
 /**
  * @param {string} id
+ * @param {'claude'|'codex'} [provider]
  * @returns {string}
  */
-export const statePathOf = (id) => join(tmpdir(), 'context-treemap-' + id + '.json');
-/**
- * @param {string} transcript
- * @returns {string}
- */
-export const stateOf = (transcript) => statePathOf(basename(transcript, '.jsonl'));
+export const statePathOf = (id, provider = 'claude') => join(tmpdir(), 'context-treemap-' + (provider === 'claude' ? '' : provider + '-') + encodeURIComponent(id) + '.json');
 // A file next to the state file: `ext` '.context.json' (the server's `claude -p /context` output), '.log' or
 // '.rechecked.json'.
 /**

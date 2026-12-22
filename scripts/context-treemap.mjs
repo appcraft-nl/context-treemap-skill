@@ -20,27 +20,25 @@
 //
 // The script builds the whole model (treemap nodes, sidebar sections, header); the page only draws it.
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentTracker } from './lib/agents.mjs';
-import { contextModel, runContext } from './lib/context.mjs';
-import { scanHistory } from './lib/history.mjs';
 import { OPEN_PAGES, SERVER_ENV, besideState, readState, startServer, statePathOf } from './lib/instance.mjs';
-import { liveSession } from './lib/messages.mjs';
-import { buildData, summary } from './lib/model.mjs';
+import { readTranscript } from './lib/jsonl.mjs';
+import { summary } from './lib/summary.mjs';
+import { claudeProvider } from './lib/providers/claude/index.mjs';
 import { page } from './lib/page.mjs';
 import { serve } from './lib/server.mjs';
-import { isContextOutput, readTranscript, sessionTranscript } from './lib/transcript.mjs';
 import { sourceVersion } from './lib/version.mjs';
-/** @import { Entry, Live, Tx } from './lib/types.js' */
+/** @import { Provider, SessionRef, Tx, ViewInputs } from './lib/types.js' */
 
 // ---------- options ----------
 const args = process.argv.slice(2);
 /** @param {string} n */
 const flag = (n) => args.includes(n);
-const VALUE_FLAGS = ['-o', '--history', '--days', '--editor'];
+const VALUE_FLAGS = ['-o', '--history', '--days', '--editor', '--provider', '--session'];
 // The value after option `n`; undefined when it is not given, or given last without a value.
 /** @param {string} n */
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
@@ -50,23 +48,19 @@ const historyScope = opt('--history') ?? 'project';
 const days = Number(opt('--days')) || 0;
 const input = args.find((a, i) => (a === '-' || !a.startsWith('-')) && !VALUE_FLAGS.includes(args[i - 1]));
 
-// ---------- --serve and --stop: the launcher (see lib/instance.mjs) ----------
-const isServer = process.env[SERVER_ENV] === '1';
-const statePath = statePathOf(process.env.CLAUDE_CODE_SESSION_ID ?? 'no-session'), contextPath = besideState(statePath, '.context.json');
-const scriptPath = fileURLToPath(import.meta.url), scriptDir = dirname(scriptPath), argv = [scriptPath, ...args];
-// This script's version (all its files), read on first use: only the launcher and the server need it, so a static page
-// reads no source. A server reads it at once, as close as it gets to the code it loaded.
-/** @type {{ stamp: string | null, hash: string } | undefined} */
-let scriptVersion;
-const version = () => (scriptVersion ??= sourceVersion(scriptDir));
-if (isServer) version();
-// The server's key: a running server with another (another version or arguments) is replaced.
-const serverKey = () => JSON.stringify([version().hash, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
-/**
- * @param {string} msg
- * @returns {never}
- */
-const fail = (msg) => { console.error(msg); process.exit(1); };
+/** @param {string} msg @returns {never} */
+function fail(msg) { console.error(msg); process.exit(1); }
+const providerName = opt('--provider'), explicitId = opt('--session');
+if (flag('--provider') && providerName !== 'claude' && providerName !== 'codex') fail('--provider must be claude or codex.');
+if (flag('--session') && (!explicitId || explicitId.startsWith('-'))) fail('--session needs a conversation ID.');
+if (input && (providerName === 'codex' || explicitId)) fail('Saved /context dumps are supported by Claude without --session.');
+const claude = claudeProvider();
+const codexIdentity = process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID;
+const codex = !input && providerName !== 'claude' && (providerName === 'codex' || explicitId || codexIdentity)
+  ? (await import('./lib/providers/codex/index.mjs')).codexProvider() : null;
+const claudeId = explicitId ?? claude.identity(), codexId = explicitId ?? codex?.identity();
+const claudeSession = !input && providerName !== 'codex' && claudeId ? claude.findSession(claudeId) : null;
+const codexSession = codex && codexId ? codex.findSession(codexId) : null;
 // The editor that skill links open in, as its URL scheme: --editor, else the first of $VISUAL and $EDITOR it knows.
 // --editor takes the names on the left (the documented ones); $VISUAL and $EDITOR also the commands on the right.
 /** @type {Record<string, string>} */
@@ -82,121 +76,126 @@ function editorScheme() {
   const command = (v) => basename(v.trim().split(/\s+/)[0]).replace(/\.(exe|cmd)$/i, '').toLowerCase();
   return [process.env.VISUAL, process.env.EDITOR].map((v) => v && EDITOR_COMMANDS[command(v)]).find(Boolean) ?? null;
 }
-// stdout to a pipe is asynchronous on macOS: let it drain before exiting, or the summary gets cut off.
-const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).then(() => process.exit(0));
-if (flag('--stop')) { stopServer(true); rmSync(contextPath, { force: true }); await exitAfterOutput(); }
-const editor = editorScheme(); // checked before --serve starts a server that would fail on it
-// Inside a session the page is live by default; a saved dump, -o or --static make a file instead.
-// --serve asks for the live page, and fails rather than write a file.
-const serveFlag = flag('--serve');
-if (serveFlag && flag('--static')) fail('--serve and --static exclude each other.');
-const sessionFile = input ? null : sessionTranscript();
-if (!isServer && serveFlag) {
-  if (input) fail('--serve follows a live session; it cannot watch a saved /context dump.');
-  if (!sessionFile) fail("--serve needs this session's transcript (CLAUDE_CODE_SESSION_ID): run it inside Claude Code.");
-  if (!await launchServer()) fail('The live treemap server did not start.');
-  await exitAfterOutput();
+if (claudeSession && codexSession) fail('Both Claude and Codex conversations match; choose one with --provider.');
+if (providerName === 'codex' || codexSession || (codex && !claudeSession && !explicitId && codexId)) {
+  if (!codex) fail('Codex provider is unavailable.');
+  if (!codexSession && !flag('--stop')) fail('Could not find a local Codex thread. Set --session to its thread ID.');
+  if (flag('--fresh')) fail('--fresh is available for Claude /context baselines. Codex uses the recorded thread.');
+  await runProvider(codex, codexSession, codexId);
+} else {
+  if (explicitId && !claudeSession && !(flag('--stop') && providerName === 'claude')) fail('Could not find that local conversation.');
+  await runProvider(claude, claudeSession, claudeId);
 }
-// Without --serve, a server that doesn't start leaves the static page.
-if (!isServer && !flag('--static') && !flag('-o') && sessionFile && await launchServer()) await exitAfterOutput();
 
-// Returns the server it stopped (its state), or null.
-/** @param {boolean} say */
-function stopServer(say) {
-  const s = readState(statePath);
-  if (s) try { process.kill(s.pid, 'SIGTERM'); } catch {}
-  rmSync(statePath, { force: true });
-  if (say) console.log(s ? 'Stopped the live treemap at ' + s.url : 'No live treemap is running for this session.');
-  return s;
-}
-// Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
-async function launchServer() {
-  let running = readState(statePath);
-  // A server handing over to a changed script: wait for the new one, which a run of the same script can reuse.
-  for (const end = Date.now() + 60e3; running?.handingOver && Date.now() < end; running = readState(statePath))
-    await new Promise((r) => setTimeout(r, 100));
-  // Its summary (null on 409: a new server would read a newer snapshot, see snapshotDrift) and its open pages, which
-  // stay, or reconnect to a server that replaces it on the same port.
-  const answer = running && await fetch(running.url + 'summary')
-    .then(async (r) => ({ text: r.ok ? await r.text() : null, pages: Number(r.headers.get(OPEN_PAGES)) || 0 }), () => null);
-  const pages = answer?.pages ?? 0;
-  if (running?.key === serverKey() && answer?.text != null) { report(running.url, answer.text, [], pages); return true; }
-  if (running) stopServer(false); // the new server takes over its port once it has let go of it
-  if (flag('--fresh')) rmSync(contextPath, { force: true }); // asked for a new measurement
-  const logPath = besideState(statePath, '.log'), log = openSync(logPath, 'w');
-  const starting = startServer(argv, running ? new URL(running.url).port : 0, log);
-  closeSync(log);
-  process.stderr.write('Starting the live treemap server …\n');
-  const ready = await starting;
-  if (!ready) {
-    process.stderr.write(readFileSync(logPath, 'utf8'));
-    process.stderr.write('Warning: the live treemap server did not start; its log is ' + logPath + '\n');
-    if (!serveFlag) process.stderr.write('Writing a static page instead.\n');
-    return false;
-  }
-  report(ready.url, ready.summary, ready.warnings, pages);
-  return true;
-}
-// What both modes print: the page's location, then the summary. The page opens in a browser unless one is open already.
 /**
- * @param {string} where
- * @param {string} text
- * @param {string[]} warnings
- * @param {number} [pages] the pages of it open in a browser
+ * Run the CLI with the selected provider. The provider owns transcript interpretation and model preparation.
+ * @template T
+ * @template {ViewInputs<T>} I
+ * @param {Provider<T,I>} provider
+ * @param {SessionRef|null} session
+ * @param {string|undefined} id fallback identity for --stop when the transcript disappeared
  */
-function report(where, text, warnings, pages = 0) {
-  for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
-  console.log(where);
-  console.log('\n' + text);
-  if (pages) process.stderr.write('The live treemap is already open in a browser; not opening another tab.\n');
-  else if (!flag('--no-open')) openInBrowser(where);
-}
-
-// ---------- what the page is built from: the session and its /context output ----------
-// `claude -p /context` takes 10–60s, so it runs in the background while the transcripts are read; `md` waits for it.
-// The transcript the page shows and what has been read of it: its entries, the bytes read so far (offset), and the
-// index of the /context output the categories come from (snapshotAt: -1 when there is none, as in a session that /clear
-// started after it). The server switches it to the next transcript after /clear; only readTranscript sets it.
-/** @type {Tx} */
-const tx = { file: null, entries: null, offset: 0, snapshotAt: -1 };
-let md, fresh = false;
-if (input === '-') md = readFileSync(0, 'utf8');
-else if (input) md = readFileSync(input, 'utf8');
-else {
-  if (sessionFile) readTranscript(tx, sessionFile);
-  if (tx.entries && !flag('--fresh')) tx.snapshotAt = tx.entries.findLastIndex(isContextOutput);
-  if (tx.snapshotAt >= 0) md = /** @type {string} */ (/** @type {Entry[]} */ (tx.entries)[tx.snapshotAt].message?.content); // isContextOutput
-  else if (isServer && existsSync(contextPath)) { md = readFileSync(contextPath, 'utf8'); fresh = true; } // a server before this one ran it
-  else {
-    process.stderr.write('Running `claude -p /context` for the fixed categories …\n');
-    md = runContext();
-    fresh = true;
+async function runProvider(provider, session, id) {
+  const isServer = process.env[SERVER_ENV] === '1';
+  const statePath = statePathOf(session?.id ?? id ?? 'no-session', provider.name), contextPath = besideState(statePath, '.context.json');
+  const scriptPath = fileURLToPath(import.meta.url), scriptDir = dirname(scriptPath), argv = [scriptPath, ...args];
+  /** @type {{ stamp: string | null, hash: string } | undefined} */
+  let scriptVersion;
+  const version = () => (scriptVersion ??= sourceVersion(scriptDir));
+  if (isServer) version();
+  const serverKey = () => JSON.stringify([version().hash, ...args.filter((a) => !['--serve', '--no-open'].includes(a))]);
+  // stdout to a pipe is asynchronous on macOS: let it drain before exiting, or the summary gets cut off.
+  const exitAfterOutput = () => new Promise((r) => process.stdout.write('', r)).then(() => process.exit(0));
+  if (flag('--stop')) { stopServer(true); rmSync(contextPath, { force: true }); await exitAfterOutput(); }
+  const editor = editorScheme(); // checked before --serve starts a server that would fail on it
+  // Inside a session the page is live by default; a saved dump, -o or --static make a file instead.
+  // --serve asks for the live page, and fails rather than write a file.
+  const serveFlag = flag('--serve');
+  if (serveFlag && flag('--static')) fail('--serve and --static exclude each other.');
+  const sessionFile = session?.file;
+  if (!isServer && serveFlag) {
+    if (input) fail('--serve follows a live session; it cannot watch a saved /context dump.');
+    if (!sessionFile) fail("--serve needs a local conversation transcript; set --session or run inside the session.");
+    if (!await launchServer()) fail('The live treemap server did not start.');
+    await exitAfterOutput();
   }
-}
-const live = tx.entries ? liveSession(tx.entries) : null; // the server replaces it on every transcript change
-// The project's folder name, from where the session ran: the page's hover text for the main session.
-const cwd = tx.entries?.find((o) => typeof o.cwd === 'string')?.cwd, project = cwd ? basename(cwd) : null;
-const trackAgents = agentTracker(); // the server goes on reading the agents' transcripts where this left off
-const agents = tx.file ? trackAgents(tx.file) : []; // read while `claude -p /context` runs
-// The transcript can be large, and the items the split filed point into it: only the server needs them again.
-if (!isServer) { tx.entries = null; if (live) live.items = null; }
-const history = scanHistory(historyScope, days);
-md = await md;
-// What the page model is built from besides `live`: the /context model (ctx; the server replaces it when a later
-// `claude -p /context` lists servers the first run missed, see recheckContext), the transcript, the history scan, where
-// the /context output came from (fresh: `claude -p /context`), --fresh and the editor.
-const inputs = {
-  ctx: contextModel(md) ?? fail('Could not find the "Estimated usage by category" table in the input.'),
-  tx, history, fresh, freshFlag: flag('--fresh'), sessionFile, editor,
-  agents, agent: null, project,
-};
+  // Without --serve, a server that doesn't start leaves the static page.
+  if (!isServer && !flag('--static') && !flag('-o') && sessionFile && await launchServer()) await exitAfterOutput();
 
-// A server always reads its session's transcript, so `live` is set.
-if (isServer) await serve({ live: /** @type {Live} */ (live), md, inputs, trackAgents, statePath, key: serverKey(), argv, version: { dir: scriptDir, ...version() } });
-else {
-  const { data, warnings } = buildData(live, inputs);
-  writeFileSync(outPath, page(data, null));
-  report(outPath, summary(data), warnings);
+  // Returns the server it stopped (its state), or null.
+  /** @param {boolean} say */
+  function stopServer(say) {
+    const s = readState(statePath);
+    if (s) try { process.kill(s.pid, 'SIGTERM'); } catch {}
+    rmSync(statePath, { force: true });
+    if (say) console.log(s ? 'Stopped the live treemap at ' + s.url : 'No live treemap is running for this session.');
+    return s;
+  }
+  // Reports the server's URL and summary and returns true, or prints its log and returns false if it did not start.
+  async function launchServer() {
+    let running = readState(statePath);
+    // A server handing over to a changed script: wait for the new one, which a run of the same script can reuse.
+    for (const end = Date.now() + 60e3; running?.handingOver && Date.now() < end; running = readState(statePath))
+      await new Promise((r) => setTimeout(r, 100));
+    // Its summary (null on 409: a new server would read a newer snapshot, see snapshotDrift) and its open pages, which
+    // stay, or reconnect to a server that replaces it on the same port.
+    const answer = running && await fetch(running.url + 'summary')
+      .then(async (r) => ({ text: r.ok ? await r.text() : null, pages: Number(r.headers.get(OPEN_PAGES)) || 0 }), () => null);
+    const pages = answer?.pages ?? 0;
+    if (running?.key === serverKey() && answer?.text != null) { report(running.url, answer.text, [], pages); return true; }
+    if (running) stopServer(false); // the new server takes over its port once it has let go of it
+    if (flag('--fresh')) rmSync(contextPath, { force: true }); // asked for a new measurement
+    const logPath = besideState(statePath, '.log'), log = openSync(logPath, 'w');
+    const starting = startServer(argv, running ? new URL(running.url).port : 0, log);
+    closeSync(log);
+    process.stderr.write('Starting the live treemap server …\n');
+    const ready = await starting;
+    if (!ready) {
+      process.stderr.write(readFileSync(logPath, 'utf8'));
+      process.stderr.write('Warning: the live treemap server did not start; its log is ' + logPath + '\n');
+      if (!serveFlag) process.stderr.write('Writing a static page instead.\n');
+      return false;
+    }
+    report(ready.url, ready.summary, ready.warnings, pages);
+    return true;
+  }
+  // What both modes print: the page's location, then the summary. The page opens in a browser unless one is open already.
+  /**
+   * @param {string} where
+   * @param {string} text
+   * @param {string[]} warnings
+   * @param {number} [pages] the pages of it open in a browser
+   */
+  function report(where, text, warnings, pages = 0) {
+    for (const w of warnings) process.stderr.write('Warning: ' + w + '\n');
+    console.log(where);
+    console.log('\n' + text);
+    if (pages) process.stderr.write('The live treemap is already open in a browser; not opening another tab.\n');
+    else if (!flag('--no-open')) openInBrowser(where);
+  }
+
+
+  // Read the transcript once, then let the adapter prepare the context model and optional baseline.
+  /** @type {Tx} */
+  const tx = { file: null, entries: null, offset: 0 };
+  if (session) readTranscript(tx, session.file);
+  const live = tx.entries ? provider.analyze(tx.entries) : null;
+  const trackAgents = agentTracker(provider);
+  /** @type {ViewInputs<T>} */
+  const base = { tx, editor, agents: [], agent: null, project: session?.cwd ? basename(session.cwd) : null };
+  const preparing = provider.prepare(base, { input, session, explicitSession: flag('--session'), freshFlag: flag('--fresh'), isServer, statePath, historyScope, days });
+  base.agents = session ? trackAgents(session) : []; // while any provider baseline is acquired
+  const { inputs, baseline } = await preparing.catch((error) => fail(error.message ?? String(error)));
+  inputs.agents = base.agents;
+  if (isServer) {
+    if (!session || live === null) fail('A live server needs a local conversation transcript.');
+    await serve({ provider, session, live, inputs, baseline, trackAgents, statePath, key: serverKey(), argv, version: { dir: scriptDir, ...version() } });
+  } else {
+    tx.entries = null;
+    const { data, warnings } = provider.buildData(live, inputs);
+    writeFileSync(outPath, page(data, null));
+    report(outPath, summary(data), warnings);
+  }
 }
 
 // Open a file or URL with the OS default handler; if that fails, the printed path is enough.

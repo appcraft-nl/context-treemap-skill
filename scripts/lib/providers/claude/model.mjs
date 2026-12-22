@@ -4,9 +4,10 @@ import { listedTools } from './context.mjs';
 import { LATE_NOTE, START_NOTES, START_VERIFIED_ON } from './messages.mjs';
 import { addSkillDetails, bareSkill } from './skills.mjs';
 import { isContextOutput } from './transcript.mjs';
-import { estTok, fmt, rowSize, rowTitle, serverLabel } from './shared.mjs';
-import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from './util.mjs';
-/** @import { Category, CategoryNode, Ctx, Data, History, Inputs, LeafNode, Live, LiveCategory, McpServer, McpTool, NodeBase, Picker, Row, Section, ServerCost, SkillRef, StartedLive, TrackedAgent, TreeNode, Unused } from './types.js' */
+import { estTok, fmt, serverLabel } from '../../shared.mjs';
+import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from '../../util.mjs';
+/** @import { CategoryNode, Data, History, LeafNode, NodeBase, Picker, Row, Section, TrackedAgent, TreeNode } from '../../types.js' */
+/** @import { Category, Ctx, Inputs, Live, LiveCategory, McpServer, McpTool, ServerCost, SkillRef, StartedLive, Unused } from './types.js' */
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
 // servers whose sizes mcpSplit estimates from the definitions.
@@ -155,14 +156,14 @@ const NOTES = {
  * @param {Inputs} inputs
  * @returns {{ cats: LiveCategory[], used: number, counted: Set<string>, warnings?: string[] }}
  */
-function liveCategories(live, { ctx, tx, foreign }) {
+function liveCategories(live, { ctx, tx, foreign, snapshotAt, sessionFile }) {
   const { categories, mcp, toolSize, loadedTools, windowSize } = ctx;
   const loaded = [...live.loaded].map(([full, l]) => ({ full, at: l.at, value: Math.round(l.value ?? toolSize.get(full) ?? 0) })).filter((t) => t.value);
   // "Tools loaded this session" holds everything ToolSearch loaded since the last compaction, whenever /context ran.
   // A /context run in this session already counts the tools loaded before it under MCP tools, so they are taken out
   // there: they were not in context at the first reply, so leaving them in would inflate the fixed categories past the
   // baseline (shrinking "Other at start") and count them twice.
-  const counted = new Set(loaded.filter((t) => t.at < tx.snapshotAt && loadedTools.has(t.full)).map((t) => t.full));
+  const counted = new Set(loaded.filter((t) => t.at < (tx.file === sessionFile ? snapshotAt : -1) && loadedTools.has(t.full)).map((t) => t.full));
   /**
    * @param {Category} c
    * @param {number} value
@@ -345,7 +346,7 @@ function categoryNode(c, live, counted, skillRef, { mcp, skills, memory, agents 
  * @param {LiveCategory[]} cats
  * @param {Live | null} live
  * @param {History | null} history
- * @param {TrackedAgent[]} agents
+ * @param {TrackedAgent<Live>[]} agents
  * @param {SkillRef} skillRef
  * @param {Ctx} ctx
  * @returns {Section[]}
@@ -417,7 +418,7 @@ function sidebarSections(cats, live, history, agents, skillRef, ctx) {
 // whether it finished (✓) or still runs (●), its name, effort and task, and its context now; its title spells the
 // status out, with its share of the window, its type and the agent that started it. `agent` names it for the page, which opens its treemap.
 /**
- * @param {TrackedAgent[]} agents
+ * @param {TrackedAgent<Live>[]} agents
  * @param {number} windowSize
  * @returns {Row[]}
  */
@@ -474,7 +475,7 @@ function usageSections(history, u, skillRef, guessed) {
  * @param {Inputs} inputs
  * @returns {{ code: string, text: string, restart: boolean }[]}
  */
-function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
+function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag, snapshotAt }) {
   if (!live) return [];
   const out = [];
   // /context names the model as the transcript does, perhaps with a suffix such as "[1m]"; the window is its own.
@@ -484,7 +485,7 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
   // After /clear the server shows the new session; with no recorded first request, its start still comes from /context.
   if (tx.file && sessionFile && tx.file !== sessionFile && !live.start)
     out.push({ code: 'clear', restart: false, text: 'following the session /clear started; start categories from the earlier /context' });
-  if (tx.entries && !freshFlag && tx.entries.findLastIndex(isContextOutput) > tx.snapshotAt)
+  if (tx.entries && !freshFlag && tx.entries.findLastIndex(isContextOutput) > (tx.file === sessionFile ? snapshotAt : -1))
     out.push({ code: 'context', restart: true, text: 'newer /context output: run with --serve again to use it' });
   return out;
 }
@@ -502,14 +503,14 @@ function snapshotDrift(live, { ctx: { meta }, tx, sessionFile, freshFlag }) {
 function otherInputs(inputs, own) {
   const { ctx } = inputs;
   return {
-    ...inputs, history: null, sessionFile: own.tx.file, freshFlag: true, foreign: true, skillListing: inputs.skillListing ?? ctx.skills, ...own,
+    ...inputs, history: null, snapshotAt: -1, sessionFile: own.tx.file, freshFlag: true, foreign: true, skillListing: inputs.skillListing ?? ctx.skills, ...own,
     ctx: { ...ctx, meta: {}, categories: ctx.categories.filter((c) => c.name === 'Messages' || isEmptyCategory(c.name)), skills: [],
       mcp: { listsAll: false, guessed: false, servers: [], moreTools: null, moreServers: null } },
   };
 }
 // A subagent's page model: of the session's, or of an earlier session's (`inputs` from earlierInputs).
 /**
- * @param {TrackedAgent} t
+ * @param {TrackedAgent<Live>} t
  * @param {Inputs} inputs its session's
  * @param {Picker} picker the picker, from the current session's page model
  * @returns {Inputs}
@@ -518,7 +519,7 @@ export const agentInputs = (t, inputs, picker) => otherInputs(inputs, { tx: t.tx
 // An earlier session's page model: its transcript and subagents (readEarlier), under the id the picker lists it by.
 /**
  * @param {string} id
- * @param {{ tx: Inputs['tx'], agents: TrackedAgent[] }} session
+ * @param {{ tx: Inputs['tx'], agents: TrackedAgent<Live>[] }} session
  * @param {Inputs} inputs the current session's
  * @param {Picker} picker the picker, from the current session's page model
  * @returns {Inputs}
@@ -545,7 +546,7 @@ export function buildData(live, inputs) {
       model: l.model ?? a.model, effort: a.effort ?? l.effort, parent: a.parent, depth: a.depth, usage: share(l, total) })),
     sessions: inputs.sessions ?? [],
   };
-  const details = new Map(live?.details), skillRef = addSkillDetails(details, inputs.skillListing ?? skills);
+  const details = new Map(live?.details), skillRef = addSkillDetails(details, inputs.skillListing ?? skills, inputs.projectCwd);
   /** @param {string} t */
   const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
@@ -576,23 +577,4 @@ export function buildData(live, inputs) {
     project: inputs.project ?? null,
   };
   return { data, warnings, restart: drift.some((d) => d.restart) };
-}
-// The page model as short Markdown, printed after the path so Claude can report the numbers without reading the page.
-// The categories are the top level of the treemap; the other sidebar sections carry the breakdowns.
-/**
- * @param {Data} data
- * @returns {string}
- */
-export function summary({ header, usage, asOf, main, nodes, sidebar }) {
-  /** @param {CategoryNode} n */
-  const nodeLine = (n) => '- ' + n.name + ': ' + rowSize({ value: n.value, ifLoaded: n.deferred }) + (n.note ? ' (' + n.note + ')' : '');
-  const out = ['# Context treemap', [main.model, main.effort && main.effort + ' effort', usage, asOf, ...header].filter(Boolean).join(' · '), 'Sizes are tokens unless a section says otherwise.',
-    '', '## Categories', ...nodes.filter((n) => !n.deferred && !n.empty).map(nodeLine)];
-  const off = nodes.filter((n) => n.deferred || n.empty);
-  if (off.length) out.push('', '## Not in context', sidebar.find((s) => s.off)?.note ?? 'None of this counts toward the total.', ...off.map(nodeLine));
-  for (const s of sidebar.filter((s) => !s.copyOfNodes)) {
-    out.push('', ...(s.title ? ['## ' + s.title] : []), ...(s.note ? [s.note] : []),
-      ...s.rows.map((r) => { const title = rowTitle(r); return '- ' + r.name + ': ' + rowSize(r) + (r.name.includes(title) ? '' : ' (' + title + ')'); }));
-  }
-  return out.join('\n');
 }

@@ -6,8 +6,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { liveSession } from '../scripts/lib/messages.mjs';
-import { readEntries, subagentsOf } from '../scripts/lib/transcript.mjs';
+import { liveSession } from '../scripts/lib/providers/claude/messages.mjs';
+import { readEntries } from '../scripts/lib/jsonl.mjs';
+import { subagentsOf } from '../scripts/lib/providers/claude/transcript.mjs';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'home', '.claude', 'projects', '-fixture-project');
 const session = join(dir, 'fixture-request.jsonl');

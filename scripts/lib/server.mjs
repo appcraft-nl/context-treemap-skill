@@ -1,46 +1,44 @@
 // The live server (--serve).
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { basename, dirname, join } from 'node:path';
-import { contentItem, contentList, tileItems } from './content.mjs';
-import { contextModel, runContext } from './context.mjs';
-import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, RECHECK_ENV, besideState, readState, startServer, stateOf } from './instance.mjs';
-import { liveSession } from './messages.mjs';
-import { agentInputs, buildData, earlierInputs, missingServers, summary } from './model.mjs';
+import { basename } from 'node:path';
+import { readEarlier } from './agents.mjs';
+import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, besideState, readState, startServer, statePathOf } from './instance.mjs';
+import { summary } from './summary.mjs';
 import { page } from './page.mjs';
-import { headReader, readEarlier, sessionLister, transcriptChain } from './sessions.mjs';
-import { firstChanged, timeline } from './timeline.mjs';
-import { readMore, readTranscript } from './transcript.mjs';
+import { firstChanged } from './timeline-diff.mjs';
+import { readMore, readTranscript } from './jsonl.mjs';
 import { sourceHash, sourceStamp } from './version.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ServerResponse } from 'node:http' */
-/** @import { Data, Inputs, Live, Picker, ServeStart, ServedTx, ServerState, TrackedAgent } from './types.js' */
+/** @import { Data, Picker, ServeStart, ServedTx, ServerState, SessionView, Timeline as Rows, TrackedAgent, ViewInputs } from './types.js' */
 /** @typedef {{ session: string | null, agent: string | null }} View a view a page shows: an earlier session's (or the current one's: null), or one of its subagents' (or none: null) */
 
 // Serves the page at /, pushes the page model at /events (SSE) whenever the transcript changes, and the summary at
-// /summary. Claude Code appends to the transcript as replies, tool results and attachments arrive; each poll reads only
-// the new complete lines and rebuilds the model from the whole session. It stops when no page has been open for a while.
-// `start`: what the launcher read, which the server owns from here on: the session (`live`), the /context output (`md`)
-// and the other inputs of the page model, the state file, its key, the command that starts this script (`argv`, for a
-// successor) and the script's version.
-/** @param {ServeStart} start */
-export async function serve({ live, md, inputs, trackAgents, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
+// /summary. Each poll reads new complete transcript lines and asks the selected provider to rebuild the model.
+// The server owns the launcher’s session, optional baseline, state file and version from here on. It stops when
+// no page has been open for a while.
+/**
+ * @template T
+ * @template {ViewInputs<T>} I
+ * @param {ServeStart<T,I>} start
+ */
+export async function serve({ provider, session, live, baseline, inputs, trackAgents, statePath, key, argv, version: { dir: scriptDir, stamp: buildStamp, hash: build } }) {
   const tx = /** @type {ServedTx} */ (inputs.tx), contextPath = () => besideState(statePath, '.context.json');
   const IDLE_MS = Number(process.env[IDLE_ENV]) || 10 * 60e3, PAUSED_IDLE_MS = Number(process.env[PAUSED_IDLE_ENV]) || 2 * 3600e3;
   const POLL_MS = 1000, HEARTBEAT_MS = 20e3;
   // Started by a handover after /clear: show the transcript the old server showed, under that session's state.
   const follow = process.env[FOLLOW_ENV];
-  if (follow && follow !== tx.file && existsSync(follow)) {
-    readTranscript(tx, follow); statePath = stateOf(follow); live = liveSession(tx.entries); inputs.agents = trackAgents(tx.file);
+  const followed = follow && follow !== tx.file ? provider.handover?.(follow) : null;
+  if (followed) {
+    session = followed; readTranscript(tx, session.file); statePath = statePathOf(session.id, session.provider);
+    live = provider.analyze(tx.entries); inputs.agents = trackAgents(session);
   }
   // Each page's event stream, and the key of the view it shows (see /events, keyOf).
   /** @type {Map<ServerResponse, string>} */
   const clients = new Map();
   // The project's earlier sessions, for the picker; listed again as transcripts are added (see update).
-  // The transcripts' heads, which listing the earlier sessions and following /clear (currentTranscript) both read.
-  const headOf = headReader();
-  const earlierSessions = sessionLister(headOf);
-  inputs.sessions = earlierSessions(tx.file);
+  inputs.sessions = provider.listSessions(session);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change. A model built once (an earlier session's, a subagent's that didn't change) keeps its details,
   // which are encoded once.
@@ -55,9 +53,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     if (json === undefined) detailsJson.set(details, json = JSON.stringify(details));
     return [JSON.stringify(rest), json];
   };
-  // stale: the page drifted from its snapshot in a way a new server would fix (see snapshotDrift), so /summary answers
+  // If the provider reports that a new server would repair a stale model, /summary answers
   // 409 and the next run starts one.
-  let { data, warnings, restart: stale } = buildData(live, inputs), port = 0;
+  let { data, warnings, restart: stale } = provider.buildData(live, inputs), port = 0;
   // The encoded model of each view a page shows, by its key: the session's, and each other one while a page shows it.
   /** @param {View} v */
   const keyOf = (v) => JSON.stringify([v.session, v.agent]);
@@ -71,38 +69,45 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   const views = new Map([[MAIN, encode(data)]]);
   // The earlier sessions pages show, each read once (readEarlier), with the page model of each of its views that a
   // page asked for, built once (null: an agent it doesn't have): they no longer change, but for the picker.
-  /** @type {Map<string, ReturnType<typeof readEarlier> & { models: Map<string | null, Data | null> }>} */
+  /** @type {Map<string, SessionView<T> & { models: Map<string | null, Data | null> }>} */
   const earlier = new Map();
   /** @param {string} id */
   function earlierOf(id) {
     if (!inputs.sessions?.some((s) => s.id === id)) return null;
     let e = earlier.get(id);
-    if (!e) { try { e = { ...readEarlier(join(dirname(tx.file), id + '.jsonl')), models: new Map() }; } catch { return null; } earlier.set(id, e); }
+    if (!e) {
+      try {
+        const ref = provider.findSession(id, session);
+        if (!ref) return null;
+        e = { ...readEarlier(provider, ref), models: new Map() };
+      } catch { return null; }
+      earlier.set(id, e);
+    }
     return e;
   }
   /** @returns {Picker} */
   const picker = () => ({ main: data.main, agents: data.agents, sessions: data.sessions });
   // The page model of each subagent of the session a page shows, with what it was built from: the agent's transcript
-  // (`live`), the session's agents (agentsKey: its sidebar lists them) and the /context output. The picker in it is the
+  // (`live`) and the session's agents (agentsKey: its sidebar lists them). The picker in it is the
   // session's, as it is now.
-  /** @type {Map<string, { live: Live, agents: string, ctx: Inputs['ctx'], model: Data | null }>} */
+  /** @type {Map<string, { live: T, agents: string, model: Data | null }>} */
   const agentModels = new Map();
   // What a view shows and the inputs of its page model, or null for a session the picker doesn't list or an agent its
   // session doesn't have (any more).
   /**
    * @param {View} v
-   * @returns {{ live: Live, inputs: Inputs } | null}
+   * @returns {{ live: T, inputs: I } | null}
    */
   function source(v) {
-    let session = { live, inputs };
+    let shown = { live, inputs };
     if (v.session != null) {
       const e = earlierOf(v.session);
       if (!e) return null;
-      session = { live: e.live, inputs: earlierInputs(v.session, e, inputs, picker()) };
+      shown = { live: e.live, inputs: provider.earlierInputs(v.session, e, inputs, picker()) };
     }
-    if (v.agent == null) return session;
-    const t = session.inputs.agents.find((a) => a.agent.id === v.agent);
-    return t ? { live: t.live, inputs: agentInputs(t, session.inputs, picker()) } : null;
+    if (v.agent == null) return shown;
+    const t = shown.inputs.agents.find((a) => a.agent.id === v.agent);
+    return t ? { live: t.live, inputs: provider.agentInputs(t, shown.inputs, picker()) } : null;
   }
   /**
    * @param {View} v
@@ -111,13 +116,13 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   const viewModel = (v) => {
     if (v.session == null && v.agent == null) return data;
     /** @returns {Data | null} */
-    const build = () => { const s = source(v); return s && buildData(s.live, s.inputs).data; };
+    const build = () => { const s = source(v); return s && provider.buildData(s.live, s.inputs).data; };
     if (v.session == null) { // a subagent of the session: built again only when what it is built from changed
       const t = inputs.agents.find((a) => a.agent.id === v.agent);
       if (!t) return null;
       let m = agentModels.get(t.agent.id);
-      if (m?.live !== t.live || m.agents !== agentsSeen || m.ctx !== inputs.ctx)
-        agentModels.set(t.agent.id, m = { live: t.live, agents: agentsSeen, ctx: inputs.ctx, model: build() });
+      if (m?.live !== t.live || m.agents !== agentsSeen)
+        agentModels.set(t.agent.id, m = { live: t.live, agents: agentsSeen, model: build() });
       return m.model && { ...m.model, ...picker() };
     }
     const e = earlierOf(v.session);
@@ -132,19 +137,19 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   // row it changed; one that only adds rows at the end keeps the version. So a page that has the rows of a version
   // fetches again only those from the first changed since (changedSince). The transcript's name tells a page another
   // transcript (after /clear) from the same one grown.
-  /** @typedef {{ live: Live, agents: string, version: number, rows: ReturnType<typeof timeline>, changes: [number, number][], known: number }} Timeline */
+  /** @typedef {{ live: T, agents: string, version: number, rows: Rows, changes: [number, number][], known: number }} Timeline */
   /** @type {WeakMap<object, Timeline>} */
   const timelines = new WeakMap();
   const CHANGES_KEPT = 200;
   // Versions count on from the time the server started, so those of a server that replaces this one come later: its
   // pages, which keep the rows they have, fetch them all again (changedSince).
   let builds = Date.now();
-  /** @param {{ live: Live, inputs: Inputs }} s */
+  /** @param {{ live: T, inputs: I }} s */
   function timelineOf({ live: shown, inputs: { tx: shownTx, agents } }) {
     const entries = /** @type {import('./types.js').Entry[]} */ (shownTx.entries), ids = agents.map((a) => a.agent.toolUseId + ':' + a.agent.id).join('|');
     let t = timelines.get(entries);
     if (t?.live !== shown || t.agents !== ids) {
-      const rows = timeline(entries, shown, startedBy(agents));
+      const rows = provider.timeline(entries, shown, startedBy(agents));
       if (!t) { const version = ++builds; t = { live: shown, agents: ids, version, rows, changes: [], known: version }; }
       else {
         const from = firstChanged(t.rows.rows, rows.rows);
@@ -168,7 +173,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     : t.changes.reduce((first, [version, from]) => (version > since ? Math.min(first, from) : first), t.rows.rows.length));
   // The subagent a call started, by the call's id, among a view's agents.
   /**
-   * @param {TrackedAgent[]} agents
+   * @param {TrackedAgent<T>[]} agents
    * @returns {(callId: string | undefined) => string | undefined}
    */
   function startedBy(agents) {
@@ -195,10 +200,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     }
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &session=, &agent=: of that view
       const q = url.searchParams, shown = source(viewAt(q));
-      const items = shown ? tileItems(shown.live, q.get('key') ?? '') : [];
-      const item = q.has('item') ? items[Number(q.get('item'))] : null;
-      const started = startedBy(shown?.inputs.agents ?? []);
-      const body = q.has('item') ? item && contentItem(item, started) : items.length && contentList(items, started);
+      const body = shown && provider.content(shown.live, q.get('key') ?? '', q.has('item') ? Number(q.get('item')) : null, startedBy(shown.inputs.agents));
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
     else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total, &since=V: with the first row changed
@@ -272,30 +274,30 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
     clearTimeout(idle);
     if (!clients.size) idle = setTimeout(() => { rmSync(contextPath(), { force: true }); shutdown(); }, Math.max(IDLE_MS, lastPing + PAUSED_IDLE_MS - Date.now()));
   }
-  // The transcript to show: after /clear, the newest one the chain leads to. When that session already started a
-  // server of its own, this one stops following and keeps its pages until they close.
-  const currentTranscript = transcriptChain(Date.now(), headOf);
+  // The provider can follow a conversation to a successor. If the successor already has its own server, this one
+  // keeps serving its original view until the pages close.
   let following = true;
   function nextTranscript() {
-    if (!following) return tx.file;
-    const file = currentTranscript(tx.file);
-    if (file !== tx.file && readState(stateOf(file))) { following = false; return tx.file; }
-    return file;
+    if (!following) return session;
+    const next = provider.follow?.(session) ?? session;
+    if (next.id !== session.id && readState(statePathOf(next.id, next.provider))) { following = false; return session; }
+    return next;
   }
   // Each poll reads the new complete lines; another transcript, or one that was rewritten, is read from the start.
   // The subagents' transcripts are read the same way (trackAgents); a change to any of them rebuilds the models.
-  /** @param {TrackedAgent[]} agents */
-  const agentsKey = (agents) => agents.map((t) => [t.agent.id, t.agent.name, t.agent.finished, t.tx.offset].join(':')).join('|');
+  /** @param {TrackedAgent<T>[]} agents */
+  const agentsKey = (agents) => agents.map((t) => JSON.stringify([t.agent, t.tx.revision])).join('|');
   let agentsSeen = agentsKey(inputs.agents);
   function update() {
-    const file = nextTranscript(), switched = file !== tx.file;
+    const next = nextTranscript(), switched = next.file !== tx.file;
     let changed;
-    try { changed = readMore(tx, file); } catch { return; } // it may be mid-rename; the next poll retries
-    if (switched) { releaseState(); statePath = stateOf(file); claimState(); } // --serve in the new session finds this server
-    if (changed) live = liveSession(tx.entries);
-    inputs.agents = trackAgents(tx.file);
-    const agentsNow = agentsKey(inputs.agents), sessions = earlierSessions(tx.file);
-    if (!changed && agentsNow === agentsSeen && sessions === inputs.sessions) return;
+    try { changed = readMore(tx, next.file); } catch { return; } // it may be mid-rename; the next poll retries
+    session = next;
+    if (switched) { releaseState(); statePath = statePathOf(session.id, session.provider); claimState(); } // --serve in the new session finds this server
+    if (changed) live = provider.analyze(tx.entries);
+    inputs.agents = trackAgents(session);
+    const agentsNow = agentsKey(inputs.agents), sessions = provider.listSessions(session);
+    if (!changed && agentsNow === agentsSeen && (sessions === inputs.sessions || JSON.stringify(sessions) === JSON.stringify(inputs.sessions))) return;
     agentsSeen = agentsNow; inputs.sessions = sessions;
     publish();
   }
@@ -303,7 +305,7 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   // shows are dropped. The streams of a view that is gone (an agent the session no longer has, a session no longer
   // listed) end: the page reconnects, gets a 404 and goes back to the session.
   function publish() {
-    ({ data, restart: stale } = buildData(live, inputs));
+    ({ data, restart: stale } = provider.buildData(live, inputs));
     const shown = new Set([MAIN, ...clients.values()]);
     for (const key of views.keys()) if (!shown.has(key)) views.delete(key);
     const sessionsShown = new Set([...shown].map((key) => viewAtKey(key).session));
@@ -326,35 +328,9 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
       }
     }
   }
-  // `claude -p /context` can run before a slow MCP server connects, leaving its sizes estimated (≈). While a server is
-  // missing, run it again in the background a few times, and take a run that lists every server the current one does
-  // and more of the missing ones. Some servers never connect for `claude -p`, so it stops after RECHECKS tries, and
-  // remembers the servers still missing next to the state file (which stopping a server removes): a new server of the
-  // session that misses the same ones skips the rechecks. That expires after RECHECK_TTL, as a server may connect later.
-  async function recheckContext() {
-    const RECHECKS = 2, RECHECK_TTL = 60 * 60 * 1000 /* 1 hour */, waitMs = Number(process.env[RECHECK_ENV]) || 20e3;
-    const path = besideState(statePath, '.rechecked.json'), missing = () => JSON.stringify(missingServers(live, inputs).sort());
-    try {
-      const done = JSON.parse(readFileSync(path, 'utf8'));
-      if (done.missing === missing() && Date.now() - done.time < RECHECK_TTL) return;
-    } catch {} // none yet
-    for (let i = 0; i < RECHECKS && missingServers(live, inputs).length; i++) {
-      await new Promise((r) => setTimeout(r, waitMs).unref());
-      if (handingOver) return; // the new server rechecks
-      const text = await runContext().catch(() => null), ctx = text && contextModel(text);
-      if (handingOver) return;
-      if (!ctx) continue;
-      const names = new Set(ctx.mcp.servers.map((s) => s.name));
-      if (inputs.ctx.mcp.servers.every((s) => names.has(s.name)) && missingServers(live, inputs).some((n) => names.has(n))) { md = text; saveContext(); inputs.ctx = ctx; publish(); }
-    }
-    if (missingServers(live, inputs).length) writeFileSync(path, JSON.stringify({ missing: missing(), time: Date.now() }));
-  }
   // The state file that makes --serve in the session find this server; another server may have replaced it.
   /** @param {Partial<ServerState>} [extra] */
-  const claimState = (extra) => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key, ...extra })); saveContext(); };
-  // The `claude -p /context` output, for the servers that replace this one (under the session it follows now). Written
-  // whole, through a rename, as the next server may read it meanwhile.
-  function saveContext() { if (inputs.fresh) { writeFileSync(contextPath() + '.tmp', md); renameSync(contextPath() + '.tmp', contextPath()); } }
+  const claimState = (extra) => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key, ...extra })); baseline?.save(statePath); };
   const releaseState = () => { if (readState(statePath)?.pid === process.pid) rmSync(statePath, { force: true }); };
   function shutdown() {
     successor?.kill(); // stopped while handing over: the run that stopped it starts the next server
@@ -384,5 +360,6 @@ export async function serve({ live, md, inputs, trackAgents, statePath, key, arg
   claimState();
   /** @type {NonNullable<typeof process.send>} */ (process.send)({ url, summary: summary(data), warnings }); // started with an IPC channel
   process.disconnect();
-  recheckContext();
+  baseline?.recheck({ statePath: () => statePath, current: () => ({ live, inputs }), handingOver: () => handingOver,
+    publish: () => { agentModels.clear(); publish(); } });
 }

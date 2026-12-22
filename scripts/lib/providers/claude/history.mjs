@@ -1,19 +1,20 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { commandOf, contentOf, jsonlFiles, projectDir, projectsRoot } from './transcript.mjs';
-import { skillOf, toolGroup } from './util.mjs';
-/** @import { History } from './types.js' */
+import { commandOf, contentOf, jsonlFiles, projectDir, projectsRoot, skillOf } from './transcript.mjs';
+import { toolGroup } from '../../util.mjs';
+/** @import { History } from '../../types.js' */
 
 // Past sessions: which tools, skills and slash commands the transcripts used.
 // `scope`: project, all or none; `days`: only transcripts from the last n days (0: all).
 /**
  * @param {string} scope
  * @param {number} days
+ * @param {string} [project] the selected project’s transcript directory
  * @returns {History | null}
  */
-export function scanHistory(scope, days) {
+export function scanHistory(scope, days, project = projectDir(process.cwd())) {
   if (scope === 'none' || !existsSync(projectsRoot)) return null;
-  const dirs = scope === 'all' ? readdirSync(projectsRoot).map((d) => join(projectsRoot, d)) : [projectDir(process.cwd())];
+  const dirs = scope === 'all' ? readdirSync(projectsRoot).map((d) => join(projectsRoot, d)) : [project];
   const since = days ? Date.now() - days * 864e5 : 0;
   const sessions = new Set(), groups = new Set(), skillCalls = new Map(), commands = new Map();
   /**

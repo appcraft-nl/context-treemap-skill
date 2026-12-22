@@ -4,7 +4,8 @@
 const HUES = { 'System prompt':210, 'System tools':190, 'System tools (deferred)':190, 'MCP tools (loaded)':12, 'MCP tools (deferred)':24,
   'MCP server instructions':35, 'Custom agents':280, 'Memory files':130, 'Skills':55, 'Messages':330, 'Free space':0, 'Autocompact buffer':0,
   'Tools loaded this session':18, 'Other at start':250, 'Tool schemas at start':190, 'Deferred tool names':24, 'Agent listing':280,
-  'Environment & session':250, 'Compaction summary':300 };
+  'Environment & session':250, 'Compaction summary':300, 'Project instructions':130,
+  'Tool definitions':190, 'Unattributed context':250 };
 /**
  * @param {string} name
  * @param {number} i

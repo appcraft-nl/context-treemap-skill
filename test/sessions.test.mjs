@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promptOf, sessionLister } from '../scripts/lib/sessions.mjs';
+import { promptOf, sessionLister } from '../scripts/lib/providers/claude/sessions.mjs';
 
 const user = (content, extra = {}) => ({ type: 'user', message: { role: 'user', content }, ...extra });
 

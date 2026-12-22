@@ -2,7 +2,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 /** @import { Dirent } from 'node:fs' */
-/** @import { Block, GroupedRow, TreeNode } from './types.js' */
+/** @import { GroupedRow, TreeNode } from './types.js' */
 // The files under `dir`, depth first in directory order. `keep` sees every entry, folders included: a folder it drops is
 // not entered.
 /**
@@ -73,12 +73,6 @@ export function scaleTo(nodes, total) {
   return nodes.map(walk);
 }
 
-// The skill a Skill tool call invoked, if any: those calls are split per skill.
-/**
- * @param {Block} b
- * @returns {string | undefined}
- */
-export const skillOf = (b) => (b.name === 'Skill' && b.input?.skill) || undefined;
 const SKILLS_GROUP = 'skills';
 // Group and name of a tool: "mcp__server__tool" -> [server, tool]; a skill call -> ["skills", skill]; else built-in.
 /**

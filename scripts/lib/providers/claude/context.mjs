@@ -1,13 +1,19 @@
 // /context output: running `claude -p /context`, parsing its Markdown, and the model of its tables.
 import { exec, execFile } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { byGroup, getOrInsert, num } from './util.mjs';
-/** @import { Category, Ctx, Group, LeafNode, McpModel, McpServer, McpTool, Table } from './types.js' */
+import { byGroup, getOrInsert, num } from '../../util.mjs';
+/** @import { Group, LeafNode } from '../../types.js' */
+/** @import { Category, Ctx, McpModel, McpServer, McpTool, Table } from './types.js' */
 
 // The output of `claude -p /context`, a promise.
-/** @returns {Promise<string>} */
-export function runContext() {
-  const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
+/** @param {string | null} [cwd] @returns {Promise<string>} */
+export async function runContext(cwd = process.cwd()) {
+  if (!cwd) throw new Error('The selected Claude session has no recorded working directory. A fresh /context measurement needs its workspace.');
+  let available = false;
+  try { available = statSync(cwd).isDirectory(); } catch {}
+  if (!available) throw new Error('The selected Claude session’s working directory is unavailable: ' + cwd + '. A fresh /context measurement needs its workspace.');
+  const opts = { cwd, encoding: 'utf8', maxBuffer: 64 << 20 };
   // On Windows an npm-installed `claude` is a .cmd shim, which only starts through a shell.
   // A single command string avoids Node's DEP0190 warning for args combined with `shell`.
   return (process.platform === 'win32' ? promisify(exec)('claude -p /context', opts) : promisify(execFile)('claude', ['-p', '/context'], opts))

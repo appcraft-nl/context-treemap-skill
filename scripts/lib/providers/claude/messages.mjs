@@ -1,8 +1,9 @@
 // The session's messages, the first request and the listings sent after it: what a transcript says the context holds.
-import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy } from './transcript.mjs';
-import { estTok } from './shared.mjs';
-import { byGroup, getOrInsert, scaleTo, serverId, serverRef, skillOf, sum, toolGroup } from './util.mjs';
-/** @import { AddLeaf, Attachment, Call, CallStats, Detail, Entry, EntryItem, EstimatedLive, ExactLive, FirstRequest, GroupedRow, Item, LateAttachment, Live, Split, SplitItem, StartInfo, StartPart, StartItem, ToolDef, TreeNode, Usage } from './types.js' */
+import { INTERNAL_ATTACHMENTS, contentOf, contextStart, loadedBy, skillOf } from './transcript.mjs';
+import { estTok } from '../../shared.mjs';
+import { byGroup, getOrInsert, scaleTo, serverId, serverRef, sum, toolGroup } from '../../util.mjs';
+/** @import { CallStats, Detail, GroupedRow, TreeNode } from '../../types.js' */
+/** @import { AddLeaf, Attachment, Call, Entry, EntryItem, EstimatedLive, ExactLive, FirstRequest, Item, LateAttachment, Live, Split, SplitItem, StartInfo, StartPart, StartItem, ToolDef, Usage } from './types.js' */
 
 // ---------- the session's messages ----------
 // A tool call by id, created on first sight: { input, result } in tokens, and where it came from: `use` and `res` (its

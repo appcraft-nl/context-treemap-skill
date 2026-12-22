@@ -1,8 +1,9 @@
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { getOrInsert, walkFiles } from './util.mjs';
-/** @import { Block, Entry, ServedTx, Subagent, Tx } from './types.js' */
+import { getOrInsert, walkFiles } from '../../util.mjs';
+/** @import { Subagent } from '../../types.js' */
+/** @import { Block, Entry } from './types.js' */
 
 // Transcripts: finding the session's, reading them as JSONL, following /clear, and what their entries hold.
 export const projectsRoot = join(homedir(), '.claude', 'projects');
@@ -17,9 +18,8 @@ export const projectDir = (cwd) => join(projectsRoot, cwd.replace(/[^a-zA-Z0-9]/
  */
 export const jsonlFiles = (dir) => [...walkFiles(dir, (e) => e.isDirectory() || e.name.endsWith('.jsonl'))];
 /** @returns {string | null} */
-export function sessionTranscript() {
-  const id = process.env.CLAUDE_CODE_SESSION_ID;
-  if (!id || !existsSync(projectsRoot)) return null;
+export function sessionTranscript(id = process.env.CLAUDE_CODE_SESSION_ID) {
+  if (!id || id.includes('/') || id.includes('\\') || !existsSync(projectsRoot)) return null;
   const local = join(projectDir(process.cwd()), id + '.jsonl');
   if (existsSync(local)) return local;
   for (const d of readdirSync(projectsRoot)) { const p = join(projectsRoot, d, id + '.jsonl'); if (existsSync(p)) return p; }
@@ -91,38 +91,6 @@ export function subagentsOf(file, metas = new Map()) {
   return tree;
 }
 /**
- * @param {Buffer} buf
- * @returns {Entry[]}
- */
-function parseLines(buf) { // complete JSONL lines -> entries, skipping any that don't parse
-  const entries = [];
-  for (const line of buf.toString('utf8').split('\n')) {
-    if (!line) continue;
-    try { entries.push(JSON.parse(line)); } catch {}
-  }
-  return entries;
-}
-// The entries of the complete lines after byte `from`, and the offset after the last of them. A line still being
-// written has no newline yet: it is left for the next read, which is how --serve follows a growing transcript.
-// `max` caps the bytes read, to look at a transcript's head.
-/**
- * @param {string} file
- * @param {number} [from]
- * @param {number} [max]
- * @returns {{ entries: Entry[], next: number, size: number }}
- */
-export function readEntries(file, from = 0, max = Infinity) {
-  const fd = openSync(file, 'r');
-  try {
-    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.max(0, Math.min(size - from, max)));
-    if (buf.length) readSync(fd, buf, 0, buf.length, from);
-    const end = buf.lastIndexOf(10) + 1;
-    return { entries: parseLines(buf.subarray(0, end)), next: from + end, size };
-  } finally {
-    closeSync(fd);
-  }
-}
-/**
  * @param {Entry} o
  * @returns {Block[]}
  */
@@ -172,26 +140,10 @@ export const INTERNAL_ATTACHMENTS = new Set(['prompt_snapshot', 'deferred_tools_
  * @returns {number}
  */
 export const contextStart = (entries) => entries.findLastIndex((o) => o.type === 'system' && o.subtype === 'compact_boundary') + 1;
-// Reads `file` into `tx` (see the launcher's `tx`) from the start. A rewrite of the same transcript keeps its snapshot; another transcript has none.
+
+// The skill a Skill tool call invoked, if any: those calls are split per skill.
 /**
- * @param {Tx} tx
- * @param {string} file
+ * @param {Block} b
+ * @returns {string | undefined}
  */
-export function readTranscript(tx, file) {
-  const { entries, next } = readEntries(file);
-  Object.assign(tx, { snapshotAt: file === tx.file ? tx.snapshotAt : -1, file, entries, offset: next });
-}
-// Follows `file` from where `tx` left off: a file that is new to it, or rewritten (shorter), is read again from the start.
-// Whether it read new entries.
-/**
- * @param {ServedTx} tx
- * @param {string} file
- * @returns {boolean}
- */
-export function readMore(tx, file) {
-  const r = file === tx.file && readEntries(file, tx.offset);
-  if (!r || r.size < tx.offset) { readTranscript(tx, file); return true; }
-  if (!r.entries.length) return false;
-  tx.entries.push(...r.entries); tx.offset = r.next;
-  return true;
-}
+export const skillOf = (b) => (b.name === 'Skill' && b.input?.skill) || undefined;
