@@ -1,0 +1,4 @@
+{"timestamp":"2026-01-15T08:00:00Z","type":"session_meta","payload":{"id":"fixture-codex-estimate","cwd":"/fixture-project","cli_version":"0.179.0","timestamp":"2026-01-15T08:00:00Z","base_instructions":{"text":"Help with the earlier question."},"source":"cli"}}
+{"timestamp":"2026-01-15T08:00:00Z","type":"turn_context","payload":{"model":"fixture-codex-model","effort":"low","cwd":"/fixture-project"}}
+{"timestamp":"2026-01-15T08:01:00Z","type":"response_item","payload":{"type":"message","id":"prompt","role":"user","content":[{"type":"input_text","text":"What is the demo?"}]}}
+{"timestamp":"2026-01-15T08:01:01Z","type":"response_item","payload":{"type":"message","id":"reply","role":"assistant","content":[{"type":"output_text","text":"A synthetic notes project."}]}}

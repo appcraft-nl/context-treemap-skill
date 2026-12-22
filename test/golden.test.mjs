@@ -30,6 +30,14 @@ test('live session without usage (estimated split)', (t) => {
   t.assert.snapshot(run(['--history', 'none'], { sessionId: 'fixture-estimate' }));
 });
 
+test('Codex thread with reported usage, recorded definitions and history', (t) => {
+  t.assert.snapshot(run(['--provider', 'codex', '--session', 'fixture-codex', '--history', 'all']));
+});
+
+test('Codex thread without usage or window size', (t) => {
+  t.assert.snapshot(run(['--provider', 'codex', '--session', 'fixture-codex-estimate', '--history', 'none']));
+});
+
 test('history across all projects: skills fired, never-fired skills, never-called servers', (t) => {
   t.assert.snapshot(run([join(fixtures, 'context-interactive.md'), '--history', 'all']));
 });
@@ -515,6 +523,10 @@ test('summary of a live session with a recorded first request', (t) => {
 
 test('summary with history: never-fired skills and never-called servers', (t) => {
   t.assert.snapshot(runFull([join(fixtures, 'context-interactive.md'), '--history', 'all']).summary, asText);
+});
+
+test('Codex summary with recorded definitions and history', (t) => {
+  t.assert.snapshot(runFull(['--provider', 'codex', '--session', 'fixture-codex', '--history', 'all']).summary, asText);
 });
 
 test('the sidebar lists the session\'s subagents with their context, and the page model names them', () => {

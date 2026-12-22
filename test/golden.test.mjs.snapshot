@@ -1,3 +1,548 @@
+exports[`Codex summary with recorded definitions and history 1`] = `
+# Context treemap
+fixture-codex-model · medium effort · 1.0k / 10k (10%) · reported context, as of 09:01 AM · Codex · Estimated breakdown
+Sizes are tokens unless a section says otherwise.
+
+## Categories
+- System prompt: 7
+- Project instructions: 16
+- Skills: 13
+- Deferred tool names: 16
+- Tool definitions: 54
+- Messages: 31
+- Unattributed context: 863 (Reported context not explained by available recorded content.)
+
+## Not in context
+Room left in the reported context window.
+- Free space: 9.0k
+
+## Messages
+Estimated sizes of the retained conversation.
+- Tool calls: 11
+- Reasoning: 8
+- Assistant replies: 7
+- User prompts: 5
+
+## Recorded tool definitions by namespace
+Estimated cost of declarations recorded for this thread.
+- demo: 54
+
+## Heaviest recorded tool definitions
+- mcp__demo__lookup: 35
+
+## Heaviest tool calls
+Combined estimated inputs and results retained in context.
+- mcp__demo__lookup: 11
+
+## Heaviest skills
+- demo-skill: 8
+
+## Observed MCP calls by server
+Recorded tool calls in the scanned threads. The values are occurrence counts.
+- demo: 1
+
+## Observed skill uses
+Recorded mentions and reads in the scanned threads. The values are occurrence counts.
+- demo-skill: 1
+
+## History coverage
+Scanned 2 threads across projects. Some activations and available tools may be absent from stored records.
+
+## Context coverage
+Breakdown estimates use recorded model-facing text, tool declarations and response usage. Other prompt material and exact tokenization may be unavailable. Headline uses the last reported context usage. Cached input and reasoning output are included in the input and output totals. Cumulative usage is spending across responses. Percentage uses raw occupancy of the recorded model window. Codex may display remaining context with a baseline allowance. Unattributed context represents the portion of the headline that recorded estimates do not explain.
+`;
+
+exports[`Codex thread with reported usage, recorded definitions and history 1`] = `
+{
+  "header": [
+    "Codex",
+    "Estimated breakdown"
+  ],
+  "headerNotes": {
+    "Codex": "Context and transcript information recorded by the local Codex thread.",
+    "Estimated breakdown": "Recorded material is attributed to categories using estimates. The headline describes the latest applicable context snapshot."
+  },
+  "provider": "codex",
+  "windowSize": 10000,
+  "usage": "1.0k / 10k (10%)",
+  "asOf": "reported context, as of 09:01 AM",
+  "main": {
+    "model": "fixture-codex-model",
+    "effort": "medium",
+    "usage": "1.0k (10%)"
+  },
+  "viewNote": "",
+  "nodes": [
+    {
+      "name": "System prompt",
+      "value": 7,
+      "content": "category:System prompt",
+      "estimated": true,
+      "children": [
+        {
+          "name": "System prompt",
+          "value": 7,
+          "content": "category:System prompt:System prompt",
+          "estimated": true
+        }
+      ]
+    },
+    {
+      "name": "Project instructions",
+      "value": 16,
+      "content": "category:Project instructions",
+      "estimated": true,
+      "children": [
+        {
+          "name": "Project instructions",
+          "value": 16,
+          "content": "category:Project instructions:Project instructions",
+          "estimated": true
+        }
+      ]
+    },
+    {
+      "name": "Skills",
+      "value": 13,
+      "content": "category:Skills",
+      "estimated": true,
+      "children": [
+        {
+          "name": "Listing instructions",
+          "value": 5,
+          "content": "category:Skills:Listing instructions",
+          "estimated": true
+        },
+        {
+          "name": "demo-skill",
+          "value": 8,
+          "content": "category:Skills:skill:demo-skill",
+          "estimated": true,
+          "ref": "skill:demo-skill"
+        }
+      ]
+    },
+    {
+      "name": "Deferred tool names",
+      "value": 16,
+      "content": "category:Deferred tool names",
+      "estimated": true,
+      "children": [
+        {
+          "name": "Listing instructions",
+          "value": 7,
+          "content": "category:Deferred tool names:Listing instructions",
+          "estimated": true
+        },
+        {
+          "name": "mcp__ledger",
+          "value": 9,
+          "content": "category:Deferred tool names:server:ledger",
+          "estimated": true,
+          "ref": "server:ledger"
+        }
+      ]
+    },
+    {
+      "name": "Tool definitions",
+      "value": 54,
+      "content": "category:Tool definitions",
+      "estimated": true,
+      "children": [
+        {
+          "name": "demo",
+          "value": 54,
+          "content": "category:Tool definitions:demo",
+          "children": [
+            {
+              "name": "Namespace declaration",
+              "value": 19,
+              "content": "category:Tool definitions:demo:Namespace declaration",
+              "estimated": true
+            },
+            {
+              "name": "lookup",
+              "value": 35,
+              "content": "category:Tool definitions:demo:mcp__demo__lookup",
+              "estimated": true,
+              "full": "mcp__demo__lookup",
+              "ref": "tool:mcp__demo__lookup"
+            }
+          ],
+          "ref": "server:demo"
+        }
+      ]
+    },
+    {
+      "name": "Messages",
+      "value": 31,
+      "content": "category:Messages",
+      "estimated": true,
+      "children": [
+        {
+          "name": "User prompts",
+          "value": 5,
+          "content": "category:Messages:User prompts",
+          "estimated": true
+        },
+        {
+          "name": "Reasoning",
+          "value": 8,
+          "content": "category:Messages:Reasoning",
+          "estimated": true
+        },
+        {
+          "name": "Assistant replies",
+          "value": 7,
+          "content": "category:Messages:Assistant replies",
+          "estimated": true
+        },
+        {
+          "name": "Tool calls",
+          "value": 11,
+          "content": "calls",
+          "children": [
+            {
+              "name": "demo",
+              "value": 11,
+              "content": "calls:demo",
+              "children": [
+                {
+                  "name": "lookup",
+                  "value": 11,
+                  "content": "calls:demo:mcp__demo__lookup",
+                  "estimated": true,
+                  "full": "mcp__demo__lookup",
+                  "ref": "tool:mcp__demo__lookup",
+                  "calls": 1,
+                  "input": 5,
+                  "result": 6,
+                  "max": 11
+                }
+              ],
+              "ref": "server:demo"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Unattributed context",
+      "value": 863,
+      "note": "Reported context not explained by available recorded content.",
+      "estimated": true
+    },
+    {
+      "name": "Free space",
+      "value": 9000,
+      "empty": true
+    }
+  ],
+  "sidebar": [
+    {
+      "title": "Categories",
+      "hue": 210,
+      "rows": [
+        {
+          "name": "Unattributed context",
+          "value": 863
+        },
+        {
+          "name": "Tool definitions",
+          "value": 54
+        },
+        {
+          "name": "Messages",
+          "value": 31
+        },
+        {
+          "name": "Project instructions",
+          "value": 16
+        },
+        {
+          "name": "Deferred tool names",
+          "value": 16
+        },
+        {
+          "name": "Skills",
+          "value": 13
+        },
+        {
+          "name": "System prompt",
+          "value": 7
+        }
+      ],
+      "note": "The allocation across recorded context is estimated.",
+      "copyOfNodes": true
+    },
+    {
+      "title": "Not in context",
+      "hue": 210,
+      "rows": [
+        {
+          "name": "Free space",
+          "value": 9000
+        }
+      ],
+      "note": "Room left in the reported context window.",
+      "copyOfNodes": true,
+      "off": true
+    },
+    {
+      "title": "Messages",
+      "hue": 330,
+      "rows": [
+        {
+          "name": "Tool calls",
+          "value": 11
+        },
+        {
+          "name": "Reasoning",
+          "value": 8
+        },
+        {
+          "name": "Assistant replies",
+          "value": 7
+        },
+        {
+          "name": "User prompts",
+          "value": 5
+        }
+      ],
+      "note": "Estimated sizes of the retained conversation."
+    },
+    {
+      "title": "Recorded tool definitions by namespace",
+      "hue": 190,
+      "rows": [
+        {
+          "name": "demo",
+          "value": 54,
+          "ref": "server:demo",
+          "tools": 1
+        }
+      ],
+      "note": "Estimated cost of declarations recorded for this thread."
+    },
+    {
+      "title": "Heaviest recorded tool definitions",
+      "hue": 190,
+      "rows": [
+        {
+          "name": "mcp__demo__lookup",
+          "value": 35,
+          "ref": "tool:mcp__demo__lookup"
+        }
+      ]
+    },
+    {
+      "title": "Heaviest tool calls",
+      "hue": 330,
+      "rows": [
+        {
+          "name": "mcp__demo__lookup",
+          "value": 11,
+          "ref": "tool:mcp__demo__lookup"
+        }
+      ],
+      "note": "Combined estimated inputs and results retained in context."
+    },
+    {
+      "title": "Heaviest skills",
+      "hue": 55,
+      "rows": [
+        {
+          "name": "demo-skill",
+          "value": 8,
+          "ref": "skill:demo-skill"
+        }
+      ]
+    },
+    {
+      "title": "Observed MCP calls by server",
+      "hue": 12,
+      "rows": [
+        {
+          "name": "demo",
+          "value": 1,
+          "ref": "server:demo"
+        }
+      ],
+      "note": "Recorded tool calls in the scanned threads. The values are occurrence counts."
+    },
+    {
+      "title": "Observed skill uses",
+      "hue": 55,
+      "rows": [
+        {
+          "name": "demo-skill",
+          "value": 1,
+          "ref": "skill:demo-skill"
+        }
+      ],
+      "note": "Recorded mentions and reads in the scanned threads. The values are occurrence counts."
+    },
+    {
+      "title": "History coverage",
+      "rows": [],
+      "note": "Scanned 2 threads across projects. Some activations and available tools may be absent from stored records."
+    },
+    {
+      "title": "Context coverage",
+      "note": "Breakdown estimates use recorded model-facing text, tool declarations and response usage. Other prompt material and exact tokenization may be unavailable. Headline uses the last reported context usage. Cached input and reasoning output are included in the input and output totals. Cumulative usage is spending across responses. Percentage uses raw occupancy of the recorded model window. Codex may display remaining context with a baseline allowance. Unattributed context represents the portion of the headline that recorded estimates do not explain.",
+      "rows": []
+    }
+  ],
+  "details": {
+    "skill:demo-skill": {
+      "kind": "skill",
+      "name": "demo-skill",
+      "listing": "Find demo notes.",
+      "tokens": 8
+    },
+    "server:ledger": {
+      "kind": "server",
+      "name": "ledger",
+      "id": "ledger",
+      "tools": []
+    },
+    "tool:mcp__demo__lookup": {
+      "kind": "tool",
+      "name": "mcp__demo__lookup",
+      "server": "demo",
+      "description": "Look up notes.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "tokens": 35
+    },
+    "server:demo": {
+      "kind": "server",
+      "name": "demo",
+      "id": "demo",
+      "tools": [
+        "mcp__demo__lookup"
+      ]
+    }
+  },
+  "editor": null,
+  "agents": [],
+  "sessions": [],
+  "session": null,
+  "agent": null,
+  "project": "fixture-project"
+}
+`;
+
+exports[`Codex thread without usage or window size 1`] = `
+{
+  "header": [
+    "Codex",
+    "Estimated breakdown"
+  ],
+  "headerNotes": {
+    "Codex": "Context and transcript information recorded by the local Codex thread.",
+    "Estimated breakdown": "Recorded material is attributed to categories using estimates. The headline describes the latest applicable context snapshot."
+  },
+  "provider": "codex",
+  "windowSize": null,
+  "usage": "≈20 tokens · window unknown",
+  "asOf": "estimated context, as of 08:01 AM",
+  "main": {
+    "model": "fixture-codex-model",
+    "effort": "low",
+    "usage": "≈20 tokens"
+  },
+  "viewNote": "",
+  "nodes": [
+    {
+      "name": "System prompt",
+      "value": 8,
+      "content": "category:System prompt",
+      "estimated": true,
+      "children": [
+        {
+          "name": "Base instructions",
+          "value": 8,
+          "content": "category:System prompt:Base instructions",
+          "estimated": true
+        }
+      ]
+    },
+    {
+      "name": "Messages",
+      "value": 12,
+      "content": "category:Messages",
+      "estimated": true,
+      "children": [
+        {
+          "name": "User prompts",
+          "value": 5,
+          "content": "category:Messages:User prompts",
+          "estimated": true
+        },
+        {
+          "name": "Assistant replies",
+          "value": 7,
+          "content": "category:Messages:Assistant replies",
+          "estimated": true
+        }
+      ]
+    }
+  ],
+  "sidebar": [
+    {
+      "title": "Categories",
+      "hue": 210,
+      "rows": [
+        {
+          "name": "Messages",
+          "value": 12
+        },
+        {
+          "name": "System prompt",
+          "value": 8
+        }
+      ],
+      "note": "The allocation across recorded context is estimated.",
+      "copyOfNodes": true
+    },
+    {
+      "title": "Messages",
+      "hue": 330,
+      "rows": [
+        {
+          "name": "Assistant replies",
+          "value": 7
+        },
+        {
+          "name": "User prompts",
+          "value": 5
+        }
+      ],
+      "note": "Estimated sizes of the retained conversation."
+    },
+    {
+      "title": "Context coverage",
+      "note": "Breakdown estimates use recorded model-facing text, tool declarations and response usage. Other prompt material and exact tokenization may be unavailable. No applicable context usage snapshot was available. Headline estimates recorded material only. The model context window was not recorded.",
+      "rows": []
+    }
+  ],
+  "details": {},
+  "editor": null,
+  "agents": [],
+  "sessions": [],
+  "session": null,
+  "agent": null,
+  "project": "fixture-project"
+}
+`;
+
 exports[`history across all projects: skills fired, never-fired skills, never-called servers 1`] = `
 {
   "header": [
