@@ -358,7 +358,7 @@ async function showSelected(s) {
   else showMark(s.mark);
 }
 /** @param {TimelineRow} row */
-const paneHead = (row) => '<p class="sum">' + kindLabel(row) + '#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
+const paneHead = (row) => '<p class="sum k-' + row.kind + '">' + kindLabel(row) + '#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
   + (row.error ? ' · error' : '') + chipHtml(row)
   + (row.answers != null ? '<a class="m" data-goto="' + row.answers + '">answers #' + (row.answers + 1) + '</a>' : '')
   + (row.agent ? '<a class="m" data-agent="' + esc(row.agent) + '">its transcript</a>' : '') + '</p>';

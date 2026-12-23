@@ -128,12 +128,19 @@
   }
   /* the transcript dialog (transcript.js): laid out as the content dialog, each row with its kind and its tile's chip */
   #tdlg .dhead { flex-wrap:wrap; gap:8px 12px; } #tdlg .tnav { display:flex; gap:4px; }
+  #tlist .item.k-prompt { background:#1b2b42; }
+  #tlist .item.k-prompt:hover { background:#223752; }
+  #tlist .item.k-prompt.sel { background:#2b4566; }
+  #tlist .item.k-reply { background:#192f27; }
+  #tlist .item.k-reply:hover { background:#203d32; }
+  #tlist .item.k-reply.sel { background:#294e40; }
   #tlist .item:focus { outline:2px solid #839de7; outline-offset:-2px; }
   #tlist .item.k-raw { display:none; } #tlist.showraw .item.k-raw { display:grid; opacity:.7; }
   #tlist #tmore { padding:8px 12px; }
   :is(#tlist, #tview) .kind { display:inline-block; font:600 10px system-ui; text-transform:uppercase; letter-spacing:.04em; color:var(--fg);
               background:#262b36; border-radius:3px; padding:1px 5px; margin-right:8px; min-width:60px; text-align:center; vertical-align:1px; }
-  #tlist :is(.k-prompt, .k-reply) .kind { background:#3a4256; }
+  :is(#tlist, #tview) .k-prompt .kind { background:#2563b6; }
+  :is(#tlist, #tview) .k-reply .kind { background:#267d55; }
   :is(#tlist, #tview) .chip { color:#fff; background:var(--c); border-radius:9px; padding:0 8px; margin-left:8px; cursor:pointer; }
   #tview .sum a.m { margin-left:10px; cursor:pointer; text-decoration:underline; }
   #tbtn { display:inline-flex; align-items:center; gap:5px; }
