@@ -31,6 +31,12 @@ function storedToggle(id, key, on, changed) {
   changed(box.checked);
   return () => { const v = stored(); if (v !== box.checked) { box.checked = v; changed(v); } };
 }
+// A nonnegative integer index from a URL parameter, or null if absent or invalid.
+/** @param {string | null} value */
+function indexParam(value) {
+  const n = value == null ? NaN : Number(value);
+  return value?.trim() && Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
 // A search's pattern, global for marking every match.
 /** @param {string} q */
 const searchRe = (q) => (q ? searchPattern(q, 'gi') : null);

@@ -25,7 +25,7 @@ export function timeline(entries: Entry[], live: Live, agentOf: AgentOf = () => 
   entries.forEach((o, at) => {
     // counted: what the split filed it by (a block or attachment), if anything
     // sized: what to size it by when the split did not count it
-    const add = (row: Omit<TimelineRow, 'i' | 'at' | 'tokens' | 'time'>, from: Omit<Source, 'entry'>, counted: object, sized: unknown = counted) => {
+    const add = (row: Omit<TimelineRow, 'i' | 'at' | 'line' | 'tokens' | 'time'>, from: Omit<Source, 'entry'>, counted: object, sized: unknown = counted) => {
       const f = byBlock.get(counted);
       rowOf.set(counted, rows.length);
       rows.push({ i: rows.length, at, line: lineNumber(o, at), ...row, time: o.timestamp, tokens: Math.round(f ? f.tokens : sizeOf(sized)), ...(f && { key: f.key }) });
@@ -69,8 +69,7 @@ export function timeline(entries: Entry[], live: Live, agentOf: AgentOf = () => 
     const sources = 'input' in item ? [item.use, ...(item.res ? [item.res] : [])] : [item.attachment ?? item.block];
     return sources.map((source) => source && rowOf.get(source));
   };
-  const contentEntries = (key: string, index: number) => contentSectionEntries(key, index).filter((i) => i != null);
-  return { rows, full, search: searchOf(rows, sources, full), contentEntries, contentSectionEntries };
+  return { rows, full, search: searchOf(rows, sources, full), contentSectionEntries };
 }
 
 // The rows whose text holds `q`, case ignored, in order: the text the page shows of each, its summary and its sections

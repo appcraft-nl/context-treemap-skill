@@ -109,10 +109,10 @@ test('a result in full carries the images it returned', () => {
 test('Claude content selections locate their exact transcript blocks, including calls and string messages', () => {
   const entries = readEntries(join(dir, 'fixture-exact.jsonl')).entries;
   const live = liveSession(entries);
-  const { rows, contentEntries } = timeline(entries, live);
+  const { rows, contentSectionEntries } = timeline(entries, live);
   for (const [key, items] of required(live.items)) {
     for (const [index, item] of items.entries()) {
-      const [entry] = contentEntries(key, index);
+      const [entry] = contentSectionEntries(key, index);
       if ('text' in item) assert.equal(entry, undefined);
       else if ('input' in item && item.use) {
         assert.equal(rows[required(entry)].kind, 'call');

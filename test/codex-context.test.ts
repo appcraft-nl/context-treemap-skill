@@ -318,10 +318,10 @@ test('Codex content selections map to original transcript rows and grouped tool 
     message('user', 'Repeated prompt', 'second'),
   ];
   const live = analyze(entries);
-  const { rows, contentEntries } = timeline(entries, live);
-  assert.deepEqual(contentEntries('category:Messages:User prompts', 0), [0]);
-  assert.deepEqual(contentEntries('category:Messages:User prompts', 1), [3]);
-  assert.deepEqual(contentEntries('calls', 0), [1, 2]);
-  assert.equal(rows[contentEntries('calls', 0)[0]].kind, 'call');
-  assert.deepEqual(contentEntries('category:Messages', 2), [3]);
+  const { rows, contentSectionEntries } = timeline(entries, live);
+  assert.deepEqual(contentSectionEntries('category:Messages:User prompts', 0), [0]);
+  assert.deepEqual(contentSectionEntries('category:Messages:User prompts', 1), [3]);
+  assert.deepEqual(contentSectionEntries('calls', 0), [1, 2]);
+  assert.equal(rows[required(contentSectionEntries('calls', 0)[0])].kind, 'call');
+  assert.deepEqual(contentSectionEntries('category:Messages', 2), [3]);
 });

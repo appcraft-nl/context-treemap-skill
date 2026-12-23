@@ -81,7 +81,7 @@ export function selectUsage(entries: Entry[]) {
       const taskWindow = windowSize(p.model_context_window);
       if (taskWindow) { window = taskWindow; taskWindowPending = true; }
     }
-    if (o.type === 'response_item' || o.type === 'compacted') modelsAt.set(at, model);
+    if (o.type === 'compacted' || (o.type === 'response_item' && p.type === 'reasoning')) modelsAt.set(at, model);
     if (o.type === 'response_item') {
       if (p.type === 'configuration_update' && typeof p.reasoning?.effort === 'string') effort = p.reasoning.effort;
       if (isOutput(p)) lastOutput = at;

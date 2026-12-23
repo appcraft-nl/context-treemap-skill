@@ -190,7 +190,7 @@ const summary = (el: StandIn) => required(/<span class="t">([^<]*)/.exec(el.inne
 test('the transcript dialog loads rows in order, the selected one\'s text, and appends new ones', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const key = data.nodes.flatMap(function all(n: TreeNode): TreeNode[] { return [n, ...(n.children ?? []).flatMap(all)]; }).find((n) => n.content)?.content;
-  const rows: TimelineRow[] = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10, key }, { i: 1, at: 1, kind: 'reply', summary: 'Second', tokens: 20 }];
+  const rows: TimelineRow[] = [{ i: 0, at: 0, line: 1, kind: 'prompt', summary: 'First', tokens: 10, key }, { i: 1, at: 1, line: 2, kind: 'reply', summary: 'Second', tokens: 20 }];
   let total = 2;
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams;
@@ -236,7 +236,7 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
   assert.equal(p.document.activeElement, inserted[0], 'clicking an entry focuses it');
   await press('ArrowDown');
 
-  rows.push({ i: 2, at: 2, kind: 'call', summary: 'Third', tokens: 5, tool: 'Read' }); total = 3;
+  rows.push({ i: 2, at: 2, line: 3, kind: 'call', summary: 'Third', tokens: 5, tool: 'Read' }); total = 3;
   p.streams.at(-1)!.send({ ...data, usage: 'changed' });
   await settle();
   assert.deepEqual(p.errors.map(String), []);
@@ -245,7 +245,7 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
   assert.match(p.location.hash, /transcript=1/, 'a live update keeps the dialog in the hash');
 
   await press('ArrowUp');
-  rows.push({ i: 3, at: 3, kind: 'reply', summary: 'Fourth', tokens: 5 }); total = 4;
+  rows.push({ i: 3, at: 3, line: 4, kind: 'reply', summary: 'Fourth', tokens: 5 }); total = 4;
   p.streams.at(-1)!.send({ ...data, usage: 'changed again' });
   await settle();
   assert.equal(inserted.length, 4);
@@ -257,7 +257,7 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
 // selecting it or with Retry. Selected again while its text is on the way, a row waits for that request.
 test('a transcript entry that did not load is fetched again when selected again', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
-  const rows = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10 }, { i: 1, at: 1, kind: 'reply', summary: 'Second', tokens: 20 }];
+  const rows = [{ i: 0, at: 0, line: 1, kind: 'prompt', summary: 'First', tokens: 10 }, { i: 1, at: 1, line: 2, kind: 'reply', summary: 'Second', tokens: 20 }];
   const pending: { entry: string | null; resolve: (value: unknown) => void }[] = []; // entry fetches the test answers itself, as { entry, resolve }
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams;
@@ -302,7 +302,7 @@ test('a transcript entry that did not load is fetched again when selected again'
 
 test('the transcript dialog opens every view at its last row and jumps to either end', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [earlier]);
-  const rows = Array.from({ length: 450 }, (_, i) => ({ i, at: i, kind: 'reply', summary: 'Row ' + i, tokens: 1 }));
+  const rows = Array.from({ length: 450 }, (_, i) => ({ i, at: i, line: i + 1, kind: 'reply', summary: 'Row ' + i, tokens: 1 }));
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams;
     if (q.has('q')) return { file: 'x', version: 1, total: rows.length, hits: [12, 230] };
@@ -356,7 +356,7 @@ test('the transcript dialog opens every view at its last row and jumps to either
 // again; both keep the row selected.
 test('the transcript dialog searches its rows and marks the matches', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
-  const rows = [{ i: 0, at: 0, kind: 'prompt', summary: 'First', tokens: 10 }, { i: 1, at: 1, kind: 'reply', summary: 'Second <b>', tokens: 20 }];
+  const rows = [{ i: 0, at: 0, line: 1, kind: 'prompt', summary: 'First', tokens: 10 }, { i: 1, at: 1, line: 2, kind: 'reply', summary: 'Second <b>', tokens: 20 }];
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams;
     if (q.has('q')) return { file: 'fixture-exact', version: 1, total: 2, hits: q.get('q') === 'ond <' ? [1] : [] };
@@ -422,7 +422,7 @@ test('the transcript dialog searches its rows and marks the matches', async () =
 // again when the server rebuilt them, and catches up when opened again.
 test('the transcript dialog starts over after /clear, refreshes rebuilt rows, and catches up when reopened', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
-  const row = (i: number, summary: string, extra?: Partial<TimelineRow>): TimelineRow => ({ i, at: i, kind: 'prompt', summary, tokens: 1, ...extra });
+  const row = (i: number, summary: string, extra?: Partial<TimelineRow>): TimelineRow => ({ i, at: i, line: i + 1, kind: 'prompt', summary, tokens: 1, ...extra });
   let state = { file: 'a', version: 1, rows: [row(0, 'A0'), row(1, 'A1')] };
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams, from = Number(q.get('from')), limit = Number(q.get('limit'));
@@ -469,7 +469,7 @@ test('the transcript dialog starts over after /clear, refreshes rebuilt rows, an
 test('the transcript dialog draws again only what changed', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const key = data.nodes.flatMap(function all(n: TreeNode): TreeNode[] { return [n, ...(n.children ?? []).flatMap(all)]; }).find((n) => n.content)?.content;
-  const row = (i: number, extra?: Partial<TimelineRow>): TimelineRow => ({ i, at: i, kind: 'prompt', summary: 'R' + i, tokens: 10, key, ...extra });
+  const row = (i: number, extra?: Partial<TimelineRow>): TimelineRow => ({ i, at: i, line: i + 1, kind: 'prompt', summary: 'R' + i, tokens: 10, key, ...extra });
   let state = { version: 1, changed: 3, rows: [row(0), row(1), row(2)] };
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams, from = Number(q.get('from')), limit = Number(q.get('limit'));
@@ -523,7 +523,7 @@ test('script results preserve the execution header and open JSON output', async 
   const sections = [text, header + '\n[1,2]', header + '\n{"unfinished":', 'Some text\n{"output": 1}']
     .map((text) => ({ label: 'Result', tokens: 10, text }));
   const p = loadPage(data, { live: true, hash: '#transcript=1', storage: {}, fetch: (url) => new URL(url, 'http://x').searchParams.has('entry')
-    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, kind: 'result', summary: 'Result', tokens: 40 }] } });
+    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, line: 1, kind: 'result', summary: 'Result', tokens: 40 }] } });
   await new Promise<void>((r) => setImmediate(r));
   const pane = () => String(p.el('tview').innerHTML);
   assert.match(pane(), /Script completed\nWall time 0\.4 seconds\nOutput:<\/pre><div class="kv jt"><code>output<\/code><pre data-hl="auto">## Workflow\n- Keep it short\.<\/pre>/);
@@ -544,7 +544,7 @@ test('concatenated JSON results have separate formatted blocks', async () => {
   const sections = [first + '\n' + second, header + '\n' + first + '[1,2]', first + '\n{"unfinished":', first + '\nplain text']
     .map((text) => ({ label: 'Result', tokens: 10, text }));
   const p = loadPage(data, { live: true, hash: '#transcript=1', storage: {}, fetch: (url) => new URL(url, 'http://x').searchParams.has('entry')
-    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, kind: 'result', summary: 'Result', tokens: 40 }] } });
+    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, line: 1, kind: 'result', summary: 'Result', tokens: 40 }] } });
   await new Promise<void>((r) => setImmediate(r));
   const pane = () => String(p.el('tview').innerHTML);
   assert.match(pane(), /<div class="json-sequence"><pre data-hl="json">[\s\S]*?\}\{ inside a string[\s\S]*?<\/pre><div class="kv jt"><code>log<\/code><pre data-hl="auto">one\ntwo<\/pre>/);
@@ -563,7 +563,7 @@ test('the dialogs keep their settings, and share wrap and raw JSON', async () =>
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const storage = { 'context-treemap:raw': '1' };
   const answer = (url: string) => (new URL(url, 'http://x').searchParams.has('entry') ? { summary: 'row', sections: [] }
-    : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, kind: 'prompt', summary: 'R0', tokens: 1 }] });
+    : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, line: 1, kind: 'prompt', summary: 'R0', tokens: 1 }] });
   const p = loadPage(data, { live: true, fetch: answer, storage });
   const box = (id: string) => p.el(id);
   assert.deepEqual([box('dwrap').checked, box('twrap').checked, box('djson').checked, box('tjson').checked, box('traw').checked],

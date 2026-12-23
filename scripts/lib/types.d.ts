@@ -110,7 +110,7 @@ export interface TimelineRow {
   /** The index of its entry in the transcript. */
   at: number;
   /** One-based physical line in the JSONL file. */
-  line?: number;
+  line: number;
   time?: string;
   kind: 'prompt' | 'reply' | 'thinking' | 'call' | 'result' | 'attachment' | 'system' | 'compact' | 'raw';
   summary: string;
@@ -239,7 +239,6 @@ export interface Timeline {
   rows: TimelineRow[];
   full(i: number): ContentItem | null;
   search(q: string): number[];
-  contentEntries(key: string, index: number): number[];
   /** Transcript rows in section order, including gaps for sections without a recorded source. */
   contentSectionEntries(key: string, index: number): (number | undefined)[];
 }

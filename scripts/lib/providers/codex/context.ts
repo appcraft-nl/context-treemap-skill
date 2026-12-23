@@ -5,10 +5,10 @@ import { replay } from './replay.ts';
 import { selectUsage } from './usage.ts';
 import { contributions } from './contributions.ts';
 import { getOrInsert } from '../../util.ts';
-import type { AgentOf, CategoryNode, ContentItem, ContentRow, Detail, Entry, TreeNode } from '../../types.d.ts';
+import type { AgentOf, CategoryNode, ContentItem, ContentRow, ContentSection, Detail, Entry, TreeNode } from '../../types.d.ts';
 import type { Piece } from './contributions.ts';
 import type { TokenUsage, UsageSnapshot } from './usage.ts';
-export type CodexContentItem = ContentItem & { callId?:string, sources:(string | undefined)[] };
+export type CodexContentItem = Omit<ContentItem, 'sections'> & { callId?:string, sections:(ContentSection & { sourceId?:string })[] };
 export type CodexLive = { provider:'codex', total: number|null, window:number|null, time?:string, accuracy:'reported'|'estimated'|'unavailable', notes:string[], model:string|null, effort:string|null,
 nodes:CategoryNode[], details:Map<string,Detail>, items:Map<string,CodexContentItem[]>, counted:Map<string,{key:string,tokens:number}>, cumulative?:TokenUsage };
 
@@ -44,19 +44,15 @@ function sizeOutputs(pieces: Piece[], snapshots: UsageSnapshot[], latest: UsageS
       response.push(p);
     }
     if (s.accuracy !== 'reported') continue;
-    const actual = s === latest;
     const reasoning = response.filter((p) => p.output === 'reasoning');
     const visible = response.filter((p) => p.output === 'visible');
-    if (!s.reasoningReported && reasoning.length) {
-      const estimated = Math.min(s.usage.output, reasoning.reduce((n, p) => n + p.weight, 0));
-      weightTo(reasoning, estimated, false);
-      if (visible.length) weightTo(visible, s.usage.output - estimated, false);
-      continue;
-    }
-    if (reasoning.length) weightTo(reasoning, s.usage.reasoning, actual);
+    const estimated = !s.reasoningReported && reasoning.length > 0;
+    const reasoningTokens = estimated ? Math.min(s.usage.output, reasoning.reduce((n, p) => n + p.weight, 0)) : s.usage.reasoning;
+    const actual = s === latest && !estimated;
+    if (reasoning.length) weightTo(reasoning, reasoningTokens, actual);
     else if (actual && s.usage.reasoning) pieces.push({ at: s.at, category:'Messages', name:'Reasoning', summary:'Reported reasoning (opaque)', time:s.time,
       weight:s.usage.reasoning, measured:true, sections:[{ label:'Reasoning', text:'[Reported reasoning without a recorded item]', tokens:s.usage.reasoning }] });
-    if (visible.length) weightTo(visible, s.usage.output - s.usage.reasoning, actual);
+    if (visible.length) weightTo(visible, s.usage.output - reasoningTokens, actual);
   }
 }
 function fit(pieces: Piece[], snapshot: UsageSnapshot|null) {
@@ -78,7 +74,7 @@ const totalOf = (pieces: Piece[]) => pieces.reduce((n,p) => n + valueOf(p), 0);
 
 function itemOf(p: Piece): CodexContentItem {
   const values = shares(p.sections.map((s) => s.tokens), valueOf(p));
-  return { time:p.time, summary:p.summary, sections:p.sections.map((s,i) => ({ ...s, tokens:values[i] })), error:p.error, agent:p.agent, callId:p.callId, sources:p.sections.map(() => p.source) };
+  return { time:p.time, summary:p.summary, sections:p.sections.map((s,i) => ({ ...s, tokens:values[i], sourceId:p.source })), error:p.error, agent:p.agent, callId:p.callId };
 }
 function itemsOf(ps: Piece[]): CodexContentItem[] {
   const items: CodexContentItem[] = [];
@@ -88,13 +84,8 @@ function itemsOf(ps: Piece[]): CodexContentItem[] {
     if (!p.phase || !p.callId) { items.push(item); continue; }
     const key = `${p.full}:${p.callId}`, original = calls.get(key);
     if (!original) { calls.set(key, item); items.push(item); continue; }
-    if (p.phase === 'call') {
-      original.sections.unshift(...item.sections);
-      original.sources.unshift(...item.sources);
-    } else {
-      original.sections.push(...item.sections);
-      original.sources.push(...item.sources);
-    }
+    if (p.phase === 'call') original.sections.unshift(...item.sections);
+    else original.sections.push(...item.sections);
     if (item.error) original.error = true;
     if (item.agent) original.agent = item.agent;
   }
@@ -216,6 +207,6 @@ export function content(live: CodexLive, key: string, index: number|null, starte
   if (index === null) return list.map((x,i) => ({ i, time:x.time, summary:x.summary, tokens:x.sections.reduce((n,s) => n + s.tokens, 0), error:x.error, agent:x.agent ?? startedBy(x.callId) }));
   const item = list[index];
   if (!item) return null;
-  const { callId, sources: _, ...result } = item;
-  return { ...result, agent:result.agent ?? startedBy(callId) };
+  const { callId, sections, ...result } = item;
+  return { ...result, sections:sections.map(({ sourceId, ...section }) => section), agent:result.agent ?? startedBy(callId) };
 }

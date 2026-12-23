@@ -165,9 +165,9 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
       if (shown && Array.isArray(body)) {
         const timeline = timelineOf(shown).rows;
         body = body.map((row) => {
-          const links = timeline.contentEntries(key, row.i).map((entry) => {
+          const links = [...new Set(timeline.contentSectionEntries(key, row.i).filter((i) => i != null))].map((entry) => {
             const r = timeline.rows[entry];
-            return { entry, line: r.line ?? r.at + 1 };
+            return { entry, line: r.line };
           });
           return { ...row, ...links[0], ...(links.length > 1 && { links }) };
         });
@@ -175,7 +175,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
         const timeline = timelineOf(shown).rows, entries = timeline.contentSectionEntries(key, item);
         body = { ...body, sections: body.sections.map((section, i) => {
           const entry = entries[i], row = entry == null ? undefined : timeline.rows[entry];
-          return row ? { ...section, source: { entry: row.i, line: row.line ?? row.at + 1, time: row.time, error: row.error } } : section;
+          return row ? { ...section, source: { entry: row.i, line: row.line, time: row.time, error: row.error } } : section;
         }) };
       }
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));

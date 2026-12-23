@@ -32,8 +32,7 @@ function syncTranscript(params) {
   transcriptShown = params.get('transcript') === '1';
   const el = byId('tdlg');
   if (!transcriptShown) { el.hidden = true; return; }
-  const entry = params.get('entry'), index = entry == null ? NaN : Number(entry);
-  const row = entry?.trim() && Number.isSafeInteger(index) && index >= 0 ? index : null;
+  const row = indexParam(params.get('entry'));
   const query = params.get('q') ?? '', q = query.trim() ? query : '';
   const fresh = transcriptState?.view !== shownView();
   const restore = fresh || (el.hidden ? row != null || !!q
@@ -324,7 +323,7 @@ function rowHtml(s, row) {
   const node = row.key ? nodeFor(row.key) : null;
   return '<span class="s" title="' + esc(row.summary) + '">' + kindLabel(row) + '<span class="t">' + markText(row.summary || '(empty)', s.re) + '</span></span>'
     + '<span class="v">' + sizeText(row) + '</span>'
-    + '<span class="m">#' + (row.line ?? row.at + 1) + (row.time ? ' · ' + clock(row.time) : '') + (row.error ? ' · error' : '') + chipHtml(row) + '</span>'
+    + '<span class="m">#' + row.line + (row.time ? ' · ' + clock(row.time) : '') + (row.error ? ' · error' : '') + chipHtml(row) + '</span>'
     + bar(row.tokens, s.max, node?.hue ?? ITEM_HUE);
 }
 // The nodes of the current tree with content, by their key, indexed once per tree; `chips`: what a chip shows of each
@@ -396,9 +395,9 @@ async function showSelected(s) {
   else showMark(s.mark);
 }
 /** @param {TranscriptState} s @param {TimelineRow} row */
-const paneHead = (s, row) => '<p class="sum k-' + row.kind + '">' + kindLabel(row) + '#' + (row.line ?? row.at + 1) + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
+const paneHead = (s, row) => '<p class="sum k-' + row.kind + '">' + kindLabel(row) + '#' + row.line + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
   + (row.error ? ' · error' : '') + chipHtml(row)
-  + (row.answers != null ? '<a class="m" data-goto="' + row.answers + '">answers #' + (s.rows[row.answers]?.line ?? (s.rows[row.answers]?.at ?? row.answers) + 1) + '</a>' : '')
+  + (row.answers != null ? '<a class="m" data-goto="' + row.answers + '">answers #' + (s.rows[row.answers]?.line ?? row.answers + 1) + '</a>' : '')
   + (row.agent ? '<a class="m" data-agent="' + esc(row.agent) + '">its transcript</a>' : '') + '</p>';
 /** @param {KeyboardEvent} e */
 function transcriptKey(e) {

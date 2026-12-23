@@ -139,7 +139,7 @@ function syncContent(params) {
   const key = params.get('content');
   if (!key) { dlgEl.hidden = true; return; }
   if (pending) return; // the selected session or agent's model has not arrived yet
-  const selected = contentIndexParam(params.get('item')), source = contentIndexParam(params.get('source'));
+  const selected = indexParam(params.get('item')), source = indexParam(params.get('source'));
   if (view?.key === key) {
     if (!dlgEl.hidden && view.sel === selected && view.source === source) return;
     view.sel = selected; view.source = source;
@@ -149,11 +149,6 @@ function syncContent(params) {
   const node = nodeFor(key);
   if (node) openContent(key, node.full || node.name, node.ref, selected, source);
   else dlgEl.hidden = true;
-}
-/** @param {string | null} value */
-function contentIndexParam(value) {
-  const n = value == null ? NaN : Number(value);
-  return value?.trim() && Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 // Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
 /**
@@ -205,7 +200,7 @@ async function loadItem(v) {
   if (v.status || sel == null) return;
   const row = v.list[sel];
   if (!row) return;
-  const size = row.tokens, id = sel + ':' + size + ':' + JSON.stringify(contentLinks(row)), shown = id + ':' + v.source + ':' + contentNumber(row, v.source), el = byId('dview');
+  const size = row.tokens, id = sel + ':' + size + ':' + JSON.stringify(contentLinks(row)), shown = id + ':' + v.source, el = byId('dview');
   if (v.shown === shown) return;
   v.shown = shown;
   let item = v.cache.get(id) ?? null;
