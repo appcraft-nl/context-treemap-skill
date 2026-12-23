@@ -3,6 +3,28 @@
 What changed for people using context-treemap, by version (the `version` in `.claude-plugin/plugin.json`). Internal
 refactors, types and tests are left out.
 
+## 0.7.0 — 2026-12-23
+
+### Added
+
+- **Codex support.** View the current or a selected local Codex thread, including reported context usage,
+  estimated token attribution, tool declarations and calls, reasoning, history and searchable transcripts.
+  Child threads have their own context window.
+- Open project sessions and their subagents update live while selected. Press **S** to open the session picker.
+- Both content and transcript dialogs show the original JSONL line numbers and link to the exact selected entry,
+  including results grouped with a tool call. Content selections are saved in the URL for deep links and browser history.
+- The page header and browser tab identify the project.
+
+### Changed
+
+- The picker lists all project sessions together, newest first, with their subagents beneath them.
+- Codex estimates opaque reasoning from the recorded model and ciphertext size when usage is unavailable.
+
+### Fixed
+
+- JSON objects and arrays in script results render with syntax highlighting, including concatenated JSON and
+  output preceded by truncation warnings.
+
 ## 0.6.0 — 2026-12-18
 
 ### Added
