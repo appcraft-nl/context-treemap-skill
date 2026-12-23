@@ -109,7 +109,7 @@ export function responseItem(p, at, time) {
       return native(p, at, time, 'thinking', [textSection('Reasoning', text)]);
     }
     case 'agent_message': return native(p, at, time, 'system', [textSection('Agent message', p.content)], { role: 'agent', summary: `Agent message · ${firstLine(contentOf(p.content).text)}` });
-    case 'additional_tools': return native(p, at, time, 'system', [textSection('Additional tools', p.tools)], { role: p.role, summary: 'Additional tool definitions' });
+    case 'additional_tools': return native(p, at, time, 'system', [textSection('Additional tools', textValue(p.tools))], { role: p.role, summary: 'Additional tool definitions' });
     case 'configuration_update': return native(p, at, time, 'system', [textSection('Configuration update', p)], { summary: 'Configuration update' });
     case 'function_call': case 'custom_tool_call': case 'local_shell_call': case 'shell_call': case 'web_search_call': case 'image_generation_call': case 'computer_call':
       return call(p, at, time, toolName(p), p.arguments ?? p.input ?? p.action ?? p, string(p.call_id) ?? string(p.id));

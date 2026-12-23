@@ -7,6 +7,18 @@ const msg = (role, text, id) => r('response_item', { type: 'message', role, id, 
 const ev = (type, fields) => r('event_msg', { type: 'item_completed', item: { type, ...fields } });
 const item = (type, fields) => r('response_item', { type, ...fields });
 
+test('additional tool definitions retain a JSON array with multiline descriptions', () => {
+  const namespace = { type: 'namespace', name: 'functions', tools: [
+    { type: 'custom', name: 'exec', description: 'Run JavaScript.\n- Use `text()` for output.' },
+  ] };
+  for (const tools of [[namespace, { type: 'function', name: 'wait', description: 'Wait' }], [namespace], []]) {
+    const { full } = timeline([item('additional_tools', { role: 'system', tools })], {});
+    const section = full(0).sections[0];
+    assert.equal(section.label, 'Additional tools');
+    assert.deepEqual(JSON.parse(section.text), tools);
+  }
+});
+
 test('deduplicates visible message events while preserving repeated prompts, developer and injected user context', () => {
   const logs = [msg('developer', 'developer policy'), msg('user', '# AGENTS.md instructions\nKeep files small'), msg('system', 'system settings'),
     ev('UserMessage', { id: 'ui-a', content: [{ type: 'text', text: 'do this' }] }), msg('user', 'do this', 'raw-a'),
