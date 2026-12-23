@@ -114,7 +114,17 @@ function messagePieces(x: NativeItem, details: Map<string, Detail>): Piece[] {
   return pieces;
 }
 
-export function contributions(active: RetainedItem[], base: unknown) {
+// Calibrated against single-reasoning-item responses in local rollouts. Ciphertext has
+// substantial fixed overhead, so its full encoded length is a poor token estimate.
+// These coefficients are specific to the observed model/serialization format.
+function reasoningWeight(x: RetainedItem, model: string|null|undefined) {
+  const length = typeof x.raw.encrypted_content === 'string' ? x.raw.encrypted_content.length : 0;
+  if (length && model === 'gpt-6.2-sol') return Math.max(1, Math.round(length * 715 / 10_000 - 285.5));
+  if (length && model === 'codex-auto-review') return Math.max(1, Math.round(length * 804 / 10_000 - 271.1));
+  return estTok(x.text.replace(/\[opaque reasoning\]/g, '').trim()) || 1;
+}
+
+export function contributions(active: RetainedItem[], base: unknown, modelsAt: ReadonlyMap<number, string|null>) {
   const details: Map<string, Detail> = new Map();
   const pieces: Piece[] = [];
   const callTools: Map<string, string> = new Map();
@@ -125,8 +135,8 @@ export function contributions(active: RetainedItem[], base: unknown) {
     if (x.raw.type === 'configuration_update') continue; // Recorded settings are metadata, not necessarily prompt text.
     if (x.raw.type === 'message' || x.kind === 'reply' || x.kind === 'prompt') { pieces.push(...messagePieces(x, details)); continue; }
     if (x.kind === 'thinking') {
-      const weight = estTok(x.text.replace(/\[opaque reasoning\]/g, '').trim());
-      pieces.push(piece(x, 'Messages', 'Reasoning', x.sections, { weight: weight || 1, output:'reasoning' }));
+      const weight = reasoningWeight(x, modelsAt.get(x.at));
+      pieces.push(piece(x, 'Messages', 'Reasoning', x.sections, { weight, output:'reasoning' }));
       continue;
     }
     if (x.kind === 'call' || x.kind === 'result') {

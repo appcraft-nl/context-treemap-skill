@@ -47,6 +47,12 @@ function sizeOutputs(pieces: Piece[], snapshots: UsageSnapshot[], latest: UsageS
     const actual = s === latest;
     const reasoning = response.filter((p) => p.output === 'reasoning');
     const visible = response.filter((p) => p.output === 'visible');
+    if (!s.reasoningReported && reasoning.length) {
+      const estimated = Math.min(s.usage.output, reasoning.reduce((n, p) => n + p.weight, 0));
+      weightTo(reasoning, estimated, false);
+      if (visible.length) weightTo(visible, s.usage.output - estimated, false);
+      continue;
+    }
     if (reasoning.length) weightTo(reasoning, s.usage.reasoning, actual);
     else if (actual && s.usage.reasoning) pieces.push({ at: s.at, category:'Messages', name:'Reasoning', summary:'Reported reasoning (opaque)', time:s.time,
       weight:s.usage.reasoning, measured:true, sections:[{ label:'Reasoning', text:'[Reported reasoning without a recorded item]', tokens:s.usage.reasoning }] });
@@ -168,10 +174,10 @@ function file(pieces: Piece[], details: Map<string,Detail>, residual: number) {
 }
 
 export function analyze(entries: Entry[], _options: {agent?:boolean} = {}): CodexLive {
-  const { snapshot, snapshots, model, effort, window, cumulative } = selectUsage(entries);
+  const { snapshot, snapshots, model, effort, window, cumulative, modelsAt } = selectUsage(entries);
   const through = snapshot?.at ?? entries.length - 1;
   const retained = replay(entries, through);
-  const { pieces, details } = contributions(retained.active, retained.base);
+  const { pieces, details } = contributions(retained.active, retained.base, modelsAt);
   sizeOutputs(pieces, snapshots, snapshot, retained.resetAt);
   const { residual, constrained } = fit(pieces, snapshot);
   const total = snapshot?.usage.total ?? (pieces.length ? totalOf(pieces) : null);

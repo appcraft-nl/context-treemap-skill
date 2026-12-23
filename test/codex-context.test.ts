@@ -277,3 +277,33 @@ test('legacy token_count can match an unrelated auxiliary usage by coincidence',
   verify(before);
   verify(after);
 });
+
+test('opaque reasoning without usage uses the model-specific ciphertext estimate', () => {
+  const entries = [
+    record('turn_context', { model: 'gpt-6.2-sol' }),
+    item({ type: 'reasoning', id: 'opaque', encrypted_content: 'A'.repeat(6000) }),
+    record('turn_context', { model: 'unknown-model' }),
+    item({ type: 'reasoning', id: 'unknown', encrypted_content: 'A'.repeat(6000) }),
+    item({ type: 'reasoning', id: 'summary', summary: [{ type: 'summary_text', text: 'Readable reasoning summary' }] }),
+  ];
+  const live = analyze(entries);
+  assert.equal(live.counted.get('1')?.tokens, 144);
+  assert.equal(live.counted.get('3')?.tokens, 1);
+  assert.ok(required(live.counted.get('4')?.tokens) > 1);
+  verify(live);
+});
+
+test('missing reasoning usage splits reported output using ciphertext weights, but explicit zero wins', () => {
+  const reason = item({ type: 'reasoning', id: 'opaque', encrypted_content: 'A'.repeat(6000) });
+  const u = { input_tokens: 1000, output_tokens: 200, total_tokens: 1200 };
+  const entries = [record('turn_context', { model: 'gpt-6.2-sol' }), reason, message('assistant', 'Reply', 'reply')];
+  const estimated = analyze([...entries, count(u, u)]);
+  assert.equal(estimated.counted.get('1')?.tokens, 144);
+  assert.equal(estimated.counted.get('2')?.tokens, 56);
+  verify(estimated);
+  const zero = { ...u, reasoning_output_tokens: 0 };
+  const measured = analyze([...entries, count(zero, zero)]);
+  assert.equal(measured.counted.get('1')?.tokens ?? 0, 0);
+  assert.equal(measured.counted.get('2')?.tokens, 200);
+  verify(measured);
+});

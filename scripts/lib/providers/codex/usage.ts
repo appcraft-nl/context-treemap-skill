@@ -1,7 +1,7 @@
 import { threadStartIndex } from './records.ts';
 import type { Entry } from '../../types.d.ts';
 export type TokenUsage = { input: number, output: number, cached: number, reasoning: number, total: number };
-export type UsageSnapshot = { at: number, time?: string, usage: TokenUsage, accuracy: 'reported' | 'estimated', window: number|null, model:string|null, effort:string|null, includesReasoning?:boolean };
+export type UsageSnapshot = { at: number, time?: string, usage: TokenUsage, accuracy: 'reported' | 'estimated', window: number|null, model:string|null, effort:string|null, includesReasoning?:boolean, reasoningReported:boolean };
 
 const token = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
 const windowSize = (n: unknown) => token(n) || null;
@@ -31,6 +31,7 @@ export function selectUsage(entries: Entry[]) {
     if (typeof p.response_id === 'string') auxiliaryIds.add(p.response_id);
   }
   const snapshots: UsageSnapshot[] = [];
+  const modelsAt = new Map<number, string|null>();
   let latest: UsageSnapshot|null = null;
   let cumulative: TokenUsage|null = null;
   let restored: TokenUsage|null = null;
@@ -42,8 +43,8 @@ export function selectUsage(entries: Entry[]) {
   let windowId: string|null = typeof meta?.context_window?.window_id === 'string' ? meta.context_window.window_id : null;
   let lastOutput = -1, reset = -1;
   let taskWindowPending = false;
-  function save(at: number, observedAt: number, usage: TokenUsage, accuracy: UsageSnapshot['accuracy']) {
-    const s: UsageSnapshot = { at, time: entries[observedAt]?.timestamp, usage, accuracy, window, model, effort };
+  function save(at: number, observedAt: number, usage: TokenUsage, accuracy: UsageSnapshot['accuracy'], reasoningReported: boolean) {
+    const s: UsageSnapshot = { at, time: entries[observedAt]?.timestamp, usage, accuracy, window, model, effort, reasoningReported };
     snapshots.push(s);
     taskWindowPending = false;
     return s;
@@ -80,6 +81,7 @@ export function selectUsage(entries: Entry[]) {
       const taskWindow = windowSize(p.model_context_window);
       if (taskWindow) { window = taskWindow; taskWindowPending = true; }
     }
+    if (o.type === 'response_item' || o.type === 'compacted') modelsAt.set(at, model);
     if (o.type === 'response_item') {
       if (p.type === 'configuration_update' && typeof p.reasoning?.effort === 'string') effort = p.reasoning.effort;
       if (isOutput(p)) lastOutput = at;
@@ -107,7 +109,7 @@ export function selectUsage(entries: Entry[]) {
       if (p.response_id) seen.add(p.response_id);
       if (typeof p.model === 'string') { if (model && model !== p.model) window = windowSize(p.model_context_window); model = p.model; }
       window = windowSize(p.model_context_window) ?? window;
-      latest = save(at, at, u, 'reported');
+      latest = save(at, at, u, 'reported', token(p.usage?.reasoning_output_tokens) !== null);
       restored = null;
       return;
     }
@@ -132,15 +134,16 @@ export function selectUsage(entries: Entry[]) {
       const advanced = lastOutput > latest.at && total && previousTotal && total.total - previousTotal.total === u.total;
       if (!advanced) {
         if (latest.model === model) latest.window = window ?? latest.window;
+        if (token(p.info?.last_token_usage?.reasoning_output_tokens) !== null) latest.reasoningReported = true;
         if (typeof p.info.last_usage_includes_reasoning === 'boolean') latest.includesReasoning = p.info.last_usage_includes_reasoning;
         return;
       }
     }
     const boundary = !localEstimate && lastOutput > (latest?.at ?? reset) ? lastOutput : at;
-    latest = save(boundary, at, u, localEstimate ? 'estimated' : 'reported');
+    latest = save(boundary, at, u, localEstimate ? 'estimated' : 'reported', token(p.info?.last_token_usage?.reasoning_output_tokens) !== null);
     if (typeof p.info.last_usage_includes_reasoning === 'boolean') latest.includesReasoning = p.info.last_usage_includes_reasoning;
     restored = null;
   });
   if (childStart !== null && childStart >= entries.length) startChild();
-  return { snapshot: (latest as UsageSnapshot|null), snapshots, cumulative: (cumulative as TokenUsage|null), model: (model as string|null), effort: (effort as string|null), window: (window as number|null) };
+  return { snapshot: (latest as UsageSnapshot|null), snapshots, modelsAt, cumulative: (cumulative as TokenUsage|null), model: (model as string|null), effort: (effort as string|null), window: (window as number|null) };
 }
