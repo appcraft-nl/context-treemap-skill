@@ -257,8 +257,11 @@ function sectionHtml(x, re, path) {
   const images = (x.images ?? []).map((u) => '<img class="shot" src="' + esc(u) + '" alt="">').join('');
   const text = x.text ?? '';
   const parseJson = !raw && (langOf(path) ?? 'json') === 'json';
-  // Codex script results prefix their output with execution metadata. Only split when the entire payload is JSON.
-  const header = parseJson ? /^Script completed\r?\nWall time [^\r\n]+\r?\nOutput:[ \t]*\r?\n/.exec(text)?.[0] ?? '' : '';
+  // Codex script results may prefix JSON with execution metadata and a truncation warning.
+  // Only split when the remaining payload is complete JSON.
+  const scriptHeader = parseJson ? /^Script completed\r?\nWall time [^\r\n]+\r?\nOutput:[ \t]*\r?\n/.exec(text)?.[0] ?? '' : '';
+  const warningHeader = parseJson ? /^\s*Warning: truncated output \(original token count: \d+\)\r?\nTotal output lines: \d+\r?\n/.exec(text.slice(scriptHeader.length))?.[0] ?? '' : '';
+  const header = scriptHeader + warningHeader;
   const payload = text.slice(header.length);
   const json = parseJson ? jsonIn(payload) : undefined;
   const sequence = parseJson && !json ? jsonSequence(payload) : undefined;

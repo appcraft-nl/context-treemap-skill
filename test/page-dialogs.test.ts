@@ -536,6 +536,27 @@ test('script results preserve the execution header and open JSON output', async 
   assert.deepEqual(p.errors.map(String), []);
 });
 
+test('truncated script results preserve warnings and open valid JSON output', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const header = 'Script completed\nWall time 0.2 seconds\nOutput:';
+  const warning = 'Warning: truncated output (original token count: 16342)\nTotal output lines: 1';
+  const text = JSON.stringify({ output: '## Workflow\n- Keep it short.' });
+  const sections = [header + '\n\n' + warning + '\n\n' + text, warning + '\n\n[1,2]',
+    header + '\n' + warning + '\n\n{"unfinished":']
+    .map((text) => ({ label: 'Result', tokens: 10, text }));
+  const p = loadPage(data, { live: true, hash: '#transcript=1', storage: {}, fetch: (url) => new URL(url, 'http://x').searchParams.has('entry')
+    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, line: 1, kind: 'result', summary: 'Result', tokens: 30 }] } });
+  await new Promise<void>((r) => setImmediate(r));
+  const pane = () => String(p.el('tview').innerHTML);
+  assert.match(pane(), /Output:\n\nWarning: truncated output \(original token count: 16342\)\nTotal output lines: 1<\/pre><div class="kv jt"><code>output<\/code><pre data-hl="auto">## Workflow\n- Keep it short\.<\/pre>/);
+  assert.match(pane(), /Total output lines: 1<\/pre><pre data-hl="json">\[\s*1,\s*2\s*\]<\/pre>/);
+  assert.match(pane(), /Total output lines: 1\n\n\{&quot;unfinished&quot;:<\/pre>/);
+  p.el('tjson').checked = true; p.el('tjson').onchange();
+  assert.match(pane(), /Total output lines: 1\n\n\{&quot;output&quot;:&quot;## Workflow\\n- Keep it short\.&quot;\}<\/pre>/);
+  assert.doesNotMatch(pane(), /class="kv jt"/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
 test('concatenated JSON results have separate formatted blocks', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const first = JSON.stringify({ nested: { value: '}{ inside a string' } });
