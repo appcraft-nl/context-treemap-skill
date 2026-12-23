@@ -331,3 +331,30 @@ for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
     }
   });
 }
+
+test('another open session becomes live, updates, and returns to history when closed', async () => {
+  const { dir, cli, cleanup } = sandbox();
+  const file = join(dir, 'fixture-request.jsonl');
+  const registry = join(dir, '..', '..', 'sessions');
+  const registration = join(registry, `${process.pid}.json`);
+  let events;
+  try {
+    copyFileSync(join(fixtureDir, 'fixture-request.jsonl'), file);
+    mkdirSync(registry);
+    writeFileSync(registration, JSON.stringify({ pid: process.pid, sessionId: 'fixture-request', kind: 'interactive', status: 'idle' }));
+    const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
+    events = subscribe(url + 'events?session=fixture-request');
+    const first = await events.next();
+    assert.equal(first.sessions.find(s => s.id === 'fixture-request').open, true);
+    const before = JSON.parse((await get(url + 'transcript?session=fixture-request')).body).total;
+    appendFileSync(file, line({ type: 'user', message: { role: 'user', content: 'Another open session prompt' } }));
+    await events.next();
+    assert.ok(JSON.parse((await get(url + 'transcript?session=fixture-request')).body).total > before);
+    rmSync(registration);
+    const closed = await events.next(15000);
+    assert.ok(!closed.sessions.find(s => s.id === 'fixture-request').open);
+    writeFileSync(registration, JSON.stringify({ pid: process.pid, sessionId: 'fixture-request', kind: 'interactive', status: 'idle' }));
+    const resumed = await events.next();
+    assert.equal(resumed.sessions.find(s => s.id === 'fixture-request').open, true);
+  } finally { events?.close(); cleanup(); }
+});

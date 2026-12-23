@@ -1,4 +1,5 @@
-import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { appendFileSync, closeSync, openSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -126,4 +127,21 @@ test('the 30-session picker retains an older thread that was recently resumed', 
   assert.equal(picker.length, 30);
   assert.ok(picker.some((s) => s.id === older));
   assert.ok(!picker.some((s) => s.id === '20000000-0000-4000-8000-000000000000'));
+});
+
+
+test('open Codex threads are identified by an open writer descriptor, not stale lock files', (t) => {
+  if (spawnSync('lsof', ['-v']).error) return t.skip('lsof unavailable');
+  const { home, index, write } = fixture(t);
+  write(ids[0]); write(ids[1]); write(ids[2]);
+  const dir = join(home, 'thread-writer-locks');
+  mkdirSync(dir);
+  writeFileSync(join(dir, ids[1] + '.lock'), '');
+  writeFileSync(join(dir, ids[2] + '.lock'), '');
+  const fd = openSync(join(dir, ids[1] + '.lock'), 'r+');
+  try {
+    const listed = index.listSessions(index.find(ids[0]));
+    assert.equal(listed.find(s => s.id === ids[1]).open, true);
+    assert.ok(!listed.find(s => s.id === ids[2]).open);
+  } finally { closeSync(fd); }
 });

@@ -63,14 +63,20 @@ function agentPicker() {
   el.hidden = !LIVE || !(DATA.agents.length || DATA.sessions.length);
   text.hidden = !el.hidden;
   if (el.hidden) { text.textContent = optionText('main', DATA.main); text.title = mainTitle(); return; }
-  el.innerHTML = '<option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
+  el.innerHTML = '<optgroup label="Current session"><option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
     // no ✓: the browser marks the selected one
-    + DATA.agents.map((a) => agentOption(null, a, optionText(agentName(a), a, a.finished))).join('')
-    + (DATA.sessions.length ? '<optgroup label="Earlier sessions">' + DATA.sessions.map((s) => '<option value="' + esc(viewValue(s.id, null)) + '" title="'
-      + esc('An earlier session of this project, not live · its transcript is ' + fileSize(s.size)) + '">' + esc(sessionName(s)) + '</option>'
-      + s.agents.map((a) => agentOption(s.id, a, agentName(a))).join('')).join('') + '</optgroup>' : '');
+    + DATA.agents.map((a) => agentOption(null, a, optionText(agentName(a), a, a.finished))).join('') + '</optgroup>'
+    + sessionGroup('Other open sessions', DATA.sessions.filter(s => s.open))
+    + sessionGroup('Earlier sessions', DATA.sessions.filter(s => !s.open));
   el.value = shownView();
-  el.title = DATA.viewNote || 'The main session, one of its subagents, or an earlier session';
+  el.title = (DATA.viewNote || 'The main session, other open sessions, earlier sessions, and their subagents') + ' (S)';
+}
+/** @param {string} label @param {SessionOption[]} sessions */
+function sessionGroup(label, sessions) {
+  if (!sessions.length) return '';
+  return '<optgroup label="' + label + '">' + sessions.map((s) => '<option value="' + esc(viewValue(s.id, null)) + '" title="'
+    + esc((s.open ? 'An open session of this project, live' : 'An earlier session of this project, not live') + ' · its transcript is ' + fileSize(s.size)) + '">' + esc(sessionName(s)) + '</option>'
+    + s.agents.map((a) => agentOption(s.id, a, agentName(a))).join('')).join('') + '</optgroup>';
 }
 // Switch to a subagent of the session shown (null: the session itself), at the top of its treemap; applyHash connects
 // to its stream.

@@ -77,13 +77,24 @@ canvas.addEventListener('click', (e) => {
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (viewRoot.parent) go(viewRoot.parent); });
 addEventListener('keydown', (e) => {
   if (!byId('tdlg').hidden) return transcriptKey(e);
-  if (!dlgEl.hidden) return dialogKey(e);
-  // T: the transcript, unless typing or a modifier asks for something else (⌘T: a new tab).
-  if (LIVE && (e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey
-    && !(/** @type {Element} */ (e.target).closest?.('input, select, textarea, [contenteditable]'))) {
-    e.preventDefault();
-    return setTranscriptHash(true);
+  // T opens the transcript; S opens the session picker. Leave typing and browser shortcuts alone.
+  if (LIVE && !e.metaKey && !e.ctrlKey && !e.altKey
+    && !(/** @type {Element} */ (e.target).closest?.('input:not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable]'))) {
+    if (e.key === 't' || e.key === 'T') {
+      e.preventDefault();
+      return setTranscriptHash(true);
+    }
+    if ((e.key === 's' || e.key === 'S') && dlgEl.hidden) {
+      const picker = /** @type {HTMLSelectElement} */ (byId('agent'));
+      if (!picker.hidden) {
+        e.preventDefault();
+        picker.focus();
+        try { picker.showPicker?.(); } catch {} // older browsers still allow keyboard selection after focus
+        return;
+      }
+    }
   }
+  if (!dlgEl.hidden) return dialogKey(e);
   if (e.key !== 'Escape') return;
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
   if (view || detailOf(openRef)) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
@@ -95,7 +106,7 @@ function crumbs() {
   const el = byId('crumbs'); el.innerHTML = '';
   if (!viewRoot.parent && !shownAgent && !shownSession) return;
   const chain = agentChain(shownAgent), session = sessionOption(shownSession);
-  const sessionText = session ? sessionName(session) + ' (earlier, not live)' : 'earlier session';
+  const sessionText = session ? sessionName(session) + (session.open ? ' (open)' : ' (earlier, not live)') : 'earlier session';
   const rootName = shownAgent ? chain.at(-1)?.name ?? 'subagent' : shownSession ? sessionText : null;
   /**
    * @param {string} text
@@ -104,7 +115,7 @@ function crumbs() {
    */
   const link = (text, title, open) => { const a = document.createElement('a'); a.textContent = text; a.title = title; a.onclick = open; el.append(a, ' › '); };
   if (shownAgent || shownSession) link('main', mainTitle(), () => showView(null, null));
-  if (shownAgent && shownSession) link(sessionText, 'An earlier session of this project', () => showView(shownSession, null));
+  if (shownAgent && shownSession) link(sessionText, 'Another session of this project', () => showView(shownSession, null));
   if (shownAgent) for (const a of chain.slice(0, -1)) link(a.name, a.description, () => showAgent(a.id));
   path(viewRoot).forEach((n, i, a) => {
     const s = document.createElement(i < a.length - 1 ? 'a' : 'span');
@@ -387,8 +398,9 @@ applyHash();
 function liveIndicator(state) {
   const live = byId('live'), label = /** @type {HTMLElement} */ (live.querySelector('span'));
   live.hidden = false;
-  live.classList.toggle('on', state === 'live' && !shownSession);
-  label.textContent = state === 'live' && shownSession ? 'not live' : state === 'stopped' ? 'stopped: run /context-treemap again' : state;
+  const historical = !!shownSession && !sessionOption(shownSession)?.open;
+  live.classList.toggle('on', state === 'live' && !historical);
+  label.textContent = state === 'live' && historical ? 'not live' : state === 'stopped' ? 'stopped: run /context-treemap again' : state;
 }
 // How long a dropped stream retries before the page asks whether the server is still there: a server that hands over
 // to a new one (see handOver in server.mjs) is back within a few seconds. A run that replaces the server (other
@@ -434,6 +446,7 @@ function connect() {
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
     pending = false;
+    liveIndicator('live');
     panels(); retoggle(); blink(); refreshContent(); refreshTranscript();
   };
 }

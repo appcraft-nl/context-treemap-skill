@@ -6,6 +6,7 @@ import { readEntries } from '../../jsonl.mjs';
 import { firstLine, clipLine } from '../../content.mjs';
 import { promptOf } from './transcript.mjs';
 import { threadStartIndex } from './records.mjs';
+import { openSessionReader } from './open-sessions.mjs';
 /** @import { SessionOption, Subagent } from '../../types.js' */
 /** @typedef {{provider: 'codex', id: string, file: string, cwd: string|null, workspaceRoots: string[], time: string|null, prompt: string, size: number,
  * mtime: number, archived: boolean, parent: string|null, forkedFrom: string|null, historyMode: string|null, startOrdinal: number|null,
@@ -67,6 +68,7 @@ const inProject = (ref, cwd, roots = []) => [ref.cwd, ...ref.workspaceRoots].som
 
 /** @param {string} home */
 export function codexSessionIndex(home) {
+  const openSessions = openSessionReader(home);
   /** @type {Map<string, CachedHead>} */ const heads = new Map();
   /** @type {Map<string, {shape: string, items: SessionOption[]}>} */ const pickerLists = new Map();
   /** @type {Map<string, {stamp: string, statuses: Map<string, AgentStatus>}>} */ const agentStatuses = new Map();
@@ -114,8 +116,11 @@ export function codexSessionIndex(home) {
   /** @param {Current} current @param {boolean} [reuse] @returns {SessionOption[]} */
   function listSessions(current, reuse = false) {
     const refs = scan(reuse), root = refs.get(current.id);
+    const open = openSessions();
+    const isOpen = (/** @type {CodexSessionRef} */ r) => !r.archived && open.has(r.id);
+    let historical = 0;
     const items = [...refs.values()].filter((r) => r.id !== current.id && !r.parent && inProject(r, root?.cwd ?? current.cwd, root?.workspaceRoots))
-      .sort((a, b) => b.mtime - a.mtime || newestFirst(a, b)).slice(0, MAX_SESSIONS).sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size,
+      .sort((a, b) => b.mtime - a.mtime || newestFirst(a, b)).filter(r => isOpen(r) || historical++ < MAX_SESSIONS).sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...(isOpen(r) && { open: true }),
         agents: descendants(refs, r.id).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) }));
     const shape = JSON.stringify(items), old = pickerLists.get(current.id);
     if (old?.shape === shape) return old.items;

@@ -143,7 +143,7 @@ const NOTES = {
   atStartPartial: 'Part of the context at the first reply that the recorded first request does not explain: some of its messages were not found in the transcript.',
   agentView: 'A subagent\'s own context window, from its transcript. The window size and autocompact buffer come from the session\'s /context, so they may not match the agent\'s model. The session\'s MCP servers, skills and history are left out: they are the session\'s.',
   agentAtStart: 'The context at the first reply: the system prompt, tool schemas, first prompt and listings. The transcript does not record the request that was sent, so this is not split up.',
-  earlierView: 'An earlier session of this project, from its transcript: not live. The window size and autocompact buffer come from the current session\'s /context, so they may not match its model. MCP servers, skills and history are left out: they are the current session\'s.',
+  earlierView: 'Another session of this project, from its transcript. The window size and autocompact buffer come from the current session\'s /context, so they may not match its model. MCP servers, skills and history are left out: they are the current session\'s.',
   atStart: 'Part of the context at the first reply that the /context categories do not explain: the first prompt, system reminders and listings, a summary of earlier conversation after compaction, and differences between this session and the /context snapshot.',
 };
 

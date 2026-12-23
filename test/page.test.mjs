@@ -617,8 +617,69 @@ test('T opens the transcript', () => {
   assert.doesNotMatch(p.location.hash, /transcript=1/, 'not with a modifier, nor while typing');
   assert.ok(key(p, 't'));
   assert.match(p.location.hash, /transcript=1/);
+  for (const [label, target, detailOpen, k] of [
+    ['session picker', { closest: (s) => s.includes('select') ? {} : null }, false, 't'],
+    ['checkbox', { closest: (s) => s.includes('input') && !s.includes(':not([type="checkbox"])') ? {} : null }, false, 'T'],
+    ['content dialog', {}, true, 't'],
+  ]) {
+    const focused = loadPage(data, { live: true, fetch: () => ({ file: 'f', version: 1, total: 0, rows: [] }) });
+    focused.el('dlg').hidden = !detailOpen;
+    focused.document.activeElement = target;
+    focused.el('tlist').focus = () => { focused.document.activeElement = focused.el('tlist'); };
+    assert.ok(key(focused, k, { target }), label);
+    assert.match(focused.location.hash, /transcript=1/, label);
+    focused.fire('hashchange');
+    assert.equal(focused.el('tdlg').hidden, false, label);
+    assert.equal(focused.document.activeElement, focused.el('tlist'), label);
+    assert.deepEqual(focused.errors.map(String), []);
+  }
   const still = loadPage(data, { live: false });
   key(still, 't');
   assert.doesNotMatch(still.location.hash, /transcript=1/, 'a static page has no transcript');
   assert.deepEqual([...p.errors, ...still.errors].map(String), []);
+});
+
+
+test('the picker separates open sessions and preserves the selected view when they close', () => {
+  const open = { ...earlier, id: 's-open', open: true };
+  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier, open] };
+  const p = loadPage(data, { live: true, hash: '#session=s-open' });
+  const [current, other] = String(p.el('agent').innerHTML).split('<optgroup label="Other open sessions">');
+  assert.match(current, /Current session/);
+  const [opened, history] = other.split('<optgroup label="Earlier sessions">');
+  assert.match(opened, /session=s-open/);
+  assert.match(history, /session=s-old/);
+  const stream = p.streams.at(-1);
+  stream.send({ ...data, session: 's-open' });
+  stream.send({ ...data, session: 's-open', sessions: [earlier, { ...open, open: false }] });
+  assert.doesNotMatch(String(p.el('agent').innerHTML), /Other open sessions/);
+  assert.equal(p.el('agent').value, 'session=s-open');
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+test('S opens the session picker and focuses it when native opening is unavailable', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const p = loadPage(data, { live: true }), picker = p.el('agent');
+  let focused = 0, opened = 0;
+  picker.focus = () => focused++;
+  picker.showPicker = () => opened++;
+  const key = (page, k = 's', more = {}) => {
+    let prevented = false;
+    page.fire('keydown', { key: k, target: {}, preventDefault() { prevented = true; }, ...more });
+    return prevented;
+  };
+  assert.equal(key(p, 's', { ctrlKey: true }), false);
+  assert.equal(key(p, 's', { metaKey: true }), false);
+  assert.equal(key(p, 's', { altKey: true }), false);
+  assert.equal(key(p, 's', { target: { closest: () => ({}) } }), false);
+  assert.equal(opened, 0);
+  assert.ok(key(p));
+  assert.deepEqual([focused, opened], [1, 1]);
+  picker.showPicker = () => { throw new Error('Unsupported'); };
+  assert.ok(key(p, 'S'));
+  assert.equal(focused, 2);
+  picker.hidden = true;
+  assert.equal(key(p), false);
+  assert.equal(key(loadPage(data, { live: false })), false);
+  assert.deepEqual(p.errors.map(String), []);
 });

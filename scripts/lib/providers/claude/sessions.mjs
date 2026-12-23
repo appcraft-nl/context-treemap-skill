@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { clipLine, firstLine } from '../../content.mjs';
 import { subagentsOf, typedText } from './transcript.mjs';
 import { readEntries } from '../../jsonl.mjs';
+import { openSessions } from './open-sessions.mjs';
 /** @import { SessionOption } from '../../types.js' */
 /** @import { Entry } from './types.js' */
 
@@ -77,8 +78,17 @@ export function sessionLister(headOf = headReader()) {
     const dir = dirname(current);
     let mtime = 0;
     try { mtime = statSync(dir).mtimeMs; } catch { return list; }
-    if (seen === current + '|' + mtime && Date.now() - listedAt < RELIST_MS) return list;
-    seen = current + '|' + mtime; listedAt = Date.now();
+    const open = openSessions();
+    open.delete(basename(current, '.jsonl'));
+    const openStamp = [...open].sort().map(id => {
+      try {
+        const st = statSync(join(dir, id + '.jsonl'));
+        return id + ':' + st.mtimeMs + ':' + st.size;
+      } catch { return ''; }
+    }).join(',');
+    const stamp = current + '|' + mtime + '|' + openStamp;
+    if (seen === stamp && Date.now() - listedAt < RELIST_MS) return list;
+    seen = stamp; listedAt = Date.now();
     /** @type {{ file: string, mtime: number, size: number }[]} */
     const files = [];
     for (const name of readdirSync(dir)) {
@@ -88,14 +98,17 @@ export function sessionLister(headOf = headReader()) {
     }
     /** @type {SessionOption[]} */
     const out = [];
+    let historical = 0;
     for (const f of files.sort((a, b) => b.mtime - a.mtime)) {
-      if (out.length === MAX_SESSIONS) break;
+      const id = basename(f.file, '.jsonl'), isOpen = open.has(id);
+      if (!isOpen && historical >= MAX_SESSIONS) continue;
       const head = headOf(f.file, f.size);
-      if (!head?.prompt || head.from.some((s) => s.via === 'subprocess')) continue;
+      if (!head || (!head.prompt && !isOpen) || head.from.some((s) => s.via === 'subprocess')) continue;
       let a = agentsOf.get(f.file);
       if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime,
         agents: subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) });
-      out.push({ id: basename(f.file, '.jsonl'), time: head.time, prompt: head.prompt, size: f.size, agents: a.agents });
+      out.push({ id, time: head.time, prompt: head.prompt || id, size: f.size, agents: a.agents, ...(isOpen && { open: true }) });
+      if (!isOpen) historical++;
     }
     out.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '') || a.id.localeCompare(b.id));
     const now = JSON.stringify(out);

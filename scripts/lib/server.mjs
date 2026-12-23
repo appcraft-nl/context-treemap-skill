@@ -1,8 +1,8 @@
 // The live server (--serve).
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename } from 'node:path';
-import { readEarlier } from './agents.mjs';
+import { agentTracker, readEarlier } from './agents.mjs';
 import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, besideState, readState, startServer, statePathOf } from './instance.mjs';
 import { summary } from './summary.mjs';
 import { page } from './page.mjs';
@@ -37,7 +37,7 @@ export async function serve({ provider, session, live, baseline, inputs, trackAg
   // Each page's event stream, and the key of the view it shows (see /events, keyOf).
   /** @type {Map<ServerResponse, string>} */
   const clients = new Map();
-  // The project's earlier sessions, for the picker; listed again as transcripts are added (see update).
+  // The project's other sessions, for the picker; refreshed as sessions open, close or write transcripts.
   inputs.sessions = provider.listSessions(session);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change. A model built once (an earlier session's, a subagent's that didn't change) keeps its details,
@@ -67,19 +67,21 @@ export async function serve({ provider, session, live, baseline, inputs, trackAg
   const MAIN = keyOf({ session: null, agent: null });
   /** @type {Map<string, [string, string]>} */
   const views = new Map([[MAIN, encode(data)]]);
-  // The earlier sessions pages show, each read once (readEarlier), with the page model of each of its views that a
-  // page asked for, built once (null: an agent it doesn't have): they no longer change, but for the picker.
-  /** @type {Map<string, SessionView<T> & { models: Map<string | null, Data | null> }>} */
+  // Other sessions selected by pages, with cached models of their views (null: a missing agent).
+  // Historical sessions are snapshots; open sessions invalidate models as their transcripts change.
+  /** @type {Map<string, SessionView<T> & { models: Map<string | null, Data | null>, track: (session: import('./types.js').SessionRef) => TrackedAgent<T>[], open: boolean }>} */
   const earlier = new Map();
   /** @param {string} id */
   function earlierOf(id) {
-    if (!inputs.sessions?.some((s) => s.id === id)) return null;
+    const option = inputs.sessions?.find((s) => s.id === id);
+    if (!option) return null;
     let e = earlier.get(id);
     if (!e) {
       try {
         const ref = provider.findSession(id, session);
         if (!ref) return null;
-        e = { ...readEarlier(provider, ref), models: new Map() };
+        const track = agentTracker(provider);
+        e = { ...readEarlier(provider, ref, track), track, open: !!option.open, models: new Map() };
       } catch { return null; }
       earlier.set(id, e);
     }
@@ -297,7 +299,24 @@ export async function serve({ provider, session, live, baseline, inputs, trackAg
     if (changed) live = provider.analyze(tx.entries);
     inputs.agents = trackAgents(session);
     const agentsNow = agentsKey(inputs.agents), sessions = provider.listSessions(session);
-    if (!changed && agentsNow === agentsSeen && (sessions === inputs.sessions || JSON.stringify(sessions) === JSON.stringify(inputs.sessions))) return;
+    let otherChanged = false;
+    for (const [id, e] of earlier) {
+      const open = !!sessions.find(s => s.id === id)?.open;
+      if (!open && !e.open) continue;
+      const before = agentsKey(e.agents);
+      try {
+        // A resumed Codex thread may have moved out of the archive.
+        if (open !== e.open || !existsSync(e.session.file)) e.session = provider.findSession(id, session) ?? e.session;
+        const grew = readMore(e.tx, e.session.file);
+        if (grew) e.live = provider.analyze(e.tx.entries);
+        e.agents = e.track(e.session);
+        if (grew || before !== agentsKey(e.agents) || e.open !== open) {
+          e.models.clear(); otherChanged = true;
+        }
+        e.open = open;
+      } catch {} // retry when the transcript is available again
+    }
+    if (!otherChanged && !changed && agentsNow === agentsSeen && (sessions === inputs.sessions || JSON.stringify(sessions) === JSON.stringify(inputs.sessions))) return;
     agentsSeen = agentsNow; inputs.sessions = sessions;
     publish();
   }

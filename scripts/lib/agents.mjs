@@ -36,16 +36,17 @@ export function agentTracker(provider) {
   };
 }
 /**
- * Read a historical session with its own subagents once.
+ * Read another session with its own subagents.
  * @template T
  * @template {ViewInputs<T>} I
  * @param {Provider<T,I>} provider
  * @param {SessionRef} session
+ * @param {(session: SessionRef) => TrackedAgent<T>[]} [track]
  * @returns {SessionView<T>}
  */
-export function readEarlier(provider, session) {
+export function readEarlier(provider, session, track = agentTracker(provider)) {
   /** @type {ServedTx} */
   const tx = { file: session.file, entries: [], offset: 0 };
   readTranscript(tx, session.file);
-  return { session, tx, live: provider.analyze(tx.entries), agents: agentTracker(provider)(session) };
+  return { session, tx, live: provider.analyze(tx.entries), agents: track(session) };
 }

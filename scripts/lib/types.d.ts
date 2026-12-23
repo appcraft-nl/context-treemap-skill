@@ -205,7 +205,7 @@ export interface Data {
   editor: string | null;
   /** The subagents the live page can switch to. */
   agents: AgentOption[];
-  /** The project's earlier sessions the live page can switch to, newest first. */
+  /** The project's other sessions the live page can switch to, newest first. */
   sessions: SessionOption[];
   /** The earlier session this model shows (or one of its agents), or null for the current one. */
   session: string | null;
@@ -220,9 +220,9 @@ export interface MainOption { model: string | null; effort: string | null; usage
 export interface PickerAgent { id: string; name: string; description: string; finished: boolean; parent: string | null; depth: number }
 /** A subagent of the current session in the page's switcher, with its context now, as the main session. */
 export interface AgentOption extends MainOption, PickerAgent {}
-/** An earlier session of the project in the switcher (earlierSessions): when it started (ISO), its first prompt, the
+/** Another session of the project in the switcher (earlierSessions): when it started (ISO), its first prompt, the
  * size of its transcript in bytes and its subagents, as their metas describe them. */
-export interface SessionOption { id: string; time: string | null; prompt: string; size: number; agents: PickerAgent[] }
+export interface SessionOption { open?: boolean; id: string; time: string | null; prompt: string; size: number; agents: PickerAgent[] }
 /** What the page's switcher lists, the same in every view. */
 export interface Picker { main: MainOption; agents: AgentOption[]; sessions: SessionOption[] }
 

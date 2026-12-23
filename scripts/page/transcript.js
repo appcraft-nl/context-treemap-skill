@@ -37,6 +37,7 @@ function syncTranscript(show) {
   if (fresh) resetTranscript();
   if (el.hidden) {
     el.hidden = false; tip.style.display = 'none';
+    byId('tlist').focus({ preventScroll: true });
     transcriptSettings.forEach((sync) => sync()); // the content dialog may have changed the shared ones meanwhile
     if (!fresh && transcriptState) { jumpTranscriptEdge(transcriptState, 'last'); refreshTranscript(); }
   }

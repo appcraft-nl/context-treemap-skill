@@ -135,7 +135,7 @@ export function buildData(live, inputs) {
     },
     provider: 'codex', windowSize: live?.window ?? null,
     usage: usage(live, true), asOf, main: picker.main,
-    viewNote: inputs.agent ? 'A child thread with its own context window.' : inputs.earlier ? 'An earlier thread, read from its stored history.' : '',
+    viewNote: inputs.agent ? 'A child thread with its own context window.' : inputs.earlier ? 'Another thread, read from its local history.' : '',
     nodes, sidebar: sidebarOf(live, nodes, inputs), details: Object.fromEntries(details),
     editor: inputs.editor, agents: picker.agents, sessions: picker.sessions,
     session: inputs.earlier ?? null, agent: inputs.agent?.agent.id ?? null, project: inputs.project,
