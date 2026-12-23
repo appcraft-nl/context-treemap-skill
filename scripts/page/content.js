@@ -173,8 +173,14 @@ function sectionHtml(x, re, path) {
         : pre(JSON.stringify(v, null, 2), ' data-hl="json"'));
   }).join('') || '<code>(no arguments)</code><span></span>') + '</div>';
   const images = (x.images ?? []).map((u) => '<img class="shot" src="' + esc(u) + '" alt="">').join('');
-  const text = x.text ?? '', json = !raw && (langOf(path) ?? 'json') === 'json' ? jsonIn(text) : undefined;
-  return images + (json && jsonNeedsTree(json) ? jsonTreeHtml(json, mark, path) : pre(text, textAttrs(path)))
+  const text = x.text ?? '';
+  const parseJson = !raw && (langOf(path) ?? 'json') === 'json';
+  // Codex script results prefix their output with execution metadata. Only split when the entire payload is JSON.
+  const header = parseJson ? /^Script completed\r?\nWall time [^\r\n]+\r?\nOutput:[ \t]*\r?\n/.exec(text)?.[0] ?? '' : '';
+  const json = parseJson ? jsonIn(text.slice(header.length)) : undefined;
+  const body = json && jsonNeedsTree(json) ? jsonTreeHtml(json, mark, path)
+    : json && header ? pre(JSON.stringify(json, null, 2), ' data-hl="json"') : pre(text, textAttrs(path));
+  return images + (json && header ? pre(header.trimEnd(), '') : '') + body
     + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
 }
 /** @param {KeyboardEvent} e */

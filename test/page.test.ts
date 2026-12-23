@@ -640,6 +640,26 @@ test('the transcript dialog draws again only what changed', async () => {
   assert.deepEqual(p.errors.map(String), []);
 });
 
+test('script results preserve the execution header and open JSON output', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const header = 'Script completed\nWall time 0.4 seconds\nOutput:';
+  const text = header + '\n\n' + JSON.stringify({ output: '## Workflow\n- Keep it short.' });
+  const sections = [text, header + '\n[1,2]', header + '\n{"unfinished":', 'Some text\n{"output": 1}']
+    .map((text) => ({ label: 'Result', tokens: 10, text }));
+  const p = loadPage(data, { live: true, hash: '#transcript=1', storage: {}, fetch: (url) => new URL(url, 'http://x').searchParams.has('entry')
+    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, kind: 'result', summary: 'Result', tokens: 40 }] } });
+  await new Promise<void>((r) => setImmediate(r));
+  const pane = () => String(p.el('tview').innerHTML);
+  assert.match(pane(), /Script completed\nWall time 0\.4 seconds\nOutput:<\/pre><div class="kv jt"><code>output<\/code><pre data-hl="auto">## Workflow\n- Keep it short\.<\/pre>/);
+  assert.match(pane(), /<pre data-hl="json">\[\s*1,\s*2\s*\]<\/pre>/);
+  assert.match(pane(), /Output:\n\{&quot;unfinished&quot;:<\/pre>/);
+  assert.match(pane(), /Some text\n\{&quot;output&quot;: 1\}<\/pre>/);
+  p.el('tjson').checked = true; p.el('tjson').onchange();
+  assert.match(pane(), /Output:\n\n\{&quot;output&quot;:&quot;## Workflow\\n- Keep it short\.&quot;\}<\/pre>/);
+  assert.doesNotMatch(pane(), /class="kv jt"/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
 // The dialogs' settings are kept between visits: wrapping lines (on unless turned off) and raw JSON are one setting for
 // both dialogs, which each takes up as it opens; raw entries are the transcript's own.
 test('the dialogs keep their settings, and share wrap and raw JSON', async () => {
