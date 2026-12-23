@@ -24,11 +24,11 @@ export function codexProvider(): Provider<CodexLive,ViewInputs<CodexLive>> {
       return { inputs: { ...base, history: scanHistory(historyScope, days, session) } };
     },
     buildData,
-    earlierInputs(id, { session, tx, agents }, inputs, picker) {
-      return { ...inputs, tx, agents, agent: null, earlier: id, project: session.cwd ? basename(session.cwd) : inputs.project, picker, history: null };
+    earlierInputs(id, { session, tx, agents }, inputs) {
+      return { ...inputs, tx, agents, agent: null, earlier: id, project: session.cwd ? basename(session.cwd) : inputs.project, history: null };
     },
-    agentInputs(agent, inputs, picker) {
-      return { ...inputs, tx: agent.tx, agent, picker, history: null };
+    agentInputs(agent, inputs) {
+      return { ...inputs, tx: agent.tx, agent, history: null };
     },
     timeline,
     content,

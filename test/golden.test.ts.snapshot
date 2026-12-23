@@ -431,7 +431,6 @@ exports[`Codex thread with reported usage, recorded definitions and history 1`] 
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -535,7 +534,6 @@ exports[`Codex thread without usage or window size 1`] = `
   ],
   "details": {},
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -994,7 +992,6 @@ exports[`history across all projects: skills fired, never-fired skills, never-ca
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -1465,7 +1462,6 @@ exports[`history with a \`claude -p\` dump (guessed deferral) 1`] = `
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -2058,7 +2054,6 @@ exports[`live session with --fresh takes the categories from \`claude -p /contex
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -2644,7 +2639,6 @@ exports[`live session with API usage (exact split) 1`] = `
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -3427,30 +3421,6 @@ exports[`live session with a recorded first request (start split from api-reques
     }
   },
   "editor": null,
-  "agents": [
-    {
-      "id": "a1",
-      "name": "lint-review",
-      "description": "Review lint setup",
-      "finished": true,
-      "model": "fixture-model",
-      "effort": "low",
-      "parent": null,
-      "depth": 1,
-      "usage": "13k (6%)"
-    },
-    {
-      "id": "a2",
-      "name": "general-purpose",
-      "description": "Reply nested",
-      "finished": true,
-      "model": "fixture-model",
-      "effort": null,
-      "parent": "a1",
-      "depth": 2,
-      "usage": "8.0k (4%)"
-    }
-  ],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -4027,7 +3997,6 @@ exports[`live session without usage (estimated split) 1`] = `
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -4447,7 +4416,6 @@ exports[`saved \`claude -p /context\` output (lists every MCP tool, all treated 
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,
@@ -4860,7 +4828,6 @@ exports[`saved interactive /context output 1`] = `
     }
   },
   "editor": null,
-  "agents": [],
   "sessions": [],
   "session": null,
   "agent": null,

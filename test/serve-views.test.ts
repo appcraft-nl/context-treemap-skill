@@ -7,10 +7,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ContentItem, ContentRow, Entry, TimelineRow } from '../scripts/lib/types.d.ts';
 import type { StreamModel } from '../test-support/serve-sandbox.ts';
+import { fmt } from '../scripts/lib/shared.ts';
 import { detailOf, required } from '../test-support/assertions.ts';
 import { content, fixtureDir, get, getJson, line, nodesWithContent, sandbox, subscribe, SUMMARY, tokens, until, within } from '../test-support/serve-sandbox.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const currentAgents = (model: StreamModel) => required(model.sessions.find((s) => s.id === model.currentSession)).agents;
 
 // Subagents write transcripts of their own under <session>/subagents/; the page lists them and can show each one.
 test('--serve lists subagents as they start, and serves each one\'s own model and content', async (t) => {
@@ -18,7 +20,7 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     const events = subscribe(url + 'events');
-    assert.deepEqual((await events.next()).agents, []);
+    assert.deepEqual(currentAgents(await events.next()), []);
     // The Agent call that starts it.
     appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm9', role: 'assistant', content: [{ type: 'tool_use', id: 'tu-agent', name: 'Agent',
       input: { description: 'Review lint setup', prompt: 'Review the lint setup.' } }], usage: { input_tokens: 10, cache_read_input_tokens: 30090, cache_creation_input_tokens: 0, output_tokens: 20 } } })
@@ -33,7 +35,7 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     const agentFile = join(agents, 'agent-a1.jsonl'), lines = readFileSync(join(from, 'agent-a1.jsonl'), 'utf8').split('\n').filter(Boolean);
     writeFileSync(agentFile, lines.slice(0, -1).join('\n') + '\n'); // its last reply is still to come
     const listed = await events.next();
-    assert.deepEqual(listed.agents.map((a) => [a.id, a.name]), [['a1', 'lint-review']]);
+    assert.deepEqual(currentAgents(listed).map((a) => [a.id, a.name]), [['a1', 'lint-review']]);
     assert.deepEqual(required(listed.sidebar.find((s) => s.title === 'Subagents')).rows.map((r) => r.agent), ['a1']);
 
     // The agent's own view: its window, its start split, the header names it; the session's history is left out.
@@ -42,7 +44,8 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     assert.equal(first.agent, 'a1');
     assert.match(first.usage, /^12k \//);
     assert.ok(!first.header.some((h) => h?.includes('lint-review')), 'the picker names the agent: ' + first.header.join(' | '));
-    assert.equal(first.main.usage, listed.main.usage, 'the picker\'s main entry as the session\'s page has it');
+    assert.deepEqual(first.sessions, listed.sessions);
+    assert.match(first.main.usage, /^12k /, 'the caption describes the agent');
     assert.match(first.asOf, /^exact, last reply at /);
     t.assert.snapshot(first.header); // golden: an agent's header
     assert.ok(first.nodes.some((n) => n.name === 'System prompt'), 'the agent\'s start split');
@@ -63,13 +66,14 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     // Its next reply reaches the agent's page, and the session's page sees its new size.
     appendFileSync(agentFile, lines.at(-1) + '\n');
     assert.match((await agent.next()).usage, /^13k \//);
-    assert.equal((await events.next()).agents[0].usage, '13k (6%)');
-    // The session grows and the agent doesn't: the agent's page still gets the picker's new main entry.
+    assert.equal(required((await events.next()).sidebar.find((s) => s.title === 'Subagents')).rows[0].value, 12540);
+    // The session grows and the agent doesn't: the agent's page still gets updated session metadata.
     appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm10', role: 'assistant', content: [{ type: 'text', text: 'Waiting.' }],
       usage: { input_tokens: 10, cache_read_input_tokens: 40000, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
     const grown = await events.next(), same = await agent.next();
     assert.notEqual(grown.main.usage, listed.main.usage);
-    assert.equal(same.main.usage, grown.main.usage);
+    assert.deepEqual(same.sessions, grown.sessions);
+    assert.equal(same.main.usage, '13k (6%)');
     assert.match(same.usage, /^13k \//, 'the agent as it was');
 
     // The agent starts one of its own: its Agent call names the nested agent, which is listed under it.
@@ -80,8 +84,8 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     await agent.next();
     for (const f of ['agent-a2.meta.json', 'agent-a2.jsonl']) writeFileSync(join(agents, f), readFileSync(join(from, f)));
     let nested: StreamModel;
-    do nested = await events.next(); while (nested.agents.length < 2);
-    assert.deepEqual(nested.agents.map((a) => [a.id, a.parent ?? null, a.depth]), [['a1', null, 1], ['a2', 'a1', 2]]);
+    do nested = await events.next(); while (currentAgents(nested).length < 2);
+    assert.deepEqual(currentAgents(nested).map((a) => [a.id, a.parent ?? null, a.depth]), [['a1', null, 1], ['a2', 'a1', 2]]);
     const [inAgent] = JSON.parse((await get(url + 'content?agent=a1&key=' + encodeURIComponent('calls:Agent'))).body);
     assert.equal(inAgent.agent, 'a2');
     agent.close(); events.close();
@@ -106,11 +110,11 @@ test('a subagent that is gone ends its page\'s stream, and its view is not serve
     const events = subscribe(url + 'events');
     await events.next();
     const agents = fixtureAgent(dir, 'a1');
-    while (!(await events.next()).agents.length);
+    while (!currentAgents(await events.next()).length);
     const agent = subscribe(url + 'events?agent=a1');
     await agent.next();
     rmSync(agents, { recursive: true }); // as after /clear: the session followed now has no such agent
-    while ((await events.next()).agents.length);
+    while (currentAgents(await events.next()).length);
     await within(agent.ended, 4000, 'the agent\'s stream did not end');
     assert.equal((await get(url + 'events?agent=a1')).status, 404, 'a reconnecting page goes back to the session');
     events.close();
@@ -129,15 +133,15 @@ test('an agent without a recorded first request shows only its own context, not 
     fixtureAgent(dir, 'a1', (o, i) => i === 0); // only its prompt: no reply yet, estimated
     fixtureAgent(dir, 'a3', (o) => !o.type?.startsWith('api-request')); // replies, but no request records: exact
     let listed: StreamModel;
-    do listed = await events.next(); while (listed.agents.length < 2);
+    do listed = await events.next(); while (currentAgents(listed).length < 2);
     const own = new Set(['Messages', 'At start', 'Tools loaded this session', 'Free space', 'Autocompact buffer']);
     for (const id of ['a1', 'a3']) {
       const sub = subscribe(url + 'events?agent=' + id), model = await sub.next();
       sub.close();
       const names = model.nodes.map((n) => n.name);
       assert.deepEqual(names.filter((n) => !own.has(n)), [], id + ': ' + names.join(', '));
-      const size = required(listed.agents.find((a) => a.id === id)).usage.split(' (')[0];
-      assert.equal(model.usage.split(' / ')[0], size, id + ': the treemap\'s total is the size the picker gives');
+      const size = required(listed.sidebar.find((s) => s.title === 'Subagents')).rows.find((r) => r.agent === id)?.value;
+      assert.equal(model.usage.split(' / ')[0].replace(/^≈/, ''), fmt(required(size)), id + ': the treemap total matches the sidebar');
     }
     const exact = subscribe(url + 'events?agent=a3'), a3 = await exact.next();
     exact.close();
@@ -163,7 +167,7 @@ test('a skill an agent calls shows where it comes from, as in the session', asyn
       content: [{ type: 'tool_use', id: 'atu-skill', name: 'Skill', input: { skill: 'demo-skill' } }],
       usage: { input_tokens: 10, cache_read_input_tokens: 12600, cache_creation_input_tokens: 0, output_tokens: 20 } } })
       + line({ ...sidechain, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'atu-skill', content: [{ type: 'text', text: 'Launching skill: demo-skill' }] }] } }));
-    while (!(await events.next()).agents.length);
+    while (!currentAgents(await events.next()).length);
     const source = detailOf(events.details, 'skill:demo-skill').source;
     assert.ok(source, 'the session lists demo-skill with its source');
     const agent = subscribe(url + 'events?agent=a1'), model = await agent.next();
@@ -195,7 +199,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     explicit.close();
     assert.equal((await get(url + 'transcript?session=fixture-exact')).status, 200);
     assert.equal((await get(url + 'content?session=fixture-exact&key=' + encodeURIComponent('bucket:Your messages & commands'))).status, 200);
-    assert.equal(main.main.time, '2026-01-15T09:00:00.000Z');
+    assert.equal(current.time, '2026-01-15T09:00:00.000Z');
     assert.deepEqual(main.sessions.map((s) => s.id).sort(), ['fixture-estimate', 'fixture-exact', 'fixture-request'], 'all sessions are listed');
     const request = required(main.sessions.find((s) => s.id === 'fixture-request'));
     assert.ok(request.prompt && request.time, JSON.stringify(request));
@@ -207,7 +211,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     assert.equal(model.session, 'fixture-request');
     assert.equal(model.agent, null);
     assert.deepEqual(model.sessions, main.sessions);
-    assert.deepEqual(model.main, main.main);
+    assert.match(model.main.usage, /^30k /);
     assert.ok(!model.header.includes('earlier session, not live'));
     assert.ok(model.nodes.some((n) => n.name === 'System prompt'), 'the start split from its recorded first request');
     assert.deepEqual(required(model.sidebar.find((s) => s.title === 'Subagents')).rows.map((r) => r.agent), ['a1', 'a2']);
@@ -337,16 +341,16 @@ for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
         assert.ok(node, 'no content key for the skill call');
         const [call] = required(lists.get(node.content));
         assert.equal(call.summary, skill);
-        assert.ok(call.entry != null, 'the content list links to its transcript row');
-        const transcriptItem = JSON.parse((await get(url + 'transcript?entry=' + call.entry)).body);
+        const link = required(call.links?.[0], 'the content list links to its transcript row');
+        const transcriptItem = JSON.parse((await get(url + 'transcript?entry=' + link.entry)).body);
         assert.equal(transcriptItem.sections[0].input.skill, skill);
         const transcriptRows: TimelineRow[] = JSON.parse((await get(url + 'transcript')).body).rows;
-        assert.equal(call.line, transcriptRows[call.entry].line);
+        assert.equal(link.line, transcriptRows[link.entry].line);
         const full = required((await content(url, node.content, call.i)).body);
         assert.equal(required(full.sections[0].input).skill, skill);
         assert.equal(tokens(full.sections), node.value);
-        const result = required(transcriptRows.find((r) => r.answers === call.entry));
-        assert.deepEqual(full.sections.map((s) => s.source), [transcriptRows[call.entry], result].map((r) => ({ entry: r.i, line: r.line, time: r.time })));
+        const result = required(transcriptRows.find((r) => r.answers === link.entry));
+        assert.deepEqual(full.sections.map((s) => s.source), [transcriptRows[link.entry], result].map((r) => ({ entry: r.i, line: r.line, time: r.time })));
       }
     } finally {
       cleanup();

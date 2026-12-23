@@ -6,7 +6,7 @@ import { addSkillDetails, bareSkill } from './skills.ts';
 import { isContextOutput } from './transcript.ts';
 import { estTok, fmt, serverLabel } from '../../shared.ts';
 import { byGroup, byValue, getOrInsert, scaleTo, serverRef, sum, sumLeaves, toolGroup } from '../../util.ts';
-import type { CategoryNode, Data, History, LeafNode, NodeBase, Picker, Row, Section, TrackedAgent, TreeNode } from '../../types.d.ts';
+import type { CategoryNode, Data, History, LeafNode, NodeBase, Row, Section, TrackedAgent, TreeNode } from '../../types.d.ts';
 import type { Category, Ctx, Inputs, Live, LiveCategory, McpServer, McpTool, ServerCost, SkillRef, StartedLive, Unused } from './types.d.ts';
 
 // The MCP servers with loaded tools that `claude -p /context` does not list, as it ran before they connected: the
@@ -341,7 +341,7 @@ function snapshotDrift(live: Live | null, { ctx: { meta }, tx, sessionFile, fres
 // (skillListing). The /context snapshot is the session's, so the view does not drift from it.
 // inputs: the session's
 // own: what the view has of its own
-function otherInputs(inputs: Inputs, own: Partial<Inputs> & { tx: Inputs['tx'], picker: Picker }): Inputs {
+function otherInputs(inputs: Inputs, own: Partial<Inputs> & { tx: Inputs['tx'] }): Inputs {
   const { ctx } = inputs;
   return {
     ...inputs, history: null, snapshotAt: -1, sessionFile: own.tx.file, freshFlag: true, foreign: true, skillListing: inputs.skillListing ?? ctx.skills, ...own,
@@ -351,12 +351,10 @@ function otherInputs(inputs: Inputs, own: Partial<Inputs> & { tx: Inputs['tx'], 
 }
 // A subagent's page model: of the session's, or of an earlier session's (`inputs` from earlierInputs).
 // inputs: its session's
-// picker: the picker, from the current session's page model
-export const agentInputs = (t: TrackedAgent<Live>, inputs: Inputs, picker: Picker): Inputs => otherInputs(inputs, { tx: t.tx, agent: t, picker });
+export const agentInputs = (t: TrackedAgent<Live>, inputs: Inputs): Inputs => otherInputs(inputs, { tx: t.tx, agent: t });
 // An earlier session's page model: its transcript and subagents (readEarlier), under the id the picker lists it by.
 // inputs: the current session's
-// picker: the picker, from the current session's page model
-export const earlierInputs = (id: string, { tx, agents }: { tx: Inputs['tx'], agents: TrackedAgent<Live>[] }, inputs: Inputs, picker: Picker): Inputs => otherInputs(inputs, { tx, agents, earlier: id, picker });
+export const earlierInputs = (id: string, { tx, agents }: { tx: Inputs['tx'], agents: TrackedAgent<Live>[] }, inputs: Inputs): Inputs => otherInputs(inputs, { tx, agents, earlier: id });
 
 // The page model for the session as `live` describes it (or for the /context snapshot alone, without one).
 // Everything from /context and the history scan is fixed; only `live` changes as the session goes on.
@@ -364,14 +362,7 @@ export function buildData(live: Live | null, inputs: Inputs): { data: Data, warn
   const { ctx, history, fresh, editor, agents, agent } = inputs, { categories, skills, meta, windowSize } = ctx;
   const share = (l: Live, total: number) => (l.exact ? '' : '≈') + fmt(total) + ' (' + pct(total, windowSize) + ')';
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set<string>() }; // used: shown only with live
-  // What the page's picker lists: the session, its subagents and the earlier sessions; any other view has it from the session's.
-  const picker: Picker = inputs.picker ?? {
-    main: live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used),
-      ...(inputs.sessions && { time: inputs.tx.entries?.find((e) => e.timestamp)?.timestamp ?? null }) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens },
-    agents: agents.map(({ agent: a, live: l, total }) => ({ id: a.id, name: a.name, description: a.description, finished: a.finished,
-      model: l.model ?? a.model, effort: a.effort ?? l.effort, parent: a.parent, depth: a.depth, usage: share(l, total) })),
-    sessions: inputs.sessions ?? [],
-  };
+
   const details = new Map(live?.details), skillRef = addSkillDetails(details, inputs.skillListing ?? skills, inputs.projectCwd);
   const hhmm = (t: string) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const drift = snapshotDrift(live, inputs);
@@ -385,18 +376,16 @@ export function buildData(live: Live | null, inputs: Inputs): { data: Data, warn
     // The used total and the window, shown over the sidebar's context bar rather than in the header.
     usage: live ? (live.exact ? '' : '≈') + fmt(used) + ' / ' + fmt(windowSize) + ' (' + pct(used, windowSize) + ')' : meta.Tokens,
     asOf: live?.time ? (live.exact ? 'exact, last reply at ' : 'estimated, transcript at ') + hhmm(live.time) : '',
-    // The session in the picker.
-    main: picker.main,
+    main: live ? { model: live.model ?? agent?.agent.model ?? meta.Model ?? null, effort: live.effort ?? agent?.agent.effort ?? null, usage: share(live, used) }
+      : { model: meta.Model ?? null, effort: null, usage: meta.Tokens },
     viewNote: agent ? NOTES.agentView : inputs.earlier ? NOTES.earlierView : '',
     nodes: cats.map((c) => categoryNode(c, live, counted, skillRef, ctx)),
     sidebar: [...warnings.map((note) => ({ title: 'Check the start split', hue: 0, note, rows: [] })), ...sidebarSections(cats, live, history, agents, skillRef, ctx)],
     // What a click on a tile or row shows, by the id its `ref` (or a tool's `full` name) points at; not in the summary.
     details: Object.fromEntries(details),
     editor, // URL scheme for opening skill folders, or null
-    // The subagents and earlier sessions the page can switch to, and the ones it shows (null: the current session, and
-    // no subagent); not in the summary.
-    agents: picker.agents,
-    sessions: picker.sessions,
+    // The sessions and subagents the page can switch to, and the view it shows.
+    sessions: inputs.sessions ?? [],
     session: inputs.earlier ?? null,
     agent: agent?.agent.id ?? null,
     project: inputs.project ?? null,

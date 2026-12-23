@@ -9,7 +9,6 @@ declare global {
   type ServerDetail = Model.ServerDetail;
   type SkillDetail = Model.SkillDetail;
   type Row = Model.Row;
-  type AgentOption = Model.AgentOption;
   type MainOption = Model.MainOption;
   type PickerAgent = Model.PickerAgent;
   type SessionOption = Model.SessionOption;

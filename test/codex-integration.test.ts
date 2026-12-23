@@ -169,8 +169,9 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   const data = await main.next();
   assert.equal(data.session, rootId);
   assert.equal(data.main.model, 'demo-root');
-  assert.equal(data.main.time, '2026-01-15T09:00:00Z');
-  assert.deepEqual(data.agents.map((a) => a.id), [childId]);
+  const current = required(data.sessions.find((s) => s.id === rootId));
+  assert.equal(current.time, '2026-01-15T09:00:00Z');
+  assert.deepEqual(current.agents.map((a) => a.id), [childId]);
   assert.deepEqual(data.sessions.map((s) => s.id), [rootId, olderId]);
   const child = subscribe(url + 'events?session=' + rootId + '&agent=' + childId);
   const older = subscribe(url + 'events?session=' + olderId);
@@ -178,6 +179,7 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   const childModel = await child.next();
   assert.equal(childModel.session, rootId);
   assert.match(childModel.usage, /15%/);
+  assert.equal(childModel.main.model, 'demo-child');
   assert.match((await older.next()).usage, /6%/);
   const timeline: { rows: TimelineRow[] } = JSON.parse((await get(url + 'transcript')).body);
   assert.equal(timeline.rows.filter((r) => r.kind === 'prompt' && r.summary.includes('Find the unique phrase')).length, 1);
@@ -185,8 +187,6 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   assert.ok(call);
   assert.ok(timeline.rows.some((r) => r.kind === 'result' && r.answers === call.i));
   const callContent = required((await content(url, required(call.key))).body);
-  assert.equal(callContent[0].entry, call.i);
-  assert.equal(callContent[0].line, call.line);
   const result = required(timeline.rows.find((row) => row.answers === call.i));
   assert.deepEqual(callContent[0].links, [{ entry: call.i, line: call.line }, { entry: result.i, line: result.line }]);
   const full = required((await content(url, required(call.key), callContent[0].i)).body);
@@ -196,7 +196,7 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   assert.match(physicalLines[required(call.line) - 1], /"id":"tool-item"/);
   assert.match(physicalLines[required(result.line) - 1], /"id":"result-item"/);
   const prompt = required(timeline.rows.find((r) => r.kind === 'prompt'));
-  assert.equal(required((await content(url, required(prompt.key))).body)[0].entry, prompt.i);
+  assert.deepEqual(required((await content(url, required(prompt.key))).body)[0].links, [{ entry: prompt.i, line: prompt.line }]);
   assert.equal(timeline.rows.find((r) => r.kind === 'call' && r.tool?.includes('spawn_agent'))?.agent, childId);
   assert.ok(JSON.parse((await get(url + 'transcript?q=sapphire')).body).hits.length);
   for (const tile of nodesWithContent(data)) {

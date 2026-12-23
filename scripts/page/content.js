@@ -91,55 +91,43 @@ function openDialog(v, item) {
   if (item != null) { v.sel = item; v.source = null; }
   syncWrap(); syncJson(); // the transcript may have changed them: drawn again, as they say
   dlgEl.hidden = false; tip.style.display = 'none';
-  setContentHash(v);
+  setDialogHash(contentSelection(v));
   renderDialog(v, true);
 }
-function closeDialog() { dlgEl.hidden = true; setContentHash(null); }
+function closeDialog() { dlgEl.hidden = true; setDialogHash(null); }
 
-/** @param {ContentRow} row */
-const contentLinks = (row) => row.links ?? (row.entry != null && row.line != null ? [{ entry: row.entry, line: row.line }] : []);
 /** @param {ContentRow} row @param {number | null} [source] */
 function contentNumber(row, source = null) {
-  const links = contentLinks(row), selected = links.find((link) => link.entry === source);
+  const links = row.links ?? [], selected = links.find((link) => link.entry === source);
   const lines = selected ? [selected.line] : [...new Set(links.map((link) => link.line))];
   return lines.length ? lines.map((line) => '#' + line).join(', ') : 'Item ' + (row.i + 1);
 }
 const selectedTranscriptEntry = () => {
   const row = view?.sel != null ? view.list?.[view.sel] : null;
-  return row && contentLinks(row).some((link) => link.entry === view?.source) ? view?.source : row?.entry;
+  return row?.links?.some((link) => link.entry === view?.source) ? view?.source : row?.links?.[0]?.entry;
 };
 const syncContentTranscriptButton = () => { byId('dtranscript').hidden = selectedTranscriptEntry() == null; };
 function openContentTranscript() {
-  const entry = selectedTranscriptEntry();
-  if (entry == null) return setTranscriptHash(true);
-  // One history step, keeping the view and zoom path. Back reopens the content dialog at this selection.
-  const q = new URLSearchParams(location.hash.slice(1));
-  q.delete('content'); q.delete('item'); q.delete('source'); q.delete('q');
-  q.set('transcript', '1'); q.set('entry', String(entry));
-  location.hash = '#' + q;
+  setDialogHash({ kind: 'transcript', entry: selectedTranscriptEntry() ?? null, query: '' });
 }
 
 // Keep the source row as well as the tile index, so grouped calls can return to their selected result.
-/** @param {ContentView | null} v @param {boolean} [replace] */
-function setContentHash(v, replace = false) {
-  const params = new URLSearchParams(location.hash.slice(1));
-  if (v) params.set('content', v.key); else params.delete('content');
-  if (v?.sel != null) params.set('item', String(v.sel)); else params.delete('item');
-  if (v?.source != null) params.set('source', String(v.source)); else params.delete('source');
-  const hash = '#' + params;
-  if ((location.hash || '#') === hash) return;
-  if (replace) history.replaceState(null, '', hash); else location.hash = hash;
+/** @param {ContentView} v @returns {DialogSelection} */
+function contentSelection(v) {
+  return { kind: 'content', key: v.key, item: v.sel, source: v.source };
 }
 /** @param {ContentView} v */
 function rememberContent(v) {
-  if (!dlgEl.hidden && v === view && new URLSearchParams(location.hash.slice(1)).get('content') === v.key) setContentHash(v, true);
+  if (dlgEl.hidden || v !== view) return;
+  const params = new URLSearchParams(location.hash.slice(1)), dialog = dialogFromHash(params);
+  if (dialog?.kind === 'content' && dialog.key === v.key && viewValue(params.get('session'), params.get('agent')) === shownView())
+    setDialogHash(contentSelection(v), true);
 }
-/** @param {URLSearchParams} params */
-function syncContent(params) {
-  const key = params.get('content');
-  if (!key) { dlgEl.hidden = true; return; }
+/** @param {DialogSelection | null} dialog */
+function syncContent(dialog) {
+  if (dialog?.kind !== 'content') { dlgEl.hidden = true; return; }
   if (pending) return; // the selected session or agent's model has not arrived yet
-  const selected = indexParam(params.get('item')), source = indexParam(params.get('source'));
+  const { key, item: selected, source } = dialog;
   if (view?.key === key) {
     if (!dlgEl.hidden && view.sel === selected && view.source === source) return;
     view.sel = selected; view.source = source;
@@ -163,13 +151,13 @@ function renderDialog(v, reveal) {
   const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
   if (v.source != null) {
     const current = v.sel == null ? null : v.list[v.sel];
-    const matching = current && contentLinks(current).some((link) => link.entry === v.source) ? current
-      : items.find((row) => contentLinks(row).some((link) => link.entry === v.source));
+    const matching = current?.links?.some((link) => link.entry === v.source) ? current
+      : items.find((row) => row.links?.some((link) => link.entry === v.source));
     if (matching) v.sel = matching.i;
     else v.source = null;
   }
   if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
-  v.source ??= v.list[v.sel].entry ?? null;
+  v.source ??= v.list[v.sel].links?.[0]?.entry ?? null;
   rememberContent(v); syncContentTranscriptButton();
   const scroll = list.scrollTop;
   list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
@@ -185,7 +173,7 @@ function renderDialog(v, reveal) {
  * @param {number} i
  */
 function select(v, i) {
-  if (v.sel !== i) v.source = v.list?.[i]?.entry ?? null;
+  if (v.sel !== i) v.source = v.list?.[i]?.links?.[0]?.entry ?? null;
   v.sel = i;
   rememberContent(v); syncContentTranscriptButton();
   for (const r of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#dlist .item'))) r.classList.toggle('sel', Number(r.dataset.item) === i);
@@ -200,7 +188,7 @@ async function loadItem(v) {
   if (v.status || sel == null) return;
   const row = v.list[sel];
   if (!row) return;
-  const size = row.tokens, id = sel + ':' + size + ':' + JSON.stringify(contentLinks(row)), shown = id + ':' + v.source, el = byId('dview');
+  const size = row.tokens, id = sel + ':' + size + ':' + JSON.stringify(row.links ?? []), shown = id + ':' + v.source, el = byId('dview');
   if (v.shown === shown) return;
   v.shown = shown;
   let item = v.cache.get(id) ?? null;

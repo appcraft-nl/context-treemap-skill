@@ -2,7 +2,9 @@
 import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pickerAgent } from '../../agents.ts';
 import { readEntries } from '../../jsonl.ts';
+import { newestSessionFirst } from '../../util.ts';
 import { firstLine, clipLine } from '../../content.ts';
 import { promptOf } from './transcript.ts';
 import { threadStartIndex } from './records.ts';
@@ -54,7 +56,6 @@ function readHead(file: string, size: number, mtime: number, archived: boolean):
     parent, forkedFrom: string(p.forked_from_id), historyMode: string(p.history_mode), startOrdinal, name: string(p.agent_nickname) ?? string(spawn?.agent_nickname) ?? string(spawn?.agent_role) ?? id,
     agentType: string(spawn?.agent_role) ?? string(p.agent_role) ?? '', model: string(context?.model) ?? string(p.model), effort: string(context?.effort) ?? string(p.effort) };
 }
-const newestFirst = (a: CodexSessionRef, b: CodexSessionRef) => (b.time ?? '').localeCompare(a.time ?? '') || a.id.localeCompare(b.id);
 const project = (p: string|null|undefined) => p ? resolve(p) : null;
 const sameProject = (a: string|null, b: string|null|undefined) => !!a && !!b && project(a) === project(b);
 const inProject = (ref: CodexSessionRef, cwd: string|null|undefined, roots: string[] = []) => [ref.cwd, ...ref.workspaceRoots].some((path) => [cwd, ...roots].some((root) => sameProject(path, root)));
@@ -99,7 +100,7 @@ export function codexSessionIndex(home: string) {
   function references({ cwd, workspaceRoots, scope = 'all', days = 0 }: HistoryFilter): CodexSessionRef[] {
     if (scope === 'none') return [];
     const since = days > 0 ? Date.now() - days * 86400e3 : -Infinity;
-    return [...scan().values()].filter((r) => r.mtime >= since && (scope === 'all' || inProject(r, cwd, workspaceRoots))).sort(newestFirst);
+    return [...scan().values()].filter((r) => r.mtime >= since && (scope === 'all' || inProject(r, cwd, workspaceRoots))).sort(newestSessionFirst);
   }
   function listSessions(current: Current, reuse: boolean = false): SessionOption[] {
     const refs = scan(reuse), root = refs.get(current.id);
@@ -107,8 +108,8 @@ export function codexSessionIndex(home: string) {
     const isOpen = (r: CodexSessionRef) => !r.archived && open.has(r.id);
     const children = childrenOf(refs);
     const items = [...refs.values()].filter((r) => r.id === current.id || (!r.parent && inProject(r, root?.cwd ?? current.cwd, root?.workspaceRoots)))
-      .sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...((r.id === current.id || isOpen(r)) && { open: true }),
-        agents: descendants(children, r.id).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) }));
+      .sort(newestSessionFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...((r.id === current.id || isOpen(r)) && { open: true }),
+        agents: descendants(children, r.id).map(pickerAgent) }));
     const shape = JSON.stringify(items), old = pickerLists.get(current.id);
     if (old?.shape === shape) return old.items;
     pickerLists.set(current.id, { shape, items });

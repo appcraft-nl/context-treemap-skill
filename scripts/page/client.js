@@ -335,20 +335,39 @@ renderDetail();
 // (location.hash rather than pushState, so back/forward and deep links also work on file:// pages)
 /** @param {PageNode} n */
 const names = (n) => path(n).slice(1).map((c) => c.name);
-/** @param {string[]} p */
-const hashFor = (p) => {
-  const q = new URLSearchParams(shownView());
-  if (p.length) q.set('path', p.join('>'));
-  const current = new URLSearchParams(location.hash.slice(1));
-  if (LIVE && current.has('content')) {
-    for (const key of ['content', 'item', 'source']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
+/** @typedef {{ kind: 'content', key: string, item: number | null, source: number | null } | { kind: 'transcript', entry: number | null, query: string }} DialogSelection */
+/** @param {URLSearchParams} [params] @returns {DialogSelection | null} */
+function dialogFromHash(params = new URLSearchParams(location.hash.slice(1))) {
+  if (!LIVE) return null;
+  if (params.get('transcript') === '1') {
+    const query = params.get('q') ?? '';
+    return { kind: 'transcript', entry: indexParam(params.get('entry')), query: query.trim() ? query : '' };
   }
-  if (transcriptShown) {
+  const key = params.get('content');
+  return key ? { kind: 'content', key, item: indexParam(params.get('item')), source: indexParam(params.get('source')) } : null;
+}
+/** @param {string[]} p @param {DialogSelection | null} [dialog] @param {string} [view] */
+function hashFor(p, dialog = dialogFromHash(), view = shownView()) {
+  const q = new URLSearchParams(view);
+  if (p.length) q.set('path', p.join('>'));
+  if (dialog?.kind === 'content') {
+    q.set('content', dialog.key);
+    if (dialog.item != null) q.set('item', String(dialog.item));
+    if (dialog.source != null) q.set('source', String(dialog.source));
+  } else if (dialog?.kind === 'transcript') {
     q.set('transcript', '1');
-    for (const key of ['entry', 'q']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
+    if (dialog.entry != null) q.set('entry', String(dialog.entry));
+    if (dialog.query) q.set('q', dialog.query);
   }
   return '#' + q;
-};
+}
+// Opening or switching dialogs adds a history entry; selection and search changes replace it.
+/** @param {DialogSelection | null} dialog @param {boolean} [replace] @param {string[]} [zoom] */
+function setDialogHash(dialog, replace = false, zoom = hashPath()) {
+  const hash = hashFor(zoom, dialog);
+  if ((location.hash || '#') === hash) return;
+  if (replace) history.replaceState(null, '', hash); else location.hash = hash;
+}
 /**
  * @param {string[]} p
  * @returns {PageNode}
@@ -378,7 +397,7 @@ function applyHash() {
   tree ??= buildTree();
   viewRoot = resolve(hashPath());
   render();
-  if (LIVE) { syncContent(q); syncTranscript(q); }
+  if (LIVE) { const dialog = dialogFromHash(q); syncContent(dialog); syncTranscript(dialog); }
 }
 addEventListener('hashchange', applyHash);
 // Toggles and new models change the tree but not the place: keep the zoom path, without a new history entry.
@@ -458,7 +477,7 @@ function connect() {
     pending = false;
     liveIndicator('live');
     panels(); retoggle(); blink(); refreshContent(); refreshTranscript();
-    syncContent(new URLSearchParams(location.hash.slice(1)));
+    syncContent(dialogFromHash());
     if (followed) connect(); // subsequent reconnects use the successor session ID after /clear
   };
 }

@@ -27,13 +27,12 @@ const TRANSCRIPT_PAGE = 200;
 
 // Open or close the dialog as the hash says; another view's transcript starts over, and the same one, shown again,
 // goes to its latest entry and catches up with what it gained meanwhile.
-/** @param {URLSearchParams} params */
-function syncTranscript(params) {
-  transcriptShown = params.get('transcript') === '1';
+/** @param {DialogSelection | null} dialog */
+function syncTranscript(dialog) {
+  transcriptShown = dialog?.kind === 'transcript';
   const el = byId('tdlg');
-  if (!transcriptShown) { el.hidden = true; return; }
-  const row = indexParam(params.get('entry'));
-  const query = params.get('q') ?? '', q = query.trim() ? query : '';
+  if (dialog?.kind !== 'transcript') { el.hidden = true; return; }
+  const { entry: row, query: q } = dialog;
   const fresh = transcriptState?.view !== shownView();
   const restore = fresh || (el.hidden ? row != null || !!q
     : transcriptState && (row !== transcriptHashRow(transcriptState) || q !== findText()));
@@ -68,7 +67,11 @@ async function resetTranscript(row = null, q = findText()) {
   loadRows(s);
 }
 /** @param {boolean} show */
-function setTranscriptHash(show) { transcriptShown = show; location.hash = hashFor(names(viewRoot)); }
+function setTranscriptHash(show) {
+  if (!show) return setDialogHash(null);
+  const dialog = dialogFromHash();
+  setDialogHash(dialog?.kind === 'transcript' ? dialog : { kind: 'transcript', entry: null, query: '' });
+}
 /** @param {string} [more] */
 const transcriptUrl = (more = '') => '/transcript?' + [shownView(), more].filter(Boolean).join('&');
 const rawShown = () => /** @type {HTMLInputElement} */ (byId('traw')).checked;
@@ -94,13 +97,8 @@ function transcriptHashRow(s) {
 function rememberTranscript(s) {
   if (s !== transcriptState || !transcriptShown) return;
   const params = new URLSearchParams(location.hash.slice(1));
-  if (params.get('transcript') !== '1' || viewValue(params.get('session'), params.get('agent')) !== s.view) return;
-  const row = transcriptHashRow(s), q = findText();
-  if (row == null) params.delete('entry'); else params.set('entry', String(row));
-  if (q) params.set('q', q); else params.delete('q');
-  const hash = '#' + params;
-  // Replace only the hash, without triggering a hashchange and redrawing the entire page on each keystroke.
-  if (location.hash !== hash) history.replaceState(null, '', hash);
+  if (dialogFromHash(params)?.kind !== 'transcript' || viewValue(params.get('session'), params.get('agent')) !== s.view) return;
+  setDialogHash({ kind: 'transcript', entry: transcriptHashRow(s), query: findText() }, true);
 }
 /** @param {TranscriptState} s */
 function selectLast(s) { const last = listedRows(s).at(-1); if (last && last.i !== s.sel) selectRow(s, last.i); }
@@ -452,14 +450,10 @@ function wireTranscript() {
     const s = transcriptState;
     const chip = at('[data-key]'), node = chip && nodeFor(/** @type {string} */ (chip.dataset.key));
     if (node && chip) {
-      transcriptShown = false;
       const target = node.children ? node : node.parent;
-      const q = new URLSearchParams(hashFor(names(target ?? viewRoot)).slice(1));
-      q.set('content', /** @type {string} */ (node.content)); q.delete('item');
-      const source = chip.dataset.entry ?? '';
-      if (view && view.key === node.content && view.source === Number(source) && view.sel != null) q.set('item', String(view.sel));
-      q.set('source', source);
-      location.hash = '#' + q;
+      const source = indexParam(chip.dataset.entry ?? null);
+      const item = view && view.key === node.content && view.source === source ? view.sel : null;
+      setDialogHash({ kind: 'content', key: /** @type {string} */ (node.content), item, source }, false, names(target ?? viewRoot));
       return;
     }
     if (at('[data-retry]') && s) return showSelected(s);

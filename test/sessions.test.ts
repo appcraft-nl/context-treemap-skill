@@ -44,6 +44,33 @@ test('sessions: newest first, by start time and first prompt, including the curr
   }
 });
 
+test('session order compares start instants across timestamp formats', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
+  try {
+    const write = (id: string, timestamp: string) => writeFileSync(join(dir, id + '.jsonl'), JSON.stringify({ ...user('Prompt'), timestamp }) + '\n');
+    write('current', '2026-01-15T09:00:00Z');
+    write('newer', '2026-01-15T09:00:00.500Z');
+    write('older', '2026-01-15T10:00:00+02:00');
+    assert.deepEqual(sessionLister()(join(dir, 'current.jsonl')).map((s) => s.id), ['newer', 'current', 'older']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the current session picker uses tracked agents even without transcript writes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
+  try {
+    const current = join(dir, 'current.jsonl');
+    writeFileSync(current, JSON.stringify(user('Now')) + '\n');
+    const list = sessionLister();
+    const agent = { id: 'a1', name: 'reviewer', description: 'Review', finished: false, parent: null, depth: 1 };
+    const first = list(current, [agent]);
+    assert.deepEqual(first[0].agents, [agent]);
+    assert.equal(list(current, [{ ...agent }]), first, 'unchanged metadata reuses the picker list');
+    const finished = { ...agent, finished: true };
+    assert.deepEqual(list(current, [finished])[0].agents, [finished]);
+    assert.deepEqual(list(current, [])[0].agents, []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the picker includes all earlier sessions', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
   try {

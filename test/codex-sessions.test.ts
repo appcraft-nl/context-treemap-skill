@@ -53,6 +53,15 @@ test('picker spans date directories and archives, excludes other projects and de
   assert.equal(index.find(ids[4])!.parent, ids[0]);
 });
 
+test('session order compares start instants across timestamp formats', (t) => {
+  const { index, write } = fixture(t);
+  write(ids[0], { timestamp: '2026-03-01T10:00:00Z' });
+  write(ids[1], { timestamp: '2026-03-01T10:00:00.500Z' });
+  write(ids[2], { timestamp: '2026-03-01T11:00:00+02:00' });
+  const root = required(index.find(ids[0]));
+  assert.deepEqual(index.listSessions(root).map((s) => s.id), [ids[1], ids[0], ids[2]]);
+});
+
 test('nested child threads use metadata ancestry even across workspaces and dated/archived files', (t) => {
   const { home, index, write } = fixture(t);
   write(ids[0]); write(ids[1], { parent: ids[0], cwd: '/worktree/a' }); write(ids[2], { parent: ids[1], archived: true });

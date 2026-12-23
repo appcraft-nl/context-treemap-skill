@@ -11,7 +11,7 @@ import { readMore, readTranscript } from './jsonl.ts';
 import { sourceHash, sourceStamp } from './version.ts';
 import type { ChildProcess } from 'node:child_process';
 import type { ServerResponse } from 'node:http';
-import type { Data, Picker, ServeStart, ServedTx, ServerState, SessionView, Timeline as Rows, TrackedAgent, ViewInputs } from './types.d.ts';
+import type { Data, ServeStart, ServedTx, ServerState, SessionView, Timeline as Rows, TrackedAgent, ViewInputs } from './types.d.ts';
 // a view a page shows: an earlier session's (or the current one's: null), or one of its subagents' (or none: null)
 export type View = { session: string | null, agent: string | null };
 
@@ -33,7 +33,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
   // Each page's event stream, and the key of the view it shows (see /events, keyOf).
   const clients: Map<ServerResponse, string> = new Map();
   // The project's sessions, for the picker; refreshed as sessions open, close or write transcripts.
-  inputs.sessions = provider.listSessions(session);
+  inputs.sessions = provider.listSessions(session, inputs.agents);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change. A model built once (an earlier session's, a subagent's that didn't change) keeps its details,
   // which are encoded once.
@@ -71,7 +71,6 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     }
     return e;
   }
-  const picker = (): Picker => ({ main: data.main, agents: data.agents, sessions: data.sessions });
   // The page model of each subagent of the session a page shows, with what it was built from: the agent's transcript
   // (`live`) and the session's agents (agentsKey: its sidebar lists them). The picker in it is the
   // session's, as it is now.
@@ -83,11 +82,11 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     if (v.session != null) {
       const e = earlierOf(v.session);
       if (!e) return null;
-      shown = { live: e.live, inputs: provider.earlierInputs(v.session, e, inputs, picker()) };
+      shown = { live: e.live, inputs: provider.earlierInputs(v.session, e, inputs) };
     }
     if (v.agent == null) return shown;
     const t = shown.inputs.agents.find((a) => a.agent.id === v.agent);
-    return t ? { live: t.live, inputs: provider.agentInputs(t, shown.inputs, picker()) } : null;
+    return t ? { live: t.live, inputs: provider.agentInputs(t, shown.inputs) } : null;
   }
   const viewModel = (v: View): Data | null => {
     if (v.session == null && v.agent == null) return data;
@@ -98,13 +97,13 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
       let m = agentModels.get(t.agent.id);
       if (m?.live !== t.live || m.agents !== agentsSeen)
         agentModels.set(t.agent.id, m = { live: t.live, agents: agentsSeen, model: build() });
-      return m.model && { ...m.model, ...picker() };
+      return m.model && { ...m.model, sessions: data.sessions };
     }
     const e = earlierOf(v.session);
     if (!e) return null;
     let model = e.models.get(v.agent);
     if (model === undefined) e.models.set(v.agent, model = build());
-    return model && { ...model, ...picker() };
+    return model && { ...model, sessions: data.sessions };
   };
   // The transcript view's rows of each transcript a page asked for, rebuilt only when it grew (or was read again) or
   // its subagents changed (a call links the agent it started). A build that changes rows a page may have (a prompt
@@ -169,7 +168,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
             const r = timeline.rows[entry];
             return { entry, line: r.line };
           });
-          return { ...row, ...links[0], ...(links.length > 1 && { links }) };
+          return { ...row, ...(links.length && { links }) };
         });
       } else if (shown && body && !Array.isArray(body) && item != null) {
         const timeline = timelineOf(shown).rows, entries = timeline.contentSectionEntries(key, item);
@@ -271,7 +270,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     if (switched) { releaseState(); statePath = statePathOf(session.id, session.provider); claimState(); } // --serve in the new session finds this server
     if (changed) live = provider.analyze(tx.entries);
     inputs.agents = trackAgents(session);
-    const agentsNow = agentsKey(inputs.agents), sessions = provider.listSessions(session);
+    const agentsNow = agentsKey(inputs.agents), sessions = provider.listSessions(session, inputs.agents);
     let otherChanged = false;
     for (const [id, e] of earlier) {
       const open = !!sessions.find(s => s.id === id)?.open;

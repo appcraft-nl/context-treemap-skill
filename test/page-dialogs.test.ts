@@ -63,6 +63,32 @@ test('the content dialog restores its tile and selected entry from the hash', as
   assert.deepEqual(restored.errors.map(String), []);
 });
 
+test('switching from content without a transcript link keeps the zoom and opens only the transcript', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 10, content: 'test' }] };
+  const fetch = (url: string) => {
+    const { pathname, searchParams } = new URL(url, 'http://x');
+    if (pathname === '/content') return searchParams.has('item') ? { sections: [] } : [{ i: 0, summary: 'Only', tokens: 10 }];
+    if (searchParams.has('entry')) return { sections: [{ label: 'Text', tokens: 10, text: 'Latest reply' }] };
+    return { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, line: 1, kind: 'reply', summary: 'Latest reply', tokens: 10 }] };
+  };
+  const hash = '#session=fixture-exact&path=Messages&content=test&item=0';
+  const p = loadPage(model, { live: true, hash, fetch });
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await settle();
+  assert.equal(p.el('dlg').hidden, false);
+  assert.equal(p.el('dtranscript').hidden, true);
+  p.fire('keydown', { key: 't', target: {}, preventDefault() {} });
+  p.fire('hashchange'); await settle();
+  assert.equal(p.location.hash, '#session=fixture-exact&path=Messages&transcript=1');
+  assert.equal(p.el('dlg').hidden, true);
+  assert.equal(p.el('tdlg').hidden, false);
+  p.location.hash = hash; p.fire('hashchange'); await settle();
+  assert.equal(p.el('dlg').hidden, false);
+  assert.equal(p.el('tdlg').hidden, true);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
 test('a content dialog deep link waits for the selected agent model', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const model = { ...data, agent: 'a1', nodes: [...data.nodes, { name: 'Agent content', value: 10, content: 'agent-items' }] };
@@ -83,9 +109,9 @@ test('both dialogs show JSONL line numbers and preserve the exact selection in e
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
   const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 60, content: 'test' }] };
   const contentRows = [
-    { i: 0, summary: 'Small', tokens: 10, entry: 0, line: 5 },
-    { i: 1, summary: 'Large', tokens: 50, entry: 1, line: 12, links: [{ entry: 1, line: 12 }, { entry: 2, line: 18 }] },
-    { i: 2, summary: 'Other block', tokens: 10, entry: 3, line: 18 },
+    { i: 0, summary: 'Small', tokens: 10, links: [{ entry: 0, line: 5 }] },
+    { i: 1, summary: 'Large', tokens: 50, links: [{ entry: 1, line: 12 }, { entry: 2, line: 18 }] },
+    { i: 2, summary: 'Other block', tokens: 10, links: [{ entry: 3, line: 18 }] },
   ];
   const rows = [
     { i: 0, at: 4, line: 5, kind: 'prompt', summary: 'Small', tokens: 10, key: 'test' },
@@ -144,7 +170,7 @@ test('a result with zero counted tokens adds its own heading when it arrives', a
   let finished = false;
   const p = loadPage(model, { live: true, hash: '#content=test', fetch: (url) => new URL(url, 'http://x').searchParams.has('item')
     ? { sections: [{ label: 'Input', input: {}, tokens: 20, source: call }, ...(finished ? [{ label: 'Result', text: '', tokens: 0, source: result }] : [])] }
-    : [{ i: 0, summary: 'Call', tokens: 20, ...call, ...(finished && { links: [call, result] }) }] });
+    : [{ i: 0, summary: 'Call', tokens: 20, links: finished ? [call, result] : [call] }] });
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
   await settle();
   assert.match(p.el('dview').innerHTML, /#12 · ≈20 tokens/);
@@ -312,7 +338,7 @@ test('the transcript dialog opens every view at its last row and jumps to either
   };
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise<void>((r) => setImmediate(r)); };
   const opened = async (hash: string, agents?: Record<string, boolean>) => {
-    const p = loadPage(agents ? { ...data, agents: data.agents.map((a) => ({ ...a, finished: agents[a.id] ?? a.finished })) } : data, { live: true, hash, fetch: answer });
+    const p = loadPage(agents ? { ...data, sessions: data.sessions.map((session) => ({ ...session, agents: session.agents.map((a) => ({ ...a, finished: agents[a.id] ?? a.finished })) })) } : data, { live: true, hash, fetch: answer });
     p.el('tlist').insertBefore = () => {};
     // The last entry is beyond the loaded page and its marker is off screen.
     p.el('tmore').getBoundingClientRect = () => ({ top: 10000 });

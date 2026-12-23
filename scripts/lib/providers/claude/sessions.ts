@@ -4,10 +4,12 @@
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { clipLine, firstLine } from '../../content.ts';
+import { pickerAgent } from '../../agents.ts';
 import { subagentsOf, typedText } from './transcript.ts';
 import { readEntries } from '../../jsonl.ts';
+import { newestSessionFirst } from '../../util.ts';
 import { openSessions } from './open-sessions.ts';
-import type { SessionOption } from '../../types.d.ts';
+import type { PickerAgent, SessionOption } from '../../types.d.ts';
 import type { Entry } from './types.d.ts';
 
 // Where the first prompt is looked for: past the records Claude Code writes ahead of it, but not the whole transcript;
@@ -51,15 +53,16 @@ export function transcriptChain(since: number, headOf: HeadOf = headReader()): (
   };
 }
 
-// Returns listSessions(current): the transcripts in the folder of `current`, newest first. The folder is
+// Returns listSessions(current, currentAgents): the transcripts in the folder of `current`, newest first. The folder is
 // listed again when a file was added (its mtime), `current` changed or RELIST_MS passed; while the list is the same,
 // the same array is returned. Each transcript's head is read by headOf, and its subagents again only when it was
-// written to. Left out: a transcript without a prompt (one that is still starting, or holds only records) and one
-// another session started as a subprocess, such as the `claude -p /context` this script runs.
-export function sessionLister(headOf: HeadOf = headReader()): (current: string) => SessionOption[] {
+// written to. The live server supplies the current session's tracked agents, including metadata-only changes. Left out:
+// a transcript without a prompt (one still starting, or holding only records) and one another session started as a
+// subprocess, such as the `claude -p /context` this script runs.
+export function sessionLister(headOf: HeadOf = headReader()): (current: string, currentAgents?: PickerAgent[]) => SessionOption[] {
   const agentsOf: Map<string, { mtime: number, agents: SessionOption['agents'] }> = new Map(); // file -> its subagents, as of when it was last written
   let seen = '', listedAt = 0, shape = '', list: SessionOption[] = [];
-  return function listSessions(current) {
+  return function listSessions(current, currentAgents) {
     const dir = dirname(current);
     let mtime = 0;
     try { mtime = statSync(dir).mtimeMs; } catch { return list; }
@@ -71,7 +74,7 @@ export function sessionLister(headOf: HeadOf = headReader()): (current: string) 
         return id + ':' + st.mtimeMs + ':' + st.size;
       } catch { return ''; }
     }).join(',');
-    const stamp = current + '|' + mtime + '|' + openStamp;
+    const stamp = current + '|' + mtime + '|' + openStamp + '|' + JSON.stringify(currentAgents);
     if (seen === stamp && Date.now() - listedAt < RELIST_MS) return list;
     seen = stamp; listedAt = Date.now();
     const files: { file: string, mtime: number, size: number }[] = [];
@@ -86,11 +89,11 @@ export function sessionLister(headOf: HeadOf = headReader()): (current: string) 
       const head = headOf(f.file, f.size);
       if (!head || (f.file !== current && ((!head.prompt && !isOpen) || head.from.some((s) => s.via === 'subprocess')))) continue;
       let a = agentsOf.get(f.file);
-      if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime,
-        agents: subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) });
+      if (f.file === current && currentAgents) agentsOf.set(f.file, a = { mtime: f.mtime, agents: currentAgents });
+      else if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime, agents: subagentsOf(f.file).map(pickerAgent) });
       out.push({ id, time: head.time, prompt: head.prompt || id, size: f.size, agents: a.agents, ...(isOpen && { open: true }) });
     }
-    out.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '') || a.id.localeCompare(b.id));
+    out.sort(newestSessionFirst);
     const now = JSON.stringify(out);
     if (now !== shape) { shape = now; list = out; }
     return list;

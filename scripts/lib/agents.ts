@@ -1,6 +1,8 @@
 // A provider's subagents as the page follows them. Each transcript is read as it grows and its analysis is cached.
 import { readMore, readTranscript } from './jsonl.ts';
-import type { Provider, SessionRef, ServedTx, SessionView, TrackedAgent, ViewInputs } from './types.d.ts';
+import type { PickerAgent, Provider, SessionRef, ServedTx, SessionView, Subagent, TrackedAgent, ViewInputs } from './types.d.ts';
+
+export const pickerAgent = ({ id, name, description, finished, parent, depth }: Subagent): PickerAgent => ({ id, name, description, finished, parent, depth });
 
 export function agentTracker<T, I extends ViewInputs<T>>(provider: Provider<T,I>): (session: SessionRef) => TrackedAgent<T>[] {
   let seen: Map<string, TrackedAgent<T>> = new Map();

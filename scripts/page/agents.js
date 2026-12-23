@@ -26,13 +26,12 @@ function sessionName(s) {
 function fileSize(bytes) { return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' kB'; }
 /** @param {string | undefined} id */
 function agentAttr(id) { return LIVE && id ? ' data-agent="' + esc(id) + '"' : ''; }
-// How the picker names the session or a subagent: its model, effort and context now, and whether an agent still runs.
+// The caption when the session picker has only one view.
 /**
  * @param {string} name
  * @param {MainOption} o
- * @param {boolean} [finished] a subagent's status
  */
-function optionText(name, o, finished) { return [name, o.model, o.effort, o.usage, finished == null ? '' : finished ? 'finished' : 'running'].filter(Boolean).join(' · '); }
+function optionText(name, o) { return [name, o.model, o.effort, o.usage].filter(Boolean).join(' · '); }
 // An option's value: the view it shows, as the URL hash names it.
 /**
  * @param {string | null} session
@@ -64,10 +63,7 @@ function agentPicker() {
     text.textContent = optionText(current ? sessionName(current) : '', DATA.main);
     return;
   }
-  el.innerHTML = DATA.sessions.map(s => {
-    const time = Date.parse(s.time ?? '');
-    return { s, time: Number.isNaN(time) ? -Infinity : time };
-  }).sort((a, b) => b.time - a.time).map(({ s }) => sessionOptions(s)).join('');
+  el.innerHTML = DATA.sessions.map(sessionOptions).join('');
   el.value = shownView();
   el.title = (DATA.viewNote || 'Project sessions by start date, with their subagents') + ' (S)';
 }
@@ -86,10 +82,7 @@ function showAgent(id) { showView(shownSession, id); }
  * @param {string | null} agent
  */
 function showView(session, agent) {
-  const q = new URLSearchParams(viewValue(session, agent));
-  if (transcriptShown) {
-    q.set('transcript', '1'); // the transcript stays open, for the view switched to
-    if (findText()) q.set('q', findText());
-  }
-  location.hash = '#' + q;
+  /** @type {DialogSelection | null} */
+  const dialog = transcriptShown ? { kind: 'transcript', entry: null, query: findText() } : null;
+  location.hash = hashFor([], dialog, viewValue(session, agent));
 }

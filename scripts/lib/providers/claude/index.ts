@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { contextModel, runContext } from './context.ts';
 import { contentItem, contentList, tileItems } from './content.ts';
 import { scanHistory } from './history.ts';
+import { pickerAgent } from '../../agents.ts';
 import { RECHECK_ENV, besideState } from '../../instance.ts';
 import { liveSession } from './messages.ts';
 import { agentInputs, buildData, earlierInputs, missingServers } from './model.ts';
@@ -28,7 +29,7 @@ export function claudeProvider(): Provider<Live,Inputs> {
       const file = local && existsSync(local) ? local : sessionTranscript(id);
       return file ? refOf(file) : null;
     },
-    listSessions: (session) => sessions(session.file),
+    listSessions: (session, agents) => sessions(session.file, agents.map(({ agent }) => pickerAgent(agent))),
     listAgents(session) {
       const agents = subagentsOf(session.file, metas), paths = new Set(agents.map((a) => a.file));
       for (const path of metas.keys()) if (!paths.has(path.replace(/\.meta\.json$/, '.jsonl'))) metas.delete(path);

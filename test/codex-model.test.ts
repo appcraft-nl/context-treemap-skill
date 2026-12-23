@@ -37,19 +37,19 @@ test('Codex page omits free space and percentage if the window is unknown', () =
   assert.ok(!data.nodes.some((n) => n.empty));
 });
 
-test('Codex subagents use their own context window in the picker', () => {
+test('Codex subagents use their own context window in the sidebar and view caption', () => {
   const child = { id: 'child', name: 'reviewer', description: 'Review', agentType: 'reviewer',
     model: 'child-model', effort: 'low', finished: false, parent: null, depth: 1, toolUseId: null, file: 'child.jsonl' };
   const childLive = live({ total: 600, window: 4000, model: 'child-model', effort: 'low' });
   const tracked = { agent: child, tx: { file: child.file, entries: [], offset: 0 }, live: childLive, total: 600 };
   const root = buildData(live(), { ...inputs, agents: [tracked] }).data;
-  assert.equal(root.agents[0].usage, '600 (15%)');
-  assert.equal(root.agents[0].model, 'child-model');
-  const childData = buildData(childLive, { ...inputs, agent: tracked,
-    picker: { main: root.main, agents: root.agents, sessions: root.sessions } }).data;
+  const row = required(root.sidebar.find((s) => s.title === 'Subagents')).rows[0];
+  assert.equal(row.value, 600);
+  assert.match(required(row.title), /600 \/ 4\.0k \(15%\)/);
+  const childData = buildData(childLive, { ...inputs, agent: tracked }).data;
   assert.equal(childData.agent, 'child');
   assert.equal(childData.usage, '600 / 4.0k (15%)');
-  assert.deepEqual(childData.main, root.main);
+  assert.deepEqual(childData.main, { model: 'child-model', effort: 'low', usage: '600 (15%)' });
 });
 
 test('recorded Codex skill folders open the same local file metadata as Claude skills', (t) => {

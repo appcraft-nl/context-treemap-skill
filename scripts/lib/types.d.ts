@@ -128,7 +128,7 @@ export interface TimelineRow {
 }
 /** A row of the live page's content list (/content, contentList in content.ts). */
 export interface ContentLink { entry: number; line: number }
-export interface ContentRow { i: number; time?: string; summary: string; tokens: number; /** Corresponding transcript row, when recorded. */ entry?: number; line?: number; /** Additional or grouped transcript rows represented by the same item. */ links?: ContentLink[]; error?: true; /** The subagent an Agent call started. */ agent?: string }
+export interface ContentRow { i: number; time?: string; summary: string; tokens: number; /** Transcript rows represented by the item, in section order, when recorded. */ links?: ContentLink[]; error?: true; /** The subagent an Agent call started. */ agent?: string }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */
 export interface ContentSection {
   label: string; tokens: number; text?: string; cut?: number; images?: string[]; input?: Record<string, unknown>;
@@ -155,7 +155,6 @@ export interface ViewInputs<T> {
   editor: string | null;
   agents: TrackedAgent<T>[];
   agent: TrackedAgent<T> | null;
-  picker?: Picker;
   sessions?: SessionOption[];
   earlier?: string;
   project: string | null;
@@ -199,7 +198,7 @@ export interface Data {
   usage: string;
   /** How current the figures are ("exact, last reply at 09:02"), or '' without a live session; the live dot's hover. */
   asOf: string;
-  /** The main session, as the picker lists it. */
+  /** The displayed view’s model, effort and compact usage caption. */
   main: MainOption;
   /** What a subagent's view shows, or '' for the session's; the picker's hover. */
   viewNote: string;
@@ -208,8 +207,6 @@ export interface Data {
   details: Record<string, Detail>;
   /** URL scheme for opening skill folders, or null. */
   editor: string | null;
-  /** The subagents the live page can switch to. */
-  agents: AgentOption[];
   /** The project's sessions the live page can switch to, newest first. */
   sessions: SessionOption[];
   /** The session the live server follows by default. */
@@ -221,18 +218,13 @@ export interface Data {
   /** The project's folder name, or null. */
   project: string | null;
 }
-/** The main session in the page's switcher: its context now as "30k (15%)" (or /context's figure without a live session). */
-export interface MainOption { model: string | null; effort: string | null; usage: string; /** Start of the main session, for the live picker. */ time?: string | null }
+/** The view’s caption, including its context now as "30k (15%)". */
+export interface MainOption { model: string | null; effort: string | null; usage: string }
 /** A subagent as its meta describes it. `parent` and `depth` place it in the tree of agents (see Subagent). */
 export interface PickerAgent { id: string; name: string; description: string; finished: boolean; parent: string | null; depth: number }
-/** A subagent of the current session in the page's switcher, with its context now, as the main session. */
-export interface AgentOption extends MainOption, PickerAgent {}
 /** Another session of the project in the switcher (earlierSessions): when it started (ISO), its first prompt, the
  * size of its transcript in bytes and its subagents, as their metas describe them. */
 export interface SessionOption { open?: boolean; id: string; time: string | null; prompt: string; size: number; agents: PickerAgent[] }
-/** What the page's switcher lists, the same in every view. */
-export interface Picker { main: MainOption; agents: AgentOption[]; sessions: SessionOption[] }
-
 // ---------- the live server ----------
 /** Provider-independent rows and accessors of a transcript projection. */
 export interface Timeline {
@@ -269,7 +261,7 @@ export interface Provider<T, I extends ViewInputs<T>> {
   name: SessionRef['provider'];
   identity(): string | undefined;
   findSession(id: string, current?: SessionRef): SessionRef | null;
-  listSessions(session: SessionRef): SessionOption[];
+  listSessions(session: SessionRef, agents: TrackedAgent<T>[]): SessionOption[];
   listAgents(session: SessionRef): Subagent[];
   follow?(session: SessionRef): SessionRef;
   handover?(file: string): SessionRef | null;
@@ -277,8 +269,8 @@ export interface Provider<T, I extends ViewInputs<T>> {
   totalOf(live: T): number;
   prepare(base: ViewInputs<T>, options: PrepareOptions): Promise<{ inputs: I; baseline?: Baseline<T,I> }>;
   buildData(live: T | null, inputs: I): { data: Data; warnings: string[]; restart: boolean };
-  earlierInputs(id: string, session: SessionView<T>, inputs: I, picker: Picker): I;
-  agentInputs(agent: TrackedAgent<T>, inputs: I, picker: Picker): I;
+  earlierInputs(id: string, session: SessionView<T>, inputs: I): I;
+  agentInputs(agent: TrackedAgent<T>, inputs: I): I;
   timeline(entries: Entry[], live: T, startedBy: AgentOf): Timeline;
   content(live: T, key: string, index: number | null, startedBy: AgentOf): ContentRow[] | ContentItem | null;
 }

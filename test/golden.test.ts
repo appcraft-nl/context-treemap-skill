@@ -535,7 +535,7 @@ test('Codex summary with recorded definitions and history', (t) => {
   t.assert.snapshot(runFull(['--provider', 'codex', '--session', 'fixture-codex', '--history', 'all']).summary, asText);
 });
 
-test('the sidebar lists the session\'s subagents with their context, and the page model names them', () => {
+test('the sidebar lists the session\'s subagents with their context, and the page model names the current view', () => {
   const { data, summary } = runFull(['--history', 'none'], { sessionId: 'fixture-request' });
   const rows = section(data, 'Subagents')!.rows;
   // Its status and effort show in the row itself, not only on hover.
@@ -544,11 +544,8 @@ test('the sidebar lists the session\'s subagents with their context, and the pag
     ['↳ ✓ general-purpose · Reply nested', 8005, 'a2']]);
   assert.match(required(rows[0].title), /^lint-review: finished, low effort, 6% of the window · general-purpose$/);
   assert.match(required(rows[1].title), /^general-purpose: finished, 4% of the window · started by lint-review$/);
-  // Each with its model and effort; the main session too, its effort from its latest reply (not a subagent's).
-  assert.deepEqual(data.agents, [
-    { id: 'a1', name: 'lint-review', description: 'Review lint setup', finished: true, model: 'fixture-model', effort: 'low', parent: null, depth: 1, usage: '13k (6%)' },
-    { id: 'a2', name: 'general-purpose', description: 'Reply nested', finished: true, model: 'fixture-model', effort: null, parent: 'a1', depth: 2, usage: '8.0k (4%)' },
-  ]);
+  // The main session’s model and effort come from its latest reply.
+  assert.ok(!('agents' in data), 'agent context is already in the sidebar');
   assert.deepEqual(data.main, { model: 'fixture-model', effort: 'high', usage: '30k (15%)' });
   assert.equal(data.agent, null);
   assert.match(summary, /^## Subagents\n.*\n- ✓ lint-review · low · Review lint setup: 13k \(lint-review: finished, low effort/m);

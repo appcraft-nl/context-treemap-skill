@@ -22,6 +22,14 @@ export const num = (s: string | number): number => {
 export const sum = (xs: any[], f: (x: any) => number = (x) => x.value): number => xs.reduce((s, x) => s + f(x), 0);
 // The value at `k`, first set to `make()` if there is none.
 export const getOrInsert = <K, V>(m: Map<K, V>, k: K, make: () => V): V => { let v = m.get(k); if (v === undefined) m.set(k, v = make()); return v; };
+// Newest sessions first, regardless of timestamp precision or offset. Unknown times follow dated sessions.
+function sessionTime(time: string | null) {
+  const ms = Date.parse(time ?? '');
+  return Number.isNaN(ms) ? -Infinity : ms;
+}
+export function newestSessionFirst(a: { id: string, time: string | null }, b: { id: string, time: string | null }) {
+  return sessionTime(b.time) - sessionTime(a.time) || a.id.localeCompare(b.id);
+}
 // Rows without a value sort as NaN, which the sort treats as equal.
 export const byValue = (a: { value?: number }, b: { value?: number }): number => (b.value as number) - (a.value as number);
 export const sumLeaves = (nodes: TreeNode[]): number => nodes.reduce((s, n) => s + (n.children ? sumLeaves(n.children) : n.value), 0);

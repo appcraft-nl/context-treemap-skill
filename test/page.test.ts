@@ -7,7 +7,7 @@ import type { MockEvent } from '../test-support/page-harness.ts';
 
 test('the page starts without errors: static, live, and live on a nested subagent', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  assert.ok(data.agents.some((a) => a.depth > 1), 'the fixture has a nested agent');
+  assert.ok(data.sessions[0].agents.some((a) => a.depth > 1), 'the fixture has a nested agent');
   for (const [live, hash] of [[false, ''], [true, ''], [true, '#agent=a2'], [true, '#path=Messages']] as const)
     assert.deepEqual(loadPage(data, { live, hash }).errors.map(String), [], (live ? 'live' : 'static') + ' page at "' + hash + '"');
 });
@@ -41,7 +41,7 @@ test('the picker lists sessions newest first in one list, with their subagents',
   const base = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const newer = { ...earlier, id: 's-new', time: '2026-01-20T09:30:00.000Z' };
   const open = { ...earlier, id: 's-open', time: '2026-01-12T09:30:00.000Z', open: true };
-  const data = { ...base, main: { ...base.main, time: '2026-01-15T09:00:00.000Z' }, sessions: [...base.sessions, earlier, open, newer] };
+  const data = { ...base, sessions: [newer, ...base.sessions, open, earlier] };
   const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
   assert.doesNotMatch(html, /optgroup/);
   const labels = [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1].replace(/&amp;/g, '&'), m[2]]);
@@ -170,7 +170,7 @@ test('a static page says in its header whether the figures are exact, and as of 
 
 test('the picker preserves session order and the selected view when a session closes', () => {
   const open = { ...earlier, id: 's-open', time: '2026-01-12T09:30:00.000Z', open: true };
-  const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [earlier, open]);
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [open, earlier]);
   const p = loadPage(data, { live: true, hash: '#session=s-open' });
   const values = () => [...String(p.el('agent').innerHTML).matchAll(/<option value="([^"]*)"/g)].map(m => m[1]);
   const before = values();
