@@ -3,7 +3,7 @@ name: context-treemap
 description: See what fills a local Claude Code or Codex session’s context window, as a live treemap in the browser.
 argument-hint: "[--session ID] [--static | --stop] [--fresh] [--history project|all|none] [--days N] [--editor NAME]"
 disable-model-invocation: true
-allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.mjs"*)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.ts"*)
 ---
 
 # Context treemap
@@ -11,13 +11,13 @@ allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.mjs"*)
 Run the bundled script from the user’s current working directory, passing along the options they gave. In Claude Code:
 
 ```bash
-node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.mjs" $ARGUMENTS
+node "${CLAUDE_SKILL_DIR}/scripts/context-treemap.ts" $ARGUMENTS
 ```
 
 In Codex, take the absolute path of this skill's loaded `SKILL.md` and use the script in its sibling `scripts/` directory:
 
 ```bash
-node "/absolute/path/to/context-treemap/scripts/context-treemap.mjs" --provider codex
+node "/absolute/path/to/context-treemap/scripts/context-treemap.ts" --provider codex
 ```
 
 Append any user options. Codex selects the current thread using `CODEX_THREAD_ID` (or `CODEX_SESSION_ID` if absent). For another thread, or when the host exposes neither ID, pass `--session <thread-id>`. If no local thread record matches, request the ID or explain that its local record is unavailable. Never select a different thread based only on recency.

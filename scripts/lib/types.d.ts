@@ -1,5 +1,5 @@
-// The shapes the modules pass to each other, for type checking only (tsconfig.json): the modules name them in JSDoc
-// `@import` tags, which never run. Fields are listed where the script reads or writes them.
+// The shapes the modules pass to each other, for type checking only (tsconfig.json).
+// Fields are listed where the script reads or writes them.
 
 // ---------- transcripts ----------
 /** A raw JSONL object. The selected provider interprets its own format. */
@@ -50,7 +50,7 @@ export interface NodeBase {
   full?: string;
   /** The details id a click shows (`tool:…`, `server:…`, `skill:…`). */
   ref?: string;
-  /** The key of the items the live page shows for the tile (see content.mjs). */
+  /** The key of the items the live page shows for the tile (see content.ts). */
   content?: string;
   note?: string;
   title?: string;
@@ -104,7 +104,7 @@ export interface SkillInfo {
   files?: { path: string; size: number }[];
   fileCount?: number | string;
 }
-/** A row of the transcript view (timeline.mjs): what an entry, or one block of it, is. */
+/** A row of the transcript view (timeline.ts): what an entry, or one block of it, is. */
 export interface TimelineRow {
   i: number;
   /** The index of its entry in the transcript. */
@@ -124,7 +124,7 @@ export interface TimelineRow {
   /** A call that started a subagent: its id. */
   agent?: string;
 }
-/** A row of the live page's content list (/content, contentList in content.mjs). */
+/** A row of the live page's content list (/content, contentList in content.ts). */
 export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true; /** The subagent an Agent call started. */ agent?: string }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */
 export interface ContentSection {
@@ -132,7 +132,7 @@ export interface ContentSection {
   /** A transcript result row's: the file its call read or wrote (the content view has the call's input beside it). */
   path?: string;
 }
-/** One item in full (/content?i=, contentItem in content.mjs). */
+/** One item in full (/content?i=, contentItem in content.ts). */
 export interface ContentItem { time?: string; summary: string; error?: true; sections: ContentSection[]; agent?: string }
 /** Tools, skills and slash commands the scanned transcripts used (scanHistory). */
 export interface History {

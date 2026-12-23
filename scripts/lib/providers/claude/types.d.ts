@@ -1,5 +1,5 @@
 // Claude Code record shapes and the /context-specific model.
-import type { Detail, Entry as RawEntry, Group, GroupedRow, History, LeafNode, TreeNode, ViewInputs } from '../../types.js';
+import type { Detail, Entry as RawEntry, Group, GroupedRow, History, LeafNode, TreeNode, ViewInputs } from '../../types.d.ts';
 
 /** A transcript line as Claude Code writes it. Only the fields the script reads are named. */
 export interface Entry extends RawEntry {

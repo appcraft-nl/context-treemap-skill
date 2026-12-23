@@ -37,7 +37,7 @@ The sidebar ranks recorded tool declarations and calls by estimated token cost. 
 
 ## Install
 
-Requires Node.js 18 or later and either Claude Code or Codex with local session recordings.
+Requires Node.js 22.18 or later and either Claude Code or Codex with local session recordings.
 
 ### Claude Code plugin (recommended for Claude Code)
 
@@ -139,9 +139,9 @@ It opens a live page that follows the conversation as it happens. Use `--static`
 You can also run the script directly, outside Claude Code:
 
 ```bash
-claude -p /context | node scripts/context-treemap.mjs -  # a fresh Claude snapshot
-node scripts/context-treemap.mjs --provider codex        # current Codex thread, if identified
-node scripts/context-treemap.mjs --provider codex --session THREAD_ID --static --no-open -o context.html
+claude -p /context | node scripts/context-treemap.ts -  # a fresh Claude snapshot
+node scripts/context-treemap.ts --provider codex        # current Codex thread, if identified
+node scripts/context-treemap.ts --provider codex --session THREAD_ID --static --no-open -o context.html
 ```
 
 Codex identity comes from `CODEX_THREAD_ID`, falling back to `CODEX_SESSION_ID`. Explicit selection with `--session` is useful when inspecting historical threads or running in a separate terminal. If a conversation matches both providers, specify `--provider`. Codex does not infer a thread from which file changed most recently.
@@ -200,20 +200,20 @@ Newer Claude Code versions (seen from 2.1.340) write each API request into the s
 SKILL.md               shared skill definition
 agents/openai.yaml     Codex explicit invocation policy
 CHANGELOG.md           what changed for users, by version
-scripts/               the script (no dependencies): context-treemap.mjs is the entry, lib/ its modules (including providers/claude and providers/codex), page/ the browser page
+scripts/               the script (no dependencies): context-treemap.ts is the entry, lib/ its modules (including providers/claude and providers/codex), page/ the browser page
 docs/                  screenshots used in this README
 test/                  golden tests on synthetic fixtures, and tests of the live server
 ```
 
-The live server restarts by itself when any file under `scripts/` changes, and open pages reload.
+The live server restarts by itself when any file under `scripts/` changes, and open pages reload. When upgrading from the old `.mjs` entry point, run the skill once to switch the existing server to the new `.ts` entry point.
 
 ## Development
 
-The script runs as plain JavaScript and needs no install. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the JSDoc types in `scripts/` (shared shapes in `scripts/lib/types.d.ts`; the browser page has its own config in `scripts/page`), with `strict` on.
+The script runs directly with Node’s native TypeScript type stripping and needs no install or build step. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the backend and test helpers with `strict` and `erasableSyntaxOnly` enabled. The browser JavaScript has its own strict type-checking config in `scripts/page`.
 
-`npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.mjs.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests use synthetic transcripts for both providers.
+`npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.ts.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests use synthetic transcripts for both providers.
 
-The tests can't tell whether a new Claude Code release still matches the start split. After an update, run the skill in a real session. If there's no "Check the start split" warning and *Environment & session* looks plausible, bump `START_VERIFIED_ON` in `scripts/lib/providers/claude/messages.mjs`. If there is a warning, look at the session's first `api-request` and the system message it sent, then add any new heading to its section's `openers` in `START_SECTIONS` (keep the old ones), or map a new attachment type in `LATE_ATTACHMENTS`.
+The tests can't tell whether a new Claude Code release still matches the start split. After an update, run the skill in a real session. If there's no "Check the start split" warning and *Environment & session* looks plausible, bump `START_VERIFIED_ON` in `scripts/lib/providers/claude/messages.ts`. If there is a warning, look at the session's first `api-request` and the system message it sent, then add any new heading to its section's `openers` in `START_SECTIONS` (keep the old ones), or map a new attachment type in `LATE_ATTACHMENTS`.
 
 ## License
 

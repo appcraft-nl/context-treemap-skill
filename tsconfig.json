@@ -1,8 +1,9 @@
 {
-  // Type checking only: the script runs as plain JavaScript on any Node version, with no build step.
+  // Type checking only: the script runs through Node’s native TypeScript type stripping, with no build step.
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
     "noEmit": true,
     "module": "nodenext",
     "target": "es2023",
@@ -11,5 +12,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["scripts/**/*.mjs", "scripts/lib/*.d.ts"]
+  "include": ["scripts/**/*.ts", "test-support/**/*.ts"]
 }

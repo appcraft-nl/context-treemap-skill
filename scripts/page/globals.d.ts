@@ -1,6 +1,6 @@
-// What page() (lib/page.mjs) writes ahead of the page's scripts: the page model and the helpers the page shares with the script.
+// What page() (lib/page.ts) writes ahead of the page's scripts: the page model and the helpers the page shares with the script.
 import type * as Model from '../lib/types';
-import type * as Shared from '../lib/shared.mjs';
+import type * as Shared from '../lib/shared.ts';
 
 declare global {
   type Data = Model.Data;
@@ -55,7 +55,7 @@ declare global {
   const LIVE: boolean;
   /** The script version of a live page, null for a static one. */
   const BUILD: string | null;
-  // The exports of lib/shared.mjs, which page() writes as they are.
+  // The exports of lib/shared.ts, which page() writes as they are.
   const estTok: typeof Shared.estTok;
   const fmt: typeof Shared.fmt;
   const serverLabel: typeof Shared.serverLabel;

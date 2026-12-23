@@ -390,7 +390,7 @@ function textAttrs(path) { return ' data-hl="' + (langOf(path) ?? 'auto') + '"';
 
 // ---------- ANSI escape codes: a command's output that colours itself ----------
 // An escape sequence: CSI (ESC [ parameters final), OSC (ESC ] … BEL or ESC \), or ESC and one character. Its copy in
-// content.mjs (ANSI) keeps the codes out of summary lines.
+// content.ts (ANSI) keeps the codes out of summary lines.
 const HL_ESC = /\x1b(?:\[([0-9;?]*)[ -\/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;
 // The 16 colours as xterm draws them, to find the nearest to a 256-colour or 24-bit one.
 const HL_RGB16 = [[0, 0, 0], [205, 0, 0], [0, 205, 0], [205, 205, 0], [0, 0, 238], [205, 0, 205], [0, 205, 205], [229, 229, 229],

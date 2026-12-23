@@ -1,5 +1,5 @@
-// The treemap page: the view shown, interaction, the sidebar, the URL hash and the live stream. page() (lib/page.mjs)
-// inlines it last, after a prelude that defines DATA, LIVE and BUILD and every export of lib/shared.mjs (fmt, estTok,
+// The treemap page: the view shown, interaction, the sidebar, the URL hash and the live stream. page() (lib/page.ts)
+// inlines it last, after a prelude that defines DATA, LIVE and BUILD and every export of lib/shared.ts (fmt, estTok,
 // rowSize, …), and after the other scripts of page/; it runs the page.
 // The view the page shows, set from the URL hash (applyHash): the current session (shownSession null) or an earlier
 // one, and the session itself (shownAgent null) or one of its subagents (see agents.js).
@@ -403,7 +403,7 @@ function liveIndicator(state) {
   label.textContent = state === 'live' && historical ? 'not live' : state === 'stopped' ? 'stopped: run /context-treemap again' : state;
 }
 // How long a dropped stream retries before the page asks whether the server is still there: a server that hands over
-// to a new one (see handOver in server.mjs) is back within a few seconds. A run that replaces the server (other
+// to a new one (see handOver in server.ts) is back within a few seconds. A run that replaces the server (other
 // arguments, --fresh) stops the old one before the new one listens, which may first run `claude -p /context` (10–60s):
 // a server that doesn't answer gets START_MS more before the page gives up on it.
 const RETRY_MS = 5e3, START_MS = 120e3;

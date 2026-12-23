@@ -1,5 +1,5 @@
 {
-  // The browser page: a classic script that page() (lib/page.mjs) inlines after a prelude, declared in globals.d.ts.
+  // The browser page: a classic script that page() (lib/page.ts) inlines after a prelude, declared in globals.d.ts.
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
