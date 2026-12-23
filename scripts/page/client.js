@@ -123,6 +123,9 @@ function crumbs() {
 
 // ---------- header and sidebar ----------
 function panels() {
+  const heading = document.querySelector('header h1');
+  if (heading) heading.textContent = DATA.project || 'Context treemap';
+  document.title = DATA.project ? DATA.project + ' · Context treemap' : 'Context treemap';
   // A static page has no live indicator, whose hover says whether the figures are exact and as of when: the header does.
   byId('stat').innerHTML = /** @type {string[]} */ ([...(LIVE ? [] : [DATA.asOf]), ...DATA.header].filter(Boolean))
     .map((h) => (DATA.headerNotes?.[h] ? '<span title="' + esc(DATA.headerNotes[h]) + '">' + esc(h) + '</span>' : esc(h))).join(' · ');

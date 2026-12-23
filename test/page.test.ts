@@ -12,6 +12,20 @@ test('the page starts without errors: static, live, and live on a nested subagen
     assert.deepEqual(loadPage(data, { live, hash }).errors.map(String), [], (live ? 'live' : 'static') + ' page at "' + hash + '"');
 });
 
+test('the browser title identifies the project and falls back when it is unknown', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  for (const live of [false, true]) {
+    const p = loadPage({ ...data, project: 'my-project' }, { live });
+    assert.equal(Reflect.get(p.document, 'title'), 'my-project · Context treemap');
+    const fallback = loadPage({ ...data, project: null }, { live });
+    assert.equal(Reflect.get(fallback.document, 'title'), 'Context treemap');
+    if (live) {
+      p.streams[0].send({ ...data, project: 'another-project' });
+      assert.equal(Reflect.get(p.document, 'title'), 'another-project · Context treemap');
+    }
+  }
+});
+
 // Every subagent is the session's: the picker lists each one under its session, a nested one under the agent that started it.
 // Each names its task after its name, as Claude Code's agent switcher does.
 test('the picker indents every subagent under its session', () => {
