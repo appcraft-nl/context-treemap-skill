@@ -120,7 +120,8 @@ function loadPage(data: Data, { live, hash = '', fetch = () => Promise.reject(ne
   };
   const localStorage = storage ? { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: unknown) => { storage[k] = String(v); }, removeItem: (k: string) => { delete storage[k]; } } : standIn();
   const g: Record<string, unknown> = { document, localStorage, navigator: standIn(), EventSource, IntersectionObserver, fetch: fetchJson,
-    location, devicePixelRatio: 1, addEventListener: (type: string, f: Listener) => (listeners[type] ??= []).push(f), URLSearchParams, structuredClone, Event: standIn(),
+    location, history: { replaceState: (_state: unknown, _unused: string, hash: string) => location.replace(hash) }, devicePixelRatio: 1,
+    addEventListener: (type: string, f: Listener) => (listeners[type] ??= []).push(f), URLSearchParams, structuredClone, Event: standIn(),
     setTimeout: (f: Task, ms: number) => (ms >= 10e3 ? -late.push({ f }) : queue(f)), clearTimeout: cancel, setInterval: (f: Task) => -late.push({ f, every: true }), clearInterval: cancel, AbortController, requestAnimationFrame: queue, cancelAnimationFrame() {}, console };
   g.window = g;
   run(() => runInNewContext(script, g, { filename: 'page.js' }));
@@ -357,6 +358,7 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
   const press = async (k: string) => { p.fire('keydown', { key: k, target: {}, preventDefault() {} }); await settle(); };
   await press('ArrowUp');
   assert.match(String(p.el('tview').innerHTML), /full text 0/, 'the arrow keys move the selection');
+  assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('entry'), '0');
   p.document.activeElement = p.el('tfirst');
   p.el('tfirst').onclick(); await settle();
   assert.equal(p.document.activeElement, inserted[0], 'First moves focus to the first entry');
@@ -440,6 +442,7 @@ test('the transcript dialog opens every view at its last row and jumps to either
   const rows = Array.from({ length: 450 }, (_, i) => ({ i, at: i, kind: 'reply', summary: 'Row ' + i, tokens: 1 }));
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams;
+    if (q.has('q')) return { file: 'x', version: 1, total: rows.length, hits: [12, 230] };
     if (q.has('entry')) return { summary: 'row', sections: [{ label: 'Text', tokens: 1, text: 'text of row ' + q.get('entry') }] };
     const from = Number(q.get('from')), limit = Number(q.get('limit'));
     return { file: 'x', version: 1, total: rows.length, rows: rows.slice(from, from + limit) };
@@ -475,6 +478,14 @@ test('the transcript dialog opens every view at its last row and jumps to either
   await opened('#session=s-old&transcript=1');
   await opened('#agent=a1&transcript=1', { a1: true });
   await opened('#agent=a1&transcript=1', { a1: false });
+  const restored = loadPage(data, { live: true, hash: '#transcript=1&entry=230&q=Row+%26', fetch: answer });
+  restored.el('tmore').getBoundingClientRect = () => ({ top: 10000 });
+  restored.el('tlist').getBoundingClientRect = () => ({ bottom: 100 });
+  await settle();
+  assert.equal(restored.el('tfind').value, 'Row &');
+  assert.ok(restored.fetched.includes('/transcript?q=Row%20%26'));
+  assert.match(String(restored.el('tview').innerHTML), /text of row 230/);
+  assert.deepEqual(restored.errors.map(String), []);
 });
 
 // The dialog's search: the server finds the rows, the list hides the others and marks the matches in what it shows, the
@@ -505,6 +516,7 @@ test('the transcript dialog searches its rows and marks the matches', async () =
 
   await type('ond <');
   assert.deepEqual(p.errors.map(String), []);
+  assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('q'), 'ond <');
   assert.ok(p.fetched.includes('/transcript?q=ond%20%3C'), 'the server searches');
   assert.deepEqual(inserted.map((el) => el.missing()), [true, false], 'only the row found is listed');
   assert.match(inserted[1].innerHTML, /<span class="t">Sec<mark>ond &lt;<\/mark>b&gt;<\/span>/, 'its match marked in the list, escaped');
@@ -517,6 +529,7 @@ test('the transcript dialog searches its rows and marks the matches', async () =
   p.el('tctx').onclick();
   await settle();
   assert.equal(find.value, '', 'the search cleared');
+  assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('q'), null);
   assert.deepEqual(inserted.map((el) => el.missing()), [false, false], 'every row listed');
   assert.doesNotMatch(inserted[1].innerHTML, /<mark>/);
   assert.match(String(p.el('tview').innerHTML), /text of Second &lt;b&gt;/, 'the row found still selected, unmarked');
@@ -657,6 +670,27 @@ test('script results preserve the execution header and open JSON output', async 
   p.el('tjson').checked = true; p.el('tjson').onchange();
   assert.match(pane(), /Output:\n\n\{&quot;output&quot;:&quot;## Workflow\\n- Keep it short\.&quot;\}<\/pre>/);
   assert.doesNotMatch(pane(), /class="kv jt"/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+test('concatenated JSON results have separate formatted blocks', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const first = JSON.stringify({ nested: { value: '}{ inside a string' } });
+  const second = JSON.stringify({ log: 'one\ntwo' });
+  const header = 'Script completed\nWall time 0.4 seconds\nOutput:';
+  const sections = [first + '\n' + second, header + '\n' + first + '[1,2]', first + '\n{"unfinished":', first + '\nplain text']
+    .map((text) => ({ label: 'Result', tokens: 10, text }));
+  const p = loadPage(data, { live: true, hash: '#transcript=1', storage: {}, fetch: (url) => new URL(url, 'http://x').searchParams.has('entry')
+    ? { sections } : { file: 'a', version: 1, total: 1, rows: [{ i: 0, at: 0, kind: 'result', summary: 'Result', tokens: 40 }] } });
+  await new Promise<void>((r) => setImmediate(r));
+  const pane = () => String(p.el('tview').innerHTML);
+  assert.match(pane(), /<div class="json-sequence"><pre data-hl="json">[\s\S]*?\}\{ inside a string[\s\S]*?<\/pre><div class="kv jt"><code>log<\/code><pre data-hl="auto">one\ntwo<\/pre>/);
+  assert.match(pane(), /Output:<\/pre><div class="json-sequence"><pre data-hl="json">[\s\S]*?<\/pre><pre data-hl="json">\[\s*1,\s*2\s*\]<\/pre><\/div>/);
+  assert.match(pane(), /\n\{&quot;unfinished&quot;:<\/pre>/);
+  assert.match(pane(), /\nplain text<\/pre>/);
+  p.el('tjson').checked = true; p.el('tjson').onchange();
+  assert.doesNotMatch(pane(), /class="json-sequence"/);
+  assert.match(pane(), /\n\{&quot;log&quot;:&quot;one\\ntwo&quot;\}<\/pre>/);
   assert.deepEqual(p.errors.map(String), []);
 });
 

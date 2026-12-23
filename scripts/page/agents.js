@@ -88,6 +88,9 @@ function showAgent(id) { showView(shownSession, id); }
  */
 function showView(session, agent) {
   const q = new URLSearchParams(viewValue(session, agent));
-  if (transcriptShown) q.set('transcript', '1'); // the transcript stays open, for the view switched to
+  if (transcriptShown) {
+    q.set('transcript', '1'); // the transcript stays open, for the view switched to
+    if (findText()) q.set('q', findText());
+  }
   location.hash = '#' + q;
 }

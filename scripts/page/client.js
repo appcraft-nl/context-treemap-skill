@@ -339,7 +339,11 @@ const names = (n) => path(n).slice(1).map((c) => c.name);
 const hashFor = (p) => {
   const q = new URLSearchParams(shownView());
   if (p.length) q.set('path', p.join('>'));
-  if (transcriptShown) q.set('transcript', '1'); // the transcript dialog stays open (see transcript.js)
+  if (transcriptShown) {
+    q.set('transcript', '1');
+    const current = new URLSearchParams(location.hash.slice(1));
+    for (const key of ['entry', 'q']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
+  }
   return '#' + q;
 };
 /**
@@ -370,7 +374,7 @@ function applyHash() {
   tree ??= buildTree();
   viewRoot = resolve(hashPath());
   render();
-  if (LIVE) syncTranscript(q.get('transcript') === '1');
+  if (LIVE) syncTranscript(q);
 }
 addEventListener('hashchange', applyHash);
 // Toggles and new models change the tree but not the place: keep the zoom path, without a new history entry.

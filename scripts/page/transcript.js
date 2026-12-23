@@ -2,7 +2,7 @@
 // the content dialog is: a list of rows on the left, the selected one in full on the right. Rows come from /transcript
 // a page at a time as the list scrolls; the selected row's text is fetched when it is selected. Each row has a fixed
 // label for its kind and, when a tile counts it, a chip with that tile's name in its hue, which opens it.
-// The URL hash carries transcript=1 (applyHash opens and closes it). It is inlined ahead of client.js, which calls it
+// The URL hash carries transcript=1, entry (a row index), and q (the search text). It is inlined ahead of client.js, which calls it
 // as it starts: its state and constants exist by then, and it uses client.js's only once called.
 // `rows`: the rows in the list, as the server built them (`version`) for its transcript (`file`); `chips`: what their
 // chips were drawn from (chipTiles); `max`: the largest row, which the bars are scaled to; `sel`: the selected row; `shown`: the
@@ -11,12 +11,12 @@
 // The search box at the top narrows the list to the rows whose text holds what it has: `q`, and `re` that marks it in
 // the list and the pane; `hits`: the rows the server found (null while there is no search); `mark`: the pane's current
 // match (-1: its last), which Enter and Shift+Enter move, on to the next or previous row past the pane's ends.
-// `edge`: a pending jump to the first or last visible entry, once enough pages have loaded. The dialog opens at the
+// `target`: a pending jump to a row or the first or last visible entry, once enough pages have loaded. The dialog opens at the
 // last row, and a selection on that row follows the rows that come after it.
 /**
  * @typedef {{ rows: TimelineRow[], total: number, loading: boolean, view: string, file: string | null, version: number,
  *   chips: string, max: number, sel: number | null, shown: string | null, cache: Map<string, ContentItem>, fetching: Map<string, Promise<ContentItem | null>>,
- *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, edge: 'first' | 'last' | null }} TranscriptState
+ *   more: IntersectionObserver, q: string, re: RegExp | null, hits: Set<number> | null, mark: number, target: 'first' | 'last' | number | null }} TranscriptState
  */
 /** @typedef {{ file: string, version: number, total: number, rows: TimelineRow[], changed?: number }} TranscriptPage */
 /** @type {TranscriptState | null} */
@@ -27,37 +27,46 @@ const TRANSCRIPT_PAGE = 200;
 
 // Open or close the dialog as the hash says; another view's transcript starts over, and the same one, shown again,
 // goes to its latest entry and catches up with what it gained meanwhile.
-/** @param {boolean} show */
-function syncTranscript(show) {
-  transcriptShown = show;
+/** @param {URLSearchParams} params */
+function syncTranscript(params) {
+  transcriptShown = params.get('transcript') === '1';
   const el = byId('tdlg');
-  if (!show) { el.hidden = true; return; }
-  if (el.hidden) /** @type {HTMLInputElement} */ (byId('tfind')).value = '';
+  if (!transcriptShown) { el.hidden = true; return; }
+  const entry = params.get('entry'), index = entry == null ? NaN : Number(entry);
+  const row = entry?.trim() && Number.isSafeInteger(index) && index >= 0 ? index : null;
+  const query = params.get('q') ?? '', q = query.trim() ? query : '';
   const fresh = transcriptState?.view !== shownView();
-  if (fresh) resetTranscript();
+  const restore = fresh || (el.hidden ? row != null || !!q
+    : transcriptState && (row !== transcriptHashRow(transcriptState) || q !== findText()));
+  if (restore) resetTranscript(row, q);
   if (el.hidden) {
     el.hidden = false; tip.style.display = 'none';
     byId('tlist').focus({ preventScroll: true });
     transcriptSettings.forEach((sync) => sync()); // the content dialog may have changed the shared ones meanwhile
-    if (!fresh && transcriptState) { jumpTranscriptEdge(transcriptState, 'last'); refreshTranscript(); }
+    if (!restore && transcriptState) { jumpTranscriptEdge(transcriptState, 'last'); refreshTranscript(); }
   }
 }
-function resetTranscript() {
+/** @param {number | null} [row] @param {string} [q] */
+async function resetTranscript(row = null, q = findText()) {
   transcriptState?.more.disconnect();
+  /** @type {HTMLInputElement} */ (byId('tfind')).value = q;
   const list = byId('tlist');
   list.innerHTML = '<div id="tmore" class="note">Loading…</div>';
   byId('tview').innerHTML = '';
   list.classList.toggle('showraw', rawShown());
   const s = transcriptState = {
-    rows: [], total: 0, loading: false, view: shownView(), file: null, version: 0, chips: chipTiles(), max: 1, sel: null, shown: null, cache: new Map(), fetching: new Map(),
+    rows: [], total: 0, loading: !!q, view: shownView(), file: null, version: 0, chips: chipTiles(), max: 1, sel: null, shown: null, cache: new Map(), fetching: new Map(),
     // The marker at the end of the list in view: the next page.
     more: new IntersectionObserver((xs) => { if (xs.some((x) => x.isIntersecting)) loadRows(s); }, { root: list, rootMargin: '400px' }),
-    q: '', re: null, hits: null, mark: 0, edge: 'last',
+    q: '', re: null, hits: null, mark: 0, target: row ?? (q ? 'first' : 'last'),
   };
   s.more.observe(byId('tmore'));
   contextButton(s);
+  rememberTranscript(s);
+  if (q) await search(s, q, false);
+  if (s !== transcriptState) return;
+  s.loading = false;
   loadRows(s);
-  if (findText()) search(s, findText()); // what the box has, in this view's transcript too
 }
 /** @param {boolean} show */
 function setTranscriptHash(show) { transcriptShown = show; location.hash = hashFor(names(viewRoot)); }
@@ -76,6 +85,24 @@ const listedRows = (s) => s.rows.filter((r) => (rawShown() || r.kind !== 'raw') 
 // The selection is on the list's last row, and the list has every row.
 /** @param {TranscriptState} s */
 const onLastRow = (s) => s.sel != null && s.rows.length >= s.total && listedRows(s).at(-1)?.i === s.sel;
+// Without a search, omit the last row so a reload still follows the end of the transcript.
+/** @param {TranscriptState} s */
+function transcriptHashRow(s) {
+  if (s.target != null) return typeof s.target === 'number' ? s.target : null;
+  return !findText() && onLastRow(s) ? null : s.sel;
+}
+/** @param {TranscriptState} s */
+function rememberTranscript(s) {
+  if (s !== transcriptState || !transcriptShown) return;
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.get('transcript') !== '1' || viewValue(params.get('session'), params.get('agent')) !== s.view) return;
+  const row = transcriptHashRow(s), q = findText();
+  if (row == null) params.delete('entry'); else params.set('entry', String(row));
+  if (q) params.set('q', q); else params.delete('q');
+  const hash = '#' + params;
+  // Replace only the hash, without triggering a hashchange and redrawing the entire page on each keystroke.
+  if (location.hash !== hash) history.replaceState(null, '', hash);
+}
 /** @param {TranscriptState} s */
 function selectLast(s) { const last = listedRows(s).at(-1); if (last && last.i !== s.sel) selectRow(s, last.i); }
 // A jump to the end of the full transcript clears any search, and loads further pages if the target is not here yet.
@@ -83,16 +110,24 @@ function selectLast(s) { const last = listedRows(s).at(-1); if (last && last.i !
 function jumpTranscriptEdge(s, edge) {
   /** @type {HTMLInputElement} */ (byId('tfind')).value = '';
   if (s.q) search(s, '', false);
-  s.edge = edge;
-  selectEdge(s);
-  if (s.edge) loadRows(s);
+  s.target = edge;
+  rememberTranscript(s);
+  selectTarget(s);
+  if (s.target != null) loadRows(s);
 }
 /** @param {TranscriptState} s */
-function selectEdge(s) {
-  if (!s.edge || s.file == null || (s.edge === 'last' && s.rows.length < s.total)) return;
-  const rows = listedRows(s), row = s.edge === 'first' ? rows[0] : rows.at(-1);
+function selectTarget(s) {
+  if (s.target == null || s.file == null) return;
+  const rows = listedRows(s), complete = s.rows.length >= s.total;
+  if (typeof s.target === 'number') {
+    if (s.target >= s.rows.length && s.target < s.total) return;
+    if (rows.some((r) => r.i === s.target)) return selectRow(s, s.target);
+    s.target = s.q ? 'first' : 'last';
+  }
+  if (s.target === 'last' && !complete) return;
+  const row = s.target === 'first' ? rows[0] : rows.at(-1);
   if (row) selectRow(s, row.i);
-  else if (s.rows.length >= s.total) s.edge = null;
+  else if (complete) { s.target = null; rememberTranscript(s); }
 }
 // The button that shows the selected row among the rows around it: only while a search lists the rows found and one is selected.
 /** @param {TranscriptState} s */
@@ -146,13 +181,13 @@ async function loadRows(s, follow) {
   }
   marker.textContent = s.rows.length < s.total ? 'Loading…' : '';
   showCount(s);
-  if (s.edge) selectEdge(s);
+  if (s.target != null) selectTarget(s);
   // On the last row, the selection follows new ones.
   else if ((s.sel == null || onLast) && s.rows.length >= s.total) selectLast(s);
   if (follow && (s.sel === selected || onLastRow(s))) list.scrollTop = list.scrollHeight;
   s.loading = false;
   // Still room on screen: the marker stays in view and observers don't fire again for it.
-  if (s.rows.length < s.total && (s.edge || marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400)) loadRows(s, follow);
+  if (s.rows.length < s.total && (s.target != null || marker.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 400)) loadRows(s, follow);
 }
 // A page of rows; `since`: the version the page has, so the server says which rows changed since (`changed`).
 /**
@@ -199,7 +234,7 @@ function refreshTranscript() {
   const s = transcriptState;
   if (!s || !transcriptShown) return;
   if (s.chips !== chipTiles()) { redrawRows(s); showSelected(s); }
-  if (s.rows.length < s.total) return;
+  if (s.loading || s.rows.length < s.total) return;
   const list = byId('tlist');
   loadRows(s, list.scrollTop + list.clientHeight >= list.scrollHeight - 8).then(() => { if (s.q) search(s, s.q, false); });
 }
@@ -211,8 +246,9 @@ function refreshTranscript() {
  * @param {boolean} [jump]
  */
 async function search(s, q, jump = true) {
+  const previousQuery = s.q;
   s.q = q;
-  if (q && jump) s.edge = null;
+  if (q && jump) s.target = null;
   /** @type {Set<number> | null} */
   let hits = null;
   if (q) {
@@ -221,7 +257,7 @@ async function search(s, q, jump = true) {
     if (s !== transcriptState || s.q !== q) return; // typed on, or another transcript, meanwhile
     if (!hits) { byId('tnote').textContent = 'Could not search.'; return; }
   }
-  const onLast = !jump && onLastRow(s); // a live update may find rows after it
+  const onLast = !jump && q === previousQuery && onLastRow(s); // a live update may find rows after it
   const before = String(s.re);
   s.hits = hits; s.re = searchRe(q);
   const remark = String(s.re) !== before; // what is marked changed
@@ -241,6 +277,7 @@ async function search(s, q, jump = true) {
     if (s.sel == null || !rows.some((r) => r.i === s.sel)) { s.sel = null; if (rows[0]) selectRow(s, rows[0].i); else showSelected(s); }
     else selectRow(s, s.sel);
   }
+  rememberTranscript(s);
   // Rows found that the list doesn't have yet: the marker stays in view as the others are hidden, so it loads on.
   if (s.rows.length < s.total) loadRows(s);
 }
@@ -316,8 +353,9 @@ const chipTiles = () => contentNodes().chips;
  * @param {boolean} [focus]
  */
 function selectRow(s, i, focus = false) {
-  s.edge = null;
+  s.target = null;
   s.sel = i;
+  rememberTranscript(s);
   const list = byId('tlist');
   const previous = /** @type {HTMLElement | null} */ (list.querySelector('.item.sel'));
   if (previous) { previous.classList.remove('sel'); previous.tabIndex = -1; }
@@ -405,7 +443,10 @@ function wireTranscript() {
   const find = /** @type {HTMLInputElement} */ (byId('tfind'));
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let typing;
-  find.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (transcriptState) search(transcriptState, findText()); }, 150); };
+  find.oninput = () => {
+    if (transcriptState) rememberTranscript(transcriptState);
+    clearTimeout(typing); typing = setTimeout(() => { if (transcriptState) search(transcriptState, findText()); }, 150);
+  };
   byId('tdlg').addEventListener('click', (e) => {
     /** @param {string} sel */
     const at = (sel) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(sel));

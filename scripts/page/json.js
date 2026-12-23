@@ -15,6 +15,34 @@ function jsonIn(s) {
   try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : undefined; } catch { return undefined; }
 }
 /**
+ * A sequence of complete JSON objects or arrays, with optional whitespace between them.
+ * @param {string} text
+ * @returns {object[] | undefined}
+ */
+function jsonSequence(text) {
+  const entries = [];
+  let start = 0, depth = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (depth === 0) {
+      if (/\s/.test(c)) continue;
+      if (c !== '{' && c !== '[') return undefined;
+      start = i;
+    }
+    if (quoted) {
+      if (c === '\\') i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) {
+      const entry = jsonIn(text.slice(start, i + 1));
+      if (!entry) return undefined;
+      entries.push(entry);
+    }
+  }
+  return depth === 0 && entries.length > 1 ? entries : undefined;
+}
+/**
  * Whether `v` holds a string the tree draws on its own: of more than a line, or holding JSON.
  * @param {unknown} v
  * @param {number} [depth] how many strings holding JSON `v` is in

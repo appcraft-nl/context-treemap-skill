@@ -177,10 +177,14 @@ function sectionHtml(x, re, path) {
   const parseJson = !raw && (langOf(path) ?? 'json') === 'json';
   // Codex script results prefix their output with execution metadata. Only split when the entire payload is JSON.
   const header = parseJson ? /^Script completed\r?\nWall time [^\r\n]+\r?\nOutput:[ \t]*\r?\n/.exec(text)?.[0] ?? '' : '';
-  const json = parseJson ? jsonIn(text.slice(header.length)) : undefined;
-  const body = json && jsonNeedsTree(json) ? jsonTreeHtml(json, mark, path)
+  const payload = text.slice(header.length);
+  const json = parseJson ? jsonIn(payload) : undefined;
+  const sequence = parseJson && !json ? jsonSequence(payload) : undefined;
+  const body = sequence ? '<div class="json-sequence">' + sequence.map((entry) => jsonNeedsTree(entry)
+    ? jsonTreeHtml(entry, mark, path) : pre(JSON.stringify(entry, null, 2), ' data-hl="json"')).join('') + '</div>'
+    : json && jsonNeedsTree(json) ? jsonTreeHtml(json, mark, path)
     : json && header ? pre(JSON.stringify(json, null, 2), ' data-hl="json"') : pre(text, textAttrs(path));
-  return images + (json && header ? pre(header.trimEnd(), '') : '') + body
+  return images + ((json || sequence) && header ? pre(header.trimEnd(), '') : '') + body
     + (x.cut ? '<p class="note">… ' + x.cut + ' more characters not shown.</p>' : '');
 }
 /** @param {KeyboardEvent} e */
