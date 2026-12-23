@@ -208,9 +208,11 @@ export interface Data {
   editor: string | null;
   /** The subagents the live page can switch to. */
   agents: AgentOption[];
-  /** The project's other sessions the live page can switch to, newest first. */
+  /** The project's sessions the live page can switch to, newest first. */
   sessions: SessionOption[];
-  /** The earlier session this model shows (or one of its agents), or null for the current one. */
+  /** The session the live server follows by default. */
+  currentSession?: string;
+  /** The session this model shows (or one of its agents), or null for a static snapshot. */
   session: string | null;
   /** The subagent this model shows, or null for the session. */
   agent: string | null;

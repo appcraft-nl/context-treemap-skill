@@ -51,7 +51,7 @@ export function transcriptChain(since: number, headOf: HeadOf = headReader()): (
   };
 }
 
-// Returns earlierSessions(current): the other transcripts in the folder of `current`, newest first. The folder is
+// Returns listSessions(current): the transcripts in the folder of `current`, newest first. The folder is
 // listed again when a file was added (its mtime), `current` changed or RELIST_MS passed; while the list is the same,
 // the same array is returned. Each transcript's head is read by headOf, and its subagents again only when it was
 // written to. Left out: a transcript without a prompt (one that is still starting, or holds only records) and one
@@ -59,12 +59,12 @@ export function transcriptChain(since: number, headOf: HeadOf = headReader()): (
 export function sessionLister(headOf: HeadOf = headReader()): (current: string) => SessionOption[] {
   const agentsOf: Map<string, { mtime: number, agents: SessionOption['agents'] }> = new Map(); // file -> its subagents, as of when it was last written
   let seen = '', listedAt = 0, shape = '', list: SessionOption[] = [];
-  return function earlierSessions(current) {
+  return function listSessions(current) {
     const dir = dirname(current);
     let mtime = 0;
     try { mtime = statSync(dir).mtimeMs; } catch { return list; }
     const open = openSessions();
-    open.delete(basename(current, '.jsonl'));
+    open.add(basename(current, '.jsonl')); // the live server follows this transcript itself
     const openStamp = [...open].sort().map(id => {
       try {
         const st = statSync(join(dir, id + '.jsonl'));
@@ -77,14 +77,14 @@ export function sessionLister(headOf: HeadOf = headReader()): (current: string) 
     const files: { file: string, mtime: number, size: number }[] = [];
     for (const name of readdirSync(dir)) {
       const file = join(dir, name);
-      if (!name.endsWith('.jsonl') || file === current) continue;
+      if (!name.endsWith('.jsonl')) continue;
       try { const st = statSync(file); if (st.isFile()) files.push({ file, mtime: st.mtimeMs, size: st.size }); } catch {}
     }
     const out: SessionOption[] = [];
     for (const f of files) {
       const id = basename(f.file, '.jsonl'), isOpen = open.has(id);
       const head = headOf(f.file, f.size);
-      if (!head || (!head.prompt && !isOpen) || head.from.some((s) => s.via === 'subprocess')) continue;
+      if (!head || (f.file !== current && ((!head.prompt && !isOpen) || head.from.some((s) => s.via === 'subprocess')))) continue;
       let a = agentsOf.get(f.file);
       if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime,
         agents: subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) });

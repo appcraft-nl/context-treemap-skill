@@ -45,7 +45,7 @@ test('picker spans date directories and archives, excludes other projects and de
   write(ids[2], { date: '2026/02/25' }); write(ids[3], { cwd: '/workspace/elsewhere' });
   write(ids[4], { parent: ids[0] }); write(ids[5], { forked_from_id: ids[0], date: '2026/03/02' });
   const root = required(index.find(ids[0]));
-  assert.deepEqual(index.listSessions(root).map((s) => s.id), [ids[5], ids[1], ids[2]]);
+  assert.deepEqual(index.listSessions(root).map((s) => s.id), [ids[5], ids[0], ids[1], ids[2]]);
   assert.deepEqual(index.listSessions(root).find((s) => s.id === ids[1])!.prompt, `Prompt for ${ids[1]}`);
   assert.equal(index.find(ids[1])!.archived, true);
   assert.equal(index.find(ids[5])!.forkedFrom, ids[0]);
@@ -62,7 +62,7 @@ test('nested child threads use metadata ancestry even across workspaces and date
   assert.deepEqual(shape(index.listAgents(root)), [[ids[1], null, 1], [ids[2], ids[1], 2], [ids[3], null, 1]]);
   assert.deepEqual(shape(index.listAgents(required(index.find(ids[1])))), [[ids[2], null, 1]]);
   assert.deepEqual(shape(listAgents(root, home)), shape(index.listAgents(root)));
-  assert.deepEqual(listSessions(root, home).map((s) => s.id), []);
+  assert.deepEqual(listSessions(root, home).map((s) => s.id), [root.id]);
 });
 
 test('metadata ID must be authoritative even when filename differs', (t) => {
@@ -108,7 +108,7 @@ test('workspace roots and history scope identify related local threads', (t) => 
   write(ids[1], { cwd: '/workspace/app' });
   write(ids[2], { cwd: '/workspace/other' });
   const root = required(index.find(ids[0]));
-  assert.deepEqual(index.listSessions(root).map((s) => s.id), [ids[1]]);
+  assert.deepEqual(index.listSessions(root).map((s) => s.id), [ids[0], ids[1]]);
   assert.deepEqual(index.references({ scope: 'project', cwd: '/workspace/app' }).map((s) => s.id), [ids[0], ids[1]]);
   assert.equal(index.references({ scope: 'none' }).length, 0);
   assert.equal(index.references({ scope: 'all' }).length, 3);
@@ -127,7 +127,7 @@ test('the picker lists every thread by start date even when an older one was rec
     utimesSync(file, date, date);
   }
   const picker = index.listSessions(required(index.find(ids[0])));
-  assert.equal(picker.length, 32);
+  assert.equal(picker.length, 33);
   assert.equal(picker.at(-1)?.id, older);
   assert.equal(picker.at(-2)?.id, '20000000-0000-4000-8000-000000000000');
 });

@@ -1,5 +1,5 @@
 // The project's earlier sessions, as the live page's picker lists them: newest first, named by when they started and
-// their first prompt, without the current one.
+// their first prompt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { promptOf, sessionLister } from '../scripts/lib/providers/claude/session
 
 const user = (content: string | Block[], extra: Partial<Entry> = {}): Entry => ({ type: 'user', message: { role: 'user', content }, ...extra });
 
-test('earlier sessions: newest first, by start time and first prompt, without the current one', () => {
+test('sessions: newest first, by start time and first prompt, including the current one', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
   try {
     const write = (id: string, time: string, ...entries: Entry[]) => writeFileSync(join(dir, id + '.jsonl'),
@@ -30,14 +30,15 @@ test('earlier sessions: newest first, by start time and first prompt, without th
     const list = sessionLister();
     const sessions = list(join(dir, 'current.jsonl'));
     assert.deepEqual(sessions.map((s) => [s.id, s.time, s.prompt]), [
+      ['current', '2026-01-05T10:00:00.000Z', 'Now'],
       ['cmd', '2026-01-03T10:00:00.000Z', '/goal @goal.md'],
       ['blocks', '2026-01-02T10:00:00.000Z', 'Review the PR'],
       ['old', '2026-01-01T10:00:00.000Z', 'Fix the login bug'],
     ]);
     assert.ok(sessions.every((s) => s.size > 0));
-    assert.deepEqual(sessions[2].agents.map((a) => [a.id, a.name, a.description, a.depth]), [['a1', 'helper', 'Help out', 1]]);
+    assert.deepEqual(sessions[3].agents.map((a) => [a.id, a.name, a.description, a.depth]), [['a1', 'helper', 'Help out', 1]]);
     assert.equal(list(join(dir, 'current.jsonl')), sessions, 'the same list until the folder changes');
-    assert.deepEqual(list(join(dir, 'cmd.jsonl')).map((s) => s.id), ['current', 'blocks', 'old'], 'another current session');
+    assert.deepEqual(list(join(dir, 'cmd.jsonl')).map((s) => s.id), ['current', 'cmd', 'blocks', 'old'], 'another current session');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -52,7 +53,7 @@ test('the picker includes all earlier sessions', () => {
       const timestamp = new Date(Date.UTC(2026, 0, i + 1)).toISOString();
       writeFileSync(join(dir, `session-${i}.jsonl`), JSON.stringify({ ...user('Prompt'), timestamp }) + '\n');
     }
-    assert.deepEqual(sessionLister()(current).map(s => s.id), Array.from({ length: 32 }, (_, i) => `session-${31 - i}`));
+    assert.deepEqual(sessionLister()(current).map(s => s.id), [...Array.from({ length: 32 }, (_, i) => `session-${31 - i}`), 'current']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -84,7 +85,7 @@ test('earlier sessions leave out subprocesses, list prompts written later, and r
     const list = sessionLister(), current = join(dir, 'current.jsonl');
     writeFileSync(current, line(user('Now')));
     const prompts = (l: SessionOption[]) => Object.fromEntries(l.map((s) => [s.id, s.prompt]));
-    assert.deepEqual(prompts(list(current)), { cleared: 'The real question', big: 'Paste: ' + 'x'.repeat(72) + '…' });
+    assert.deepEqual(prompts(list(current)), { current: 'Now', cleared: 'The real question', big: 'Paste: ' + 'x'.repeat(72) + '…' });
     appendFileSync(join(dir, 'late.jsonl'), line(user('Written later')));
     const realNow = Date.now;
     Date.now = () => realNow() + 60e3; // the next listing, without a file added

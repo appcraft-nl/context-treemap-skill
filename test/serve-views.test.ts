@@ -186,9 +186,17 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     const events = subscribe(url + 'events');
     const main = await events.next();
-    assert.equal(main.session, null);
+    assert.equal(main.session, 'fixture-exact');
+    const current = required(main.sessions.find(s => s.id === 'fixture-exact'));
+    assert.ok(current.prompt && current.time);
+    assert.equal(current.open, true);
+    const explicit = subscribe(url + 'events?session=fixture-exact');
+    assert.deepEqual(await explicit.next(), main);
+    explicit.close();
+    assert.equal((await get(url + 'transcript?session=fixture-exact')).status, 200);
+    assert.equal((await get(url + 'content?session=fixture-exact&key=' + encodeURIComponent('bucket:Your messages & commands'))).status, 200);
     assert.equal(main.main.time, '2026-01-15T09:00:00.000Z');
-    assert.deepEqual(main.sessions.map((s) => s.id).sort(), ['fixture-estimate', 'fixture-request'], 'the current session is not listed');
+    assert.deepEqual(main.sessions.map((s) => s.id).sort(), ['fixture-estimate', 'fixture-exact', 'fixture-request'], 'all sessions are listed');
     const request = required(main.sessions.find((s) => s.id === 'fixture-request'));
     assert.ok(request.prompt && request.time, JSON.stringify(request));
     assert.deepEqual(request.agents.map((a) => [a.id, a.depth]), [['a1', 1], ['a2', 2]]);
@@ -222,7 +230,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     const own = new Set(['Messages', 'At start', 'Tools loaded this session', 'Free space', 'Autocompact buffer']);
     assert.deepEqual(estModel.nodes.map((n) => n.name).filter((n) => !own.has(n)), []);
 
-    for (const q of ['session=nope', 'session=fixture-exact', 'session=..%2Ffixture-exact', 'session=fixture-request&agent=nope'])
+    for (const q of ['session=nope', 'session=..%2Ffixture-exact', 'session=fixture-request&agent=nope'])
       assert.equal((await get(url + 'events?' + q)).status, 404, q);
     assert.equal((await get(url + 'content?session=nope&key=calls:Read')).status, 404);
     events.close();

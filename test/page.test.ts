@@ -1,9 +1,8 @@
 // Browser-side page startup, session picker, zoom and live stream behavior.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from '../test-support/fixture-runner.ts';
 import { loadPage } from '../test-support/page-harness.ts';
-import { earlier } from '../test-support/page-fixtures.ts';
+import { earlier, run } from '../test-support/page-fixtures.ts';
 import type { MockEvent } from '../test-support/page-harness.ts';
 
 test('the page starts without errors: static, live, and live on a nested subagent', () => {
@@ -13,13 +12,14 @@ test('the page starts without errors: static, live, and live on a nested subagen
     assert.deepEqual(loadPage(data, { live, hash }).errors.map(String), [], (live ? 'live' : 'static') + ' page at "' + hash + '"');
 });
 
-// Every subagent is the session's: the picker lists each one under main, a nested one under the agent that started it.
+// Every subagent is the session's: the picker lists each one under its session, a nested one under the agent that started it.
 // Each names its task after its name, as Claude Code's agent switcher does.
-test('the picker indents every subagent under main', () => {
+test('the picker indents every subagent under its session', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
   const labels = [...html.matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map((m) => m[1].split(' · ')[0]);
-  assert.deepEqual(labels, ['main', '\u00a0\u00a0↳ lint-review — Review lint setup', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose — Reply nested']);
+  assert.ok(labels[0].endsWith(data.sessions[0].prompt));
+  assert.deepEqual(labels.slice(1), [ '\u00a0\u00a0↳ lint-review — Review lint setup', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose — Reply nested']);
 });
 
 // Sessions are named by date and first prompt, with their agents beneath them.
@@ -27,28 +27,29 @@ test('the picker lists sessions newest first in one list, with their subagents',
   const base = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const newer = { ...earlier, id: 's-new', time: '2026-01-20T09:30:00.000Z' };
   const open = { ...earlier, id: 's-open', time: '2026-01-12T09:30:00.000Z', open: true };
-  const data = { ...base, main: { ...base.main, time: '2026-01-15T09:00:00.000Z' }, sessions: [earlier, open, newer] };
+  const data = { ...base, main: { ...base.main, time: '2026-01-15T09:00:00.000Z' }, sessions: [...base.sessions, earlier, open, newer] };
   const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
   assert.doesNotMatch(html, /optgroup/);
   const labels = [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1].replace(/&amp;/g, '&'), m[2]]);
-  assert.deepEqual(labels.map(([value]) => value), ['session=s-new', 'session=s-new&agent=b1', '', 'agent=a1', 'agent=a2', 'session=s-open', 'session=s-open&agent=b1', 'session=s-old', 'session=s-old&agent=b1']);
+  assert.deepEqual(labels.map(([value]) => value), ['session=s-new', 'session=s-new&agent=b1', 'session=fixture-request', 'session=fixture-request&agent=a1', 'session=fixture-request&agent=a2', 'session=s-open', 'session=s-open&agent=b1', 'session=s-old', 'session=s-old&agent=b1']);
   assert.match(labels[7][1], /Jan.*10.* — Fix the login bug$/);
   assert.deepEqual(labels[8], ['session=s-old&agent=b1', '\u00a0\u00a0↳ helper — Help out']);
 });
 
 // Picking an option opens the view its value names: an earlier session, one of its agents, or main.
 test('picking an earlier session or its agent opens that view', () => {
-  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [earlier]);
   const p = loadPage(data, { live: true }), pick = (value: string) => { p.el('agent').onchange({ target: { value } }); return p.location.hash; };
+  assert.equal(p.location.hash, '#session=fixture-request');
   assert.equal(pick('session=s-old'), '#session=s-old');
   assert.equal(pick('session=s-old&agent=b1'), '#session=s-old&agent=b1');
-  assert.equal(pick('agent=a1'), '#agent=a1');
-  assert.equal(pick(''), '#');
+  assert.equal(pick('session=fixture-request&agent=a1'), '#session=fixture-request&agent=a1');
+  assert.equal(pick('session=fixture-request'), '#session=fixture-request');
 });
 
 // A link into an earlier session's agent connects to that view and says, in the crumbs, which session it is.
 test('a deep link into an earlier session\'s subagent opens it', () => {
-  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [earlier]);
   const hash = '#' + new URLSearchParams({ session: 's-old', agent: 'b1', path: 'Messages' });
   const p = loadPage(data, { live: true, hash });
   assert.deepEqual(p.errors.map(String), []);
@@ -63,10 +64,10 @@ test('a deep link into a subagent keeps its zoom path until the agent\'s model a
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const agentModel = { ...structuredClone(data), agent: 'a1', nodes: [...data.nodes,
     { name: 'Only in agent', value: 100, children: [{ name: 'Deeper', value: 100, children: [{ name: 'leaf', value: 100 }] }] }] };
-  const hash = '#' + new URLSearchParams({ agent: 'a1', path: 'Only in agent>Deeper' });
+  const hash = '#' + new URLSearchParams({ session: 'fixture-request', agent: 'a1', path: 'Only in agent>Deeper' });
   const p = loadPage(data, { live: true, hash });
   assert.deepEqual(p.errors.map(String), []);
-  assert.equal(p.streams.at(-1)!.url, '/events?agent=a1');
+  assert.equal(p.streams.at(-1)!.url, '/events?session=fixture-request&agent=a1');
   p.streams.at(-1)!.send(agentModel);
   assert.deepEqual(p.errors.map(String), []);
   assert.equal(p.location.hash, hash);
@@ -155,14 +156,14 @@ test('a static page says in its header whether the figures are exact, and as of 
 
 test('the picker preserves session order and the selected view when a session closes', () => {
   const open = { ...earlier, id: 's-open', time: '2026-01-12T09:30:00.000Z', open: true };
-  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier, open] };
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [earlier, open]);
   const p = loadPage(data, { live: true, hash: '#session=s-open' });
   const values = () => [...String(p.el('agent').innerHTML).matchAll(/<option value="([^"]*)"/g)].map(m => m[1]);
   const before = values();
   assert.ok(before.indexOf('session=s-open') < before.indexOf('session=s-old'));
   const stream = p.streams.at(-1)!;
   stream.send({ ...data, session: 's-open' });
-  stream.send({ ...data, session: 's-open', sessions: [earlier, { ...open, open: false }] });
+  stream.send({ ...data, session: 's-open', sessions: data.sessions.map(s => s.id === open.id ? { ...s, open: false } : s) });
   assert.deepEqual(values(), before);
   assert.equal(p.el('agent').value, 'session=s-open');
   assert.deepEqual(p.errors.map(String), []);
@@ -192,5 +193,19 @@ test('S opens the session picker and focuses it when native opening is unavailab
   picker.hidden = true;
   assert.equal(key(p), false);
   assert.equal(key(loadPage(data, { live: false })), false);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+test('a legacy hash gains the session ID and /clear follows the successor ID', () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const p = loadPage(data, { live: true, hash: '#path=Messages' });
+  const params = () => new URLSearchParams(p.location.hash.slice(1));
+  assert.equal(params().get('session'), data.session);
+  assert.equal(params().get('path'), 'Messages');
+  assert.equal(p.streams[0].url, '/events?session=fixture-request');
+  const next = { ...data.sessions[0], id: 'successor', prompt: 'Next prompt' };
+  p.streams[0].send({ ...data, currentSession: next.id, session: next.id, sessions: [next, ...data.sessions] });
+  assert.equal(params().get('session'), next.id);
+  assert.equal(p.streams.at(-1)!.url, '/events?session=successor');
   assert.deepEqual(p.errors.map(String), []);
 });

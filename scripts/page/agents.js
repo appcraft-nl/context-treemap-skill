@@ -1,7 +1,7 @@
 // The page's sessions and subagents: the header's picker and the agents behind the breadcrumbs. Function declarations
 // only, which hoist: client.js keeps the view the page shows (shownSession, shownAgent) and runs the page, so the order
 // the two files are inlined in does not matter.
-// The earlier session `id`, as the picker lists it.
+// The session `id`, as the picker lists it.
 /** @param {string | null} id */
 function sessionOption(id) { return id == null ? undefined : DATA.sessions.find((s) => s.id === id); }
 // The agent `id` of the session shown and the agents that started it, outermost first ([] for the session).
@@ -10,13 +10,13 @@ function sessionOption(id) { return id == null ? undefined : DATA.sessions.find(
  * @returns {PickerAgent[]}
  */
 function agentChain(id) {
-  const agents = shownSession == null ? DATA.agents : sessionOption(shownSession)?.agents ?? [];
+  const agents = sessionOption(shownSession)?.agents ?? [];
   /** @type {PickerAgent[]} */
   const chain = [];
   for (let a = agents.find((x) => x.id === id); a && !chain.includes(a); a = agents.find((x) => x.id === a?.parent)) chain.unshift(a);
   return chain;
 }
-// How the picker and the breadcrumbs name an earlier session: when it started and its first prompt.
+// How the picker and the breadcrumbs name a session: when it started and its first prompt.
 /** @param {SessionOption} s */
 function sessionName(s) {
   const time = s.time ? new Date(s.time).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
@@ -24,8 +24,6 @@ function sessionName(s) {
 }
 /** @param {number} bytes */
 function fileSize(bytes) { return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' kB'; }
-// "main" is what Claude Code's agent switcher calls the session itself.
-function mainTitle() { return 'The main session' + (DATA.project ? ' — ' + DATA.project : ''); }
 /** @param {string | undefined} id */
 function agentAttr(id) { return LIVE && id ? ' data-agent="' + esc(id) + '"' : ''; }
 // How the picker names the session or a subagent: its model, effort and context now, and whether an agent still runs.
@@ -41,7 +39,7 @@ function optionText(name, o, finished) { return [name, o.model, o.effort, o.usag
  * @param {string | null} agent
  */
 function viewValue(session, agent) { return String(new URLSearchParams({ ...(session && { session }), ...(agent && { agent }) })); }
-// The view shown, as viewValue names it: '' for the current session itself.
+// The view shown, as viewValue names it.
 function shownView() { return viewValue(shownSession, shownAgent); }
 /**
  * @param {string | null} session
@@ -59,16 +57,17 @@ function agentName(a) { return a.description ? a.name + ' — ' + a.description 
 // one view, show the session's line as text.
 function agentPicker() {
   const el = /** @type {HTMLSelectElement} */ (byId('agent')), text = byId('view');
-  el.hidden = !LIVE || !(DATA.agents.length || DATA.sessions.length);
+  el.hidden = !LIVE || !(DATA.sessions.length > 1 || DATA.sessions.some(s => s.agents.length));
   text.hidden = !el.hidden;
-  if (el.hidden) { text.textContent = optionText('main', DATA.main); text.title = mainTitle(); return; }
-  const main = '<option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
-    + DATA.agents.map((a) => agentOption(null, a, optionText(agentName(a), a, a.finished))).join('');
-  const sessions = [{ time: DATA.main.time, html: main }, ...DATA.sessions.map((s) => ({ time: s.time, html: sessionOptions(s) }))];
-  el.innerHTML = sessions.map((s) => {
+  const current = sessionOption(shownSession ?? DATA.currentSession ?? null);
+  if (el.hidden) {
+    text.textContent = optionText(current ? sessionName(current) : '', DATA.main);
+    return;
+  }
+  el.innerHTML = DATA.sessions.map(s => {
     const time = Date.parse(s.time ?? '');
-    return { html: s.html, time: Number.isNaN(time) ? -Infinity : time };
-  }).sort((a, b) => b.time - a.time).map((s) => s.html).join('');
+    return { s, time: Number.isNaN(time) ? -Infinity : time };
+  }).sort((a, b) => b.time - a.time).map(({ s }) => sessionOptions(s)).join('');
   el.value = shownView();
   el.title = (DATA.viewNote || 'Project sessions by start date, with their subagents') + ' (S)';
 }

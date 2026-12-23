@@ -32,7 +32,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
   }
   // Each page's event stream, and the key of the view it shows (see /events, keyOf).
   const clients: Map<ServerResponse, string> = new Map();
-  // The project's other sessions, for the picker; refreshed as sessions open, close or write transcripts.
+  // The project's sessions, for the picker; refreshed as sessions open, close or write transcripts.
   inputs.sessions = provider.listSessions(session);
   // The details barely change during a session but are the bulk of the model: they go out as their own event, only
   // when they change. A model built once (an earlier session's, a subagent's that didn't change) keeps its details,
@@ -50,7 +50,9 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
   const keyOf = (v: View) => JSON.stringify([v.session, v.agent]);
   const viewAtKey = (key: string): View => { const [session, agent] = JSON.parse(key); return { session, agent }; };
   const MAIN = keyOf({ session: null, agent: null });
-  const views: Map<string, [string, string]> = new Map([[MAIN, encode(data)]]);
+  // The internal null key follows /clear; every model sent to the browser identifies its actual session.
+  const identify = (model: Data): Data => ({ ...model, currentSession: session.id, session: model.session ?? session.id });
+  const views: Map<string, [string, string]> = new Map([[MAIN, encode(identify(data))]]);
   // Other sessions selected by pages, with cached models of their views (null: a missing agent).
   // Historical sessions are snapshots; open sessions invalidate models as their transcripts change.
   const earlier: Map<string, SessionView<T> & { models: Map<string | null, Data | null>, track: (session: import('./types.d.ts').SessionRef) => TrackedAgent<T>[], open: boolean }> = new Map();
@@ -143,7 +145,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     const ids = new Map(agents.map((t) => [t.agent.toolUseId, t.agent.id]));
     return (id) => (id ? ids.get(id) : undefined);
   }
-  const viewAt = (q: URLSearchParams) => ({ session: q.get('session') || null, agent: q.get('agent') || null });
+  const viewAt = (q: URLSearchParams) => ({ session: q.get('session') === session.id ? null : q.get('session') || null, agent: q.get('agent') || null });
   let idle: NodeJS.Timeout | undefined;
   const viewOf = (res: ServerResponse) => views.get(clients.get(res) ?? MAIN);
   const send = (res: ServerResponse) => { const v = viewOf(res); if (v) res.write('data: ' + v[0] + '\n\n'); };
@@ -152,7 +154,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     // Only pages from this server: a DNS-rebinding page on another host name can't read the session.
     if (req.headers.host !== '127.0.0.1:' + port && req.headers.host !== 'localhost:' + port) return res.writeHead(403).end();
     const url = new URL((req.url as string), 'http://localhost'), path = url.pathname;
-    if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(data, build));
+    if (path === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(identify(data), build));
     else if (path === '/summary') { // with the number of open pages, so a run doesn't open another tab
       res.writeHead(stale ? 409 : 200, { 'content-type': 'text/markdown; charset=utf-8', [OPEN_PAGES]: String(openPages()) }).end(summary(data));
     }
@@ -183,9 +185,9 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
           ...(q.has('since') && { changed: changedSince(t, Number(q.get('since'))) }) };
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     }
-    else if (path === '/events') { // ?session=<id>: an earlier session's model instead of this one's; &agent=<id>: of its subagent
+    else if (path === '/events') { // ?session=<id>: the session's model; &agent=<id>: of its subagent
       const view = viewAt(url.searchParams), key = keyOf(view);
-      if (!views.has(key)) { const model = viewModel(view); if (model) views.set(key, encode(model)); }
+      if (!views.has(key)) { const model = viewModel(view); if (model) views.set(key, encode(identify(model))); }
       if (!views.has(key)) return res.writeHead(404).end(); // the page goes back to the session
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('event: build\ndata: ' + JSON.stringify(build) + '\n\n'); // a page from another version reloads
@@ -303,7 +305,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
         keepAlive();
         continue;
       }
-      const [next, nextDetails] = encode(model);
+      const [next, nextDetails] = encode(identify(model));
       views.set(key, [next, nextDetails]);
       for (const [res, at] of clients) {
         if (at !== key) continue;

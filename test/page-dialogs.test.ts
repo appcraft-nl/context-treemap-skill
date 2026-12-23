@@ -2,11 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { page } from '../scripts/lib/page.ts';
-import { run } from '../test-support/fixture-runner.ts';
 import type { TimelineRow, TreeNode } from '../scripts/lib/types.d.ts';
 import { required } from '../test-support/assertions.ts';
 import { loadPage } from '../test-support/page-harness.ts';
-import { earlier } from '../test-support/page-fixtures.ts';
+import { earlier, run } from '../test-support/page-fixtures.ts';
 import type { MockEvent, MockTarget, StandIn } from '../test-support/page-harness.ts';
 
 test('the content dialog orders entries by size and navigates them in that order', async () => {
@@ -67,7 +66,7 @@ test('the content dialog restores its tile and selected entry from the hash', as
 test('a content dialog deep link waits for the selected agent model', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   const model = { ...data, agent: 'a1', nodes: [...data.nodes, { name: 'Agent content', value: 10, content: 'agent-items' }] };
-  const hash = '#agent=a1&content=agent-items&item=0';
+  const hash = '#session=fixture-request&agent=a1&content=agent-items&item=0';
   const p = loadPage(data, { live: true, hash, fetch: (url) => new URL(url, 'http://x').searchParams.has('item')
     ? { sections: [] } : [{ i: 0, summary: 'Only', tokens: 10 }] });
   assert.equal(p.fetched.some((url) => url.startsWith('/content?')), false);
@@ -190,7 +189,7 @@ test('the transcript dialog loads rows in order, the selected one\'s text, and a
   assert.deepEqual(inserted.map(summary), ['First', 'Second']);
   assert.match(inserted[0].innerHTML, /class="chip"/, 'a counted row has its tile\'s chip');
   assert.doesNotMatch(inserted[1].innerHTML, /class="chip"/);
-  assert.deepEqual(p.fetched.filter((u) => u.includes('entry=')), ['/transcript?entry=1'], 'only the selected row\'s text: the last');
+  assert.deepEqual(p.fetched.filter((u) => u.includes('entry=')), ['/transcript?session=fixture-exact&entry=1'], 'only the selected row\'s text: the last');
   assert.match(String(p.el('tview').innerHTML), /full text 1/);
   const press = async (k: string) => { p.fire('keydown', { key: k, target: {}, preventDefault() {} }); await settle(); };
   await press('ArrowUp');
@@ -248,7 +247,7 @@ test('a transcript entry that did not load is fetched again when selected again'
   const selectRow = (i: number) => click((sel) => (sel === '#tlist .item' ? inserted[i] : null));
   const pane = () => String(p.el('tview').innerHTML);
   await settle();
-  assert.deepEqual(entryFetches(), ['/transcript?entry=1'], 'the last row is selected');
+  assert.deepEqual(entryFetches(), ['/transcript?session=fixture-exact&entry=1'], 'the last row is selected');
   assert.match(pane(), /Loading…/);
 
   p.elapse(); await settle(); // it hangs past the time limit
@@ -275,7 +274,7 @@ test('a transcript entry that did not load is fetched again when selected again'
 });
 
 test('the transcript dialog opens every view at its last row and jumps to either end', async () => {
-  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' }, [earlier]);
   const rows = Array.from({ length: 450 }, (_, i) => ({ i, at: i, kind: 'reply', summary: 'Row ' + i, tokens: 1 }));
   const answer = (url: string) => {
     const q = new URL(url, 'http://x').searchParams;
@@ -320,7 +319,7 @@ test('the transcript dialog opens every view at its last row and jumps to either
   restored.el('tlist').getBoundingClientRect = () => ({ bottom: 100 });
   await settle();
   assert.equal(restored.el('tfind').value, 'Row &');
-  assert.ok(restored.fetched.includes('/transcript?q=Row%20%26'));
+  assert.ok(restored.fetched.includes('/transcript?session=fixture-request&q=Row%20%26'));
   assert.match(String(restored.el('tview').innerHTML), /text of row 230/);
   assert.deepEqual(restored.errors.map(String), []);
 });
@@ -354,7 +353,7 @@ test('the transcript dialog searches its rows and marks the matches', async () =
   await type('ond <');
   assert.deepEqual(p.errors.map(String), []);
   assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('q'), 'ond <');
-  assert.ok(p.fetched.includes('/transcript?q=ond%20%3C'), 'the server searches');
+  assert.ok(p.fetched.includes('/transcript?session=fixture-exact&q=ond%20%3C'), 'the server searches');
   assert.deepEqual(inserted.map((el) => el.missing()), [true, false], 'only the row found is listed');
   assert.match(inserted[1].innerHTML, /<span class="t">Sec<mark>ond &lt;<\/mark>b&gt;<\/span>/, 'its match marked in the list, escaped');
   assert.match(String(p.el('tview').innerHTML), /text of Sec<mark>ond &lt;<\/mark>b&gt;/, 'selected, its match marked in the pane');

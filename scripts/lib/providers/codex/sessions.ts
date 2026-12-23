@@ -106,8 +106,8 @@ export function codexSessionIndex(home: string) {
     const open = openSessions();
     const isOpen = (r: CodexSessionRef) => !r.archived && open.has(r.id);
     const children = childrenOf(refs);
-    const items = [...refs.values()].filter((r) => r.id !== current.id && !r.parent && inProject(r, root?.cwd ?? current.cwd, root?.workspaceRoots))
-      .sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...(isOpen(r) && { open: true }),
+    const items = [...refs.values()].filter((r) => r.id === current.id || (!r.parent && inProject(r, root?.cwd ?? current.cwd, root?.workspaceRoots)))
+      .sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...((r.id === current.id || isOpen(r)) && { open: true }),
         agents: descendants(children, r.id).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) }));
     const shape = JSON.stringify(items), old = pickerLists.get(current.id);
     if (old?.shape === shape) return old.items;

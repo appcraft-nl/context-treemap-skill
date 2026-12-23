@@ -1,8 +1,7 @@
 // The treemap page: the view shown, interaction, the sidebar, the URL hash and the live stream. page() (lib/page.ts)
 // inlines it last, after a prelude that defines DATA, LIVE and BUILD and every export of lib/shared.ts (fmt, estTok,
 // rowSize, …), and after the other scripts of page/; it runs the page.
-// The view the page shows, set from the URL hash (applyHash): the current session (shownSession null) or an earlier
-// one, and the session itself (shownAgent null) or one of its subagents (see agents.js).
+// The view the page shows, set from the URL hash (applyHash): a session by ID, and optionally one of its subagents.
 /** @type {string | null} */
 let shownSession = null;
 /** @type {string | null} */
@@ -99,14 +98,12 @@ addEventListener('keydown', (e) => {
   // A live update may have dropped the open entry, hiding the panel: then Esc zooms out instead.
   if (view || detailOf(openRef)) openDetail(null); else if (viewRoot.parent) go(viewRoot.parent);
 });
-// The zoom path, once zoomed in (the context bar shows the total). Another view than the current session's starts with
-// links back to it, to the earlier session shown and to the agents that started the one shown, and its root is named
-// after the agent or earlier session, also at the top.
+// The zoom path starts with the session and ancestor agents when viewing a subagent.
 function crumbs() {
   const el = byId('crumbs'); el.innerHTML = '';
-  if (!viewRoot.parent && !shownAgent && !shownSession) return;
+  if (!viewRoot.parent && !shownAgent) return;
   const chain = agentChain(shownAgent), session = sessionOption(shownSession);
-  const sessionText = session ? sessionName(session) + (session.open ? ' (open)' : ' (earlier, not live)') : 'earlier session';
+  const sessionText = session ? sessionName(session) : 'session';
   const rootName = shownAgent ? chain.at(-1)?.name ?? 'subagent' : shownSession ? sessionText : null;
   /**
    * @param {string} text
@@ -114,8 +111,7 @@ function crumbs() {
    * @param {() => void} open
    */
   const link = (text, title, open) => { const a = document.createElement('a'); a.textContent = text; a.title = title; a.onclick = open; el.append(a, ' › '); };
-  if (shownAgent || shownSession) link('main', mainTitle(), () => showView(null, null));
-  if (shownAgent && shownSession) link(sessionText, 'Another session of this project', () => showView(shownSession, null));
+  if (shownAgent && shownSession) link(sessionText, 'Session', () => showView(shownSession, null));
   if (shownAgent) for (const a of chain.slice(0, -1)) link(a.name, a.description, () => showAgent(a.id));
   path(viewRoot).forEach((n, i, a) => {
     const s = document.createElement(i < a.length - 1 ? 'a' : 'span');
@@ -367,7 +363,8 @@ const hashPath = () => (new URLSearchParams(location.hash.slice(1)).get('path') 
 function go(node) { location.hash = hashFor(names(node)); } // the hashchange handler applies it
 function applyHash() {
   const q = new URLSearchParams(location.hash.slice(1));
-  const session = LIVE ? q.get('session') || null : null, agent = LIVE ? q.get('agent') || null : null;
+  const session = LIVE ? q.get('session') || DATA.currentSession || null : null, agent = LIVE ? q.get('agent') || null : null;
+  if (session && !q.get('session')) { q.set('session', session); location.replace('#' + q); }
   const switched = session !== shownSession || agent !== shownAgent;
   if (switched) { // another view: its own model comes over its own stream
     shownSession = session; shownAgent = agent; pending ||= DATA.session !== session || DATA.agent !== agent;
@@ -428,7 +425,7 @@ function connect() {
   stream.onopen = () => liveIndicator('live');
   stream.onerror = () => {
     liveIndicator('reconnecting');
-    if (stream.readyState === EventSource.CLOSED && shownView()) return showView(null, null);
+    if (stream.readyState === EventSource.CLOSED && (shownSession !== DATA.currentSession || shownAgent)) return showView(DATA.currentSession ?? null, null);
     // Still not back: if the server doesn't answer /alive either (unlike /ping, it doesn't keep the server running), it
     // stopped (it may have while the page was frozen in the background), or a new one is starting. Still no answer
     // START_MS later: the page stops trying.
@@ -453,10 +450,13 @@ function connect() {
     if (e.data === last) return;
     last = e.data; DATA = { ...JSON.parse(e.data), details: DATA.details };
     tip.style.display = 'none';
+    const followed = DATA.session !== shownSession;
+    if (followed) shownSession = DATA.session;
     pending = false;
     liveIndicator('live');
     panels(); retoggle(); blink(); refreshContent(); refreshTranscript();
     syncContent(new URLSearchParams(location.hash.slice(1)));
+    if (followed) connect(); // subsequent reconnects use the successor session ID after /clear
   };
 }
 
