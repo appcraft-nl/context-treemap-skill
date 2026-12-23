@@ -43,6 +43,19 @@ test('earlier sessions: newest first, by start time and first prompt, without th
   }
 });
 
+test('the picker includes all earlier sessions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
+  try {
+    const current = join(dir, 'current.jsonl');
+    writeFileSync(current, '');
+    for (let i = 0; i < 32; i++) {
+      const timestamp = new Date(Date.UTC(2026, 0, i + 1)).toISOString();
+      writeFileSync(join(dir, `session-${i}.jsonl`), JSON.stringify({ ...user('Prompt'), timestamp }) + '\n');
+    }
+    assert.deepEqual(sessionLister()(current).map(s => s.id), Array.from({ length: 32 }, (_, i) => `session-${31 - i}`));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a first prompt is what the user typed, not what Claude Code adds', () => {
   assert.equal(promptOf(user('x'.repeat(100))).length, 80);
   assert.equal(promptOf(user('Summary', { isCompactSummary: true })), '');

@@ -37,7 +37,7 @@ Codex reads its existing rollout JSONL under `$CODEX_HOME/sessions` and `archive
 This is the default. The script starts a small server on 127.0.0.1 and returns; the server keeps running and pushes every change in the transcript to the open page, without losing the zoom position.
 
 - **Reuse:** running the script again in the same session reuses the server, and opens no other tab while a page of it is open. In Claude Code, after `/clear` the server follows the new session. Codex follows the selected thread; a fork is a separate thread.
-- **Other views:** the picker also lists the project's other open sessions and earlier sessions, with their subagents. Open sessions update live while selected; earlier sessions are snapshots. The summary covers only the current session.
+- **Other views:** the picker lists all project sessions by start date, newest first, with their subagents. Open sessions update live while selected; earlier sessions are snapshots. The summary covers only the current session.
 - **Transcript:** the *Transcript* button lists the recorded entries of the view shown in order, with links to their context tiles when applicable.
 - **Background tabs:** a page left in the background for 30 seconds lets go of its connection (its indicator says *paused*) and catches up when shown again. This keeps several open pages from blocking each other, as a browser allows only 6 connections to one server.
 - **Stopping:** the server stops by itself 10 minutes after the last page closes, or 2 hours after a background page last checked in. A page whose server has stopped says so and asks for a new run.

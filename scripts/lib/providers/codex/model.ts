@@ -15,8 +15,10 @@ function usage(live: CodexLive | null, full: boolean = false) {
 }
 
 function pickerOf(live: CodexLive | null, inputs: ViewInputs<CodexLive>): Picker {
+  const meta = inputs.sessions && inputs.tx.entries?.find((e) => e.type === 'session_meta');
   return inputs.picker ?? {
-    main: { model: live?.model ?? null, effort: live?.effort ?? null, usage: usage(live) },
+    main: { model: live?.model ?? null, effort: live?.effort ?? null, usage: usage(live),
+      ...(inputs.sessions && { time: meta?.payload?.timestamp ?? meta?.timestamp ?? null }) },
     agents: inputs.agents.map(({ agent, live: child }) => ({
       id: agent.id, name: agent.name, description: agent.description, finished: agent.finished,
       parent: agent.parent, depth: agent.depth, model: child.model ?? agent.model,

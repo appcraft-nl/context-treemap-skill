@@ -55,28 +55,28 @@ function agentOption(session, a, text) {
 // A subagent's name and task, as Claude Code's agent switcher shows them.
 /** @param {PickerAgent} a */
 function agentName(a) { return a.description ? a.name + ' — ' + a.description : a.name; }
-// The header's picker: the session (main) and each of its subagents, then the project's earlier sessions, each with
-// its subagents. On the live page once there is more than the session to pick; until then, and on a static page, the
-// session's line as text.
+// The header's picker: project sessions by start date, each with its subagents. On a static page or with only
+// one view, show the session's line as text.
 function agentPicker() {
   const el = /** @type {HTMLSelectElement} */ (byId('agent')), text = byId('view');
   el.hidden = !LIVE || !(DATA.agents.length || DATA.sessions.length);
   text.hidden = !el.hidden;
   if (el.hidden) { text.textContent = optionText('main', DATA.main); text.title = mainTitle(); return; }
-  el.innerHTML = '<optgroup label="Current session"><option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
-    // no ✓: the browser marks the selected one
-    + DATA.agents.map((a) => agentOption(null, a, optionText(agentName(a), a, a.finished))).join('') + '</optgroup>'
-    + sessionGroup('Other open sessions', DATA.sessions.filter(s => s.open))
-    + sessionGroup('Earlier sessions', DATA.sessions.filter(s => !s.open));
+  const main = '<option value="" title="' + esc(mainTitle()) + '">' + esc(optionText('main', DATA.main)) + '</option>'
+    + DATA.agents.map((a) => agentOption(null, a, optionText(agentName(a), a, a.finished))).join('');
+  const sessions = [{ time: DATA.main.time, html: main }, ...DATA.sessions.map((s) => ({ time: s.time, html: sessionOptions(s) }))];
+  el.innerHTML = sessions.map((s) => {
+    const time = Date.parse(s.time ?? '');
+    return { html: s.html, time: Number.isNaN(time) ? -Infinity : time };
+  }).sort((a, b) => b.time - a.time).map((s) => s.html).join('');
   el.value = shownView();
-  el.title = (DATA.viewNote || 'The main session, other open sessions, earlier sessions, and their subagents') + ' (S)';
+  el.title = (DATA.viewNote || 'Project sessions by start date, with their subagents') + ' (S)';
 }
-/** @param {string} label @param {SessionOption[]} sessions */
-function sessionGroup(label, sessions) {
-  if (!sessions.length) return '';
-  return '<optgroup label="' + label + '">' + sessions.map((s) => '<option value="' + esc(viewValue(s.id, null)) + '" title="'
+/** @param {SessionOption} s */
+function sessionOptions(s) {
+  return '<option value="' + esc(viewValue(s.id, null)) + '" title="'
     + esc((s.open ? 'An open session of this project, live' : 'An earlier session of this project, not live') + ' · its transcript is ' + fileSize(s.size)) + '">' + esc(sessionName(s)) + '</option>'
-    + s.agents.map((a) => agentOption(s.id, a, agentName(a))).join('')).join('') + '</optgroup>';
+    + s.agents.map((a) => agentOption(s.id, a, agentName(a))).join('');
 }
 // Switch to a subagent of the session shown (null: the session itself), at the top of its treemap; applyHash connects
 // to its stream.

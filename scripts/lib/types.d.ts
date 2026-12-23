@@ -215,7 +215,7 @@ export interface Data {
   project: string | null;
 }
 /** The main session in the page's switcher: its context now as "30k (15%)" (or /context's figure without a live session). */
-export interface MainOption { model: string | null; effort: string | null; usage: string }
+export interface MainOption { model: string | null; effort: string | null; usage: string; /** Start of the main session, for the live picker. */ time?: string | null }
 /** A subagent as its meta describes it. `parent` and `depth` place it in the tree of agents (see Subagent). */
 export interface PickerAgent { id: string; name: string; description: string; finished: boolean; parent: string | null; depth: number }
 /** A subagent of the current session in the page's switcher, with its context now, as the main session. */

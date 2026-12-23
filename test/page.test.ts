@@ -150,20 +150,20 @@ test('the picker indents every subagent under main', () => {
   assert.deepEqual(labels, ['main', '\u00a0\u00a0↳ lint-review — Review lint setup', '\u00a0\u00a0\u00a0\u00a0↳ general-purpose — Reply nested']);
 });
 
-// Earlier sessions sit in a group of their own below main, each named by date and first prompt, with its agents under it.
+// Sessions are named by date and first prompt, with their agents beneath them.
 const earlier = { id: 's-old', time: '2026-01-10T09:30:00.000Z', prompt: 'Fix the login bug', size: 120000,
   agents: [{ id: 'b1', name: 'helper', description: 'Help out', finished: true, parent: null, depth: 1 }] };
-test('the picker lists earlier sessions apart from main, with their subagents', () => {
-  const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier] };
+test('the picker lists sessions newest first in one list, with their subagents', () => {
+  const base = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const newer = { ...earlier, id: 's-new', time: '2026-01-20T09:30:00.000Z' };
+  const open = { ...earlier, id: 's-open', time: '2026-01-12T09:30:00.000Z', open: true };
+  const data = { ...base, main: { ...base.main, time: '2026-01-15T09:00:00.000Z' }, sessions: [earlier, open, newer] };
   const html = String(loadPage(data, { live: true }).el('agent').innerHTML);
-  const [current, group] = html.split('<optgroup label="Earlier sessions">');
-  assert.ok(group, 'no group for earlier sessions: ' + html);
-  assert.equal([...current.matchAll(/<option/g)].length, 3, 'main and its two agents come first');
-  const labels = [...group.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1].replace(/&amp;/g, '&'), m[2]]);
-  assert.equal(labels.length, 2);
-  assert.equal(labels[0][0], 'session=s-old');
-  assert.match(labels[0][1], /Jan.*10.* — Fix the login bug$/);
-  assert.deepEqual(labels[1], ['session=s-old&agent=b1', '\u00a0\u00a0↳ helper — Help out']);
+  assert.doesNotMatch(html, /optgroup/);
+  const labels = [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1].replace(/&amp;/g, '&'), m[2]]);
+  assert.deepEqual(labels.map(([value]) => value), ['session=s-new', 'session=s-new&agent=b1', '', 'agent=a1', 'agent=a2', 'session=s-open', 'session=s-open&agent=b1', 'session=s-old', 'session=s-old&agent=b1']);
+  assert.match(labels[7][1], /Jan.*10.* — Fix the login bug$/);
+  assert.deepEqual(labels[8], ['session=s-old&agent=b1', '\u00a0\u00a0↳ helper — Help out']);
 });
 
 // Picking an option opens the view its value names: an earlier session, one of its agents, or main.
@@ -723,19 +723,17 @@ test('T opens the transcript', () => {
 });
 
 
-test('the picker separates open sessions and preserves the selected view when they close', () => {
-  const open = { ...earlier, id: 's-open', open: true };
+test('the picker preserves session order and the selected view when a session closes', () => {
+  const open = { ...earlier, id: 's-open', time: '2026-01-12T09:30:00.000Z', open: true };
   const data = { ...run(['--history', 'none'], { sessionId: 'fixture-request' }), sessions: [earlier, open] };
   const p = loadPage(data, { live: true, hash: '#session=s-open' });
-  const [current, other] = String(p.el('agent').innerHTML).split('<optgroup label="Other open sessions">');
-  assert.match(current, /Current session/);
-  const [opened, history] = other.split('<optgroup label="Earlier sessions">');
-  assert.match(opened, /session=s-open/);
-  assert.match(history, /session=s-old/);
+  const values = () => [...String(p.el('agent').innerHTML).matchAll(/<option value="([^"]*)"/g)].map(m => m[1]);
+  const before = values();
+  assert.ok(before.indexOf('session=s-open') < before.indexOf('session=s-old'));
   const stream = p.streams.at(-1)!;
   stream.send({ ...data, session: 's-open' });
   stream.send({ ...data, session: 's-open', sessions: [earlier, { ...open, open: false }] });
-  assert.doesNotMatch(String(p.el('agent').innerHTML), /Other open sessions/);
+  assert.deepEqual(values(), before);
   assert.equal(p.el('agent').value, 'session=s-open');
   assert.deepEqual(p.errors.map(String), []);
 });

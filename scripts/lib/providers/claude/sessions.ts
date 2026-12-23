@@ -10,8 +10,6 @@ import { openSessions } from './open-sessions.ts';
 import type { SessionOption } from '../../types.d.ts';
 import type { Entry } from './types.d.ts';
 
-// The transcripts listed: the ones written to last, ordered by when they started. A project can hold hundreds.
-const MAX_SESSIONS = 30;
 // Where the first prompt is looked for: past the records Claude Code writes ahead of it, but not the whole transcript;
 // further only when the first line does not end within it (a large paste).
 const HEAD_BYTES = 256 * 1024, HEAD_MAX_BYTES = 8 * 1024 * 1024;
@@ -83,17 +81,14 @@ export function sessionLister(headOf: HeadOf = headReader()): (current: string) 
       try { const st = statSync(file); if (st.isFile()) files.push({ file, mtime: st.mtimeMs, size: st.size }); } catch {}
     }
     const out: SessionOption[] = [];
-    let historical = 0;
-    for (const f of files.sort((a, b) => b.mtime - a.mtime)) {
+    for (const f of files) {
       const id = basename(f.file, '.jsonl'), isOpen = open.has(id);
-      if (!isOpen && historical >= MAX_SESSIONS) continue;
       const head = headOf(f.file, f.size);
       if (!head || (!head.prompt && !isOpen) || head.from.some((s) => s.via === 'subprocess')) continue;
       let a = agentsOf.get(f.file);
       if (a?.mtime !== f.mtime) agentsOf.set(f.file, a = { mtime: f.mtime,
         agents: subagentsOf(f.file).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) });
       out.push({ id, time: head.time, prompt: head.prompt || id, size: f.size, agents: a.agents, ...(isOpen && { open: true }) });
-      if (!isOpen) historical++;
     }
     out.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '') || a.id.localeCompare(b.id));
     const now = JSON.stringify(out);

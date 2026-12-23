@@ -114,7 +114,7 @@ test('workspace roots and history scope identify related local threads', (t) => 
   assert.equal(index.references({ scope: 'all' }).length, 3);
 });
 
-test('the 30-session picker retains an older thread that was recently resumed', (t) => {
+test('the picker lists every thread by start date even when an older one was recently resumed', (t) => {
   const { index, write } = fixture(t);
   write(ids[0]);
   const older = '10000000-0000-4000-8000-000000000001';
@@ -127,9 +127,9 @@ test('the 30-session picker retains an older thread that was recently resumed', 
     utimesSync(file, date, date);
   }
   const picker = index.listSessions(required(index.find(ids[0])));
-  assert.equal(picker.length, 30);
-  assert.ok(picker.some((s) => s.id === older));
-  assert.ok(!picker.some((s) => s.id === '20000000-0000-4000-8000-000000000000'));
+  assert.equal(picker.length, 32);
+  assert.equal(picker.at(-1)?.id, older);
+  assert.equal(picker.at(-2)?.id, '20000000-0000-4000-8000-000000000000');
 });
 
 

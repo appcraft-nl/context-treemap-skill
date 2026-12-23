@@ -168,6 +168,7 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   t.after(main.close);
   const data = await main.next();
   assert.equal(data.main.model, 'demo-root');
+  assert.equal(data.main.time, '2026-01-15T09:00:00Z');
   assert.deepEqual(data.agents.map((a) => a.id), [childId]);
   assert.deepEqual(data.sessions.map((s) => s.id), [olderId]);
   const child = subscribe(url + 'events?agent=' + childId);

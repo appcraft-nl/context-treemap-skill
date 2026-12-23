@@ -16,7 +16,7 @@ export type HistoryFilter = { cwd?: string|null, workspaceRoots?: string[], scop
 export type CurrentOptions = {id?: string, env?: NodeJS.ProcessEnv};
 export type CachedHead = {stamp: string, ref: CodexSessionRef|null};
 export type AgentStatus = {finished?: boolean, toolUseId?: string};
-const MAX_SESSIONS = 30, MAX_HEADS = 4096;
+const MAX_HEADS = 4096;
 const HEAD_BYTES = 256 * 1024, HEAD_LIMIT = 8 * 1024 * 1024;
 const string = (s: unknown): string|null => typeof s === 'string' && s ? s : null;
 function* rollouts(dir: string): Generator<string> {
@@ -105,10 +105,10 @@ export function codexSessionIndex(home: string) {
     const refs = scan(reuse), root = refs.get(current.id);
     const open = openSessions();
     const isOpen = (r: CodexSessionRef) => !r.archived && open.has(r.id);
-    let historical = 0;
+    const children = childrenOf(refs);
     const items = [...refs.values()].filter((r) => r.id !== current.id && !r.parent && inProject(r, root?.cwd ?? current.cwd, root?.workspaceRoots))
-      .sort((a, b) => b.mtime - a.mtime || newestFirst(a, b)).filter(r => isOpen(r) || historical++ < MAX_SESSIONS).sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...(isOpen(r) && { open: true }),
-        agents: descendants(refs, r.id).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) }));
+      .sort(newestFirst).map((r) => ({ id: r.id, time: r.time, prompt: r.prompt || r.name, size: r.size, ...(isOpen(r) && { open: true }),
+        agents: descendants(children, r.id).map(({ id, name, description, finished, parent, depth }) => ({ id, name, description, finished, parent, depth })) }));
     const shape = JSON.stringify(items), old = pickerLists.get(current.id);
     if (old?.shape === shape) return old.items;
     pickerLists.set(current.id, { shape, items });
@@ -124,7 +124,7 @@ export function codexSessionIndex(home: string) {
     return value;
   }
   function listAgents(current: Current, reuse: boolean = false): Subagent[] {
-    const refs = scan(reuse), agents = descendants(refs, current.id);
+    const refs = scan(reuse), agents = descendants(childrenOf(refs), current.id);
     for (const agent of agents) {
       const parent = refs.get(agent.parent ?? current.id);
       if (!parent) continue;
@@ -165,12 +165,15 @@ function readAgentStatuses(file: string): Map<string, AgentStatus> {
   }
   return result;
 }
-function descendants(refs: Map<string,CodexSessionRef>, root: string): Subagent[] {
+function childrenOf(refs: Map<string,CodexSessionRef>): Map<string,CodexSessionRef[]> {
   const children: Map<string,CodexSessionRef[]> = new Map();
   for (const ref of [...refs.values()].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? '') || a.id.localeCompare(b.id))) {
     if (!ref.parent) continue;
     const group = children.get(ref.parent) ?? []; group.push(ref); children.set(ref.parent, group);
   }
+  return children;
+}
+function descendants(children: Map<string,CodexSessionRef[]>, root: string): Subagent[] {
   const out: Subagent[] = [];
   const visited = new Set([root]);
   function add(parent: string, depth: number) {

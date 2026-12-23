@@ -366,7 +366,8 @@ export function buildData(live: Live | null, inputs: Inputs): { data: Data, warn
   const { cats, used, counted, warnings = [] } = live ? liveCategories(live, inputs) : { cats: categories, used: 0, counted: new Set<string>() }; // used: shown only with live
   // What the page's picker lists: the session, its subagents and the earlier sessions; any other view has it from the session's.
   const picker: Picker = inputs.picker ?? {
-    main: live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens },
+    main: live ? { model: live.model ?? meta.Model ?? null, effort: live.effort, usage: share(live, used),
+      ...(inputs.sessions && { time: inputs.tx.entries?.find((e) => e.timestamp)?.timestamp ?? null }) } : { model: meta.Model ?? null, effort: null, usage: meta.Tokens },
     agents: agents.map(({ agent: a, live: l, total }) => ({ id: a.id, name: a.name, description: a.description, finished: a.finished,
       model: l.model ?? a.model, effort: a.effort ?? l.effort, parent: a.parent, depth: a.depth, usage: share(l, total) })),
     sessions: inputs.sessions ?? [],

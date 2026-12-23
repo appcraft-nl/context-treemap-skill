@@ -187,6 +187,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     const events = subscribe(url + 'events');
     const main = await events.next();
     assert.equal(main.session, null);
+    assert.equal(main.main.time, '2026-01-15T09:00:00.000Z');
     assert.deepEqual(main.sessions.map((s) => s.id).sort(), ['fixture-estimate', 'fixture-request'], 'the current session is not listed');
     const request = required(main.sessions.find((s) => s.id === 'fixture-request'));
     assert.ok(request.prompt && request.time, JSON.stringify(request));
