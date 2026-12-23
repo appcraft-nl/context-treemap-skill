@@ -3,7 +3,7 @@
 // handing over to a changed script, and stopping (--stop, idle). The views it serves are in serve-views.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -374,7 +374,7 @@ for (const file of ['lib/util.ts', 'page/client.js']) test(`a change to ${file} 
 test('a new server of the session reuses the `claude -p /context` output, until --fresh or --stop', { skip: process.platform === 'win32' }, async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'ctx-treemap-handover-')), runs = join(scratch, 'runs');
   const context = join(here, 'fixtures', 'context-print.md');
-  const { transcript, state, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
+  const { transcript, statePath, state, cli, cleanup, script } = sandbox('fixture-request', { copyScript: true, claude: 'echo >> \'' + runs + '\'; /bin/cat \'' + context + '\'' });
   // No /context output in the session, so the categories come from `claude -p /context`.
   writeFileSync(transcript, readFileSync(transcript, 'utf8').split('\n').filter((l) => !l.includes('## Context Usage')).join('\n'));
   const pid = () => state().pid, count = () => readFileSync(runs, 'utf8').length;
@@ -382,8 +382,13 @@ test('a new server of the session reuses the `claude -p /context` output, until 
     const url = cli('--no-open', '--history', 'none').split('\n')[0], first = pid();
     const summary = (await get(url + 'summary')).body;
     assert.equal(count(), 1);
-    appendFileSync(script, '\n// changed\n');
-    await until(() => pid() !== first);
+    const original = state(), reader = openSync(statePath, 'r');
+    try {
+      appendFileSync(script, '\n// changed\n');
+      await until(() => pid() !== first);
+      // A reader that opened the old state just before handover must see its complete snapshot.
+      assert.deepEqual(JSON.parse(readFileSync(reader, 'utf8')), original);
+    } finally { closeSync(reader); }
     assert.equal(count(), 1, 'no second `claude -p /context` after the script changed');
     assert.equal((await get(url + 'summary')).body, summary, 'the same page');
     const second = pid();

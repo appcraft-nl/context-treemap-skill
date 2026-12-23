@@ -1,9 +1,9 @@
 // The live server (--serve).
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename } from 'node:path';
 import { agentTracker, readEarlier } from './agents.ts';
-import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, besideState, readState, startServer, statePathOf } from './instance.ts';
+import { FOLLOW_ENV, IDLE_ENV, OPEN_PAGES, PAUSED_IDLE_ENV, PORT_ENV, besideState, readState, startServer, statePathOf, writeState } from './instance.ts';
 import { summary } from './summary.ts';
 import { page } from './page.ts';
 import { firstChanged } from './timeline-diff.ts';
@@ -320,7 +320,7 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     }
   }
   // The state file that makes --serve in the session find this server; another server may have replaced it.
-  const claimState = (extra?: Partial<ServerState>) => { writeFileSync(statePath, JSON.stringify({ pid: process.pid, url, key, ...extra })); baseline?.save(statePath); };
+  const claimState = (extra?: Partial<ServerState>) => { writeState(statePath, { pid: process.pid, url, key, ...extra }); baseline?.save(statePath); };
   const releaseState = () => { if (readState(statePath)?.pid === process.pid) rmSync(statePath, { force: true }); };
   function shutdown() {
     successor?.kill(); // stopped while handing over: the run that stopped it starts the next server

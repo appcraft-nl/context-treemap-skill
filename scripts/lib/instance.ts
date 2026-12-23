@@ -1,7 +1,7 @@
 // A session's live server, as the launcher and the server itself see it: the environment that marks and configures a
 // server process, its state file and saved /context output, and starting one.
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Ready, ServerState } from './types.d.ts';
@@ -29,6 +29,18 @@ export const statePathOf = (id: string, provider: 'claude'|'codex' = 'claude'): 
 // A file next to the state file: `ext` '.context.json' (the server's `claude -p /context` output), '.log' or
 // '.rechecked.json'.
 export const besideState = (statePath: string, ext: string): string => statePath.replace(/\.json$/, ext);
+// Publish a complete snapshot atomically. During handover both processes may write the same state path,
+// so each uses its own temporary file in the same directory.
+export function writeState(path: string, state: ServerState) {
+  const temp = path + '.' + process.pid + '.tmp';
+  try {
+    writeFileSync(temp, JSON.stringify(state));
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
 // The server whose state file is at `path`, if it is still running, else null.
 export function readState(path: string): ServerState | null {
   try { const s = JSON.parse(readFileSync(path, 'utf8')); process.kill(s.pid, 0); return s; } catch { return null; }
