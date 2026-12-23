@@ -340,11 +340,13 @@ for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
         assert.ok(call.entry != null, 'the content list links to its transcript row');
         const transcriptItem = JSON.parse((await get(url + 'transcript?entry=' + call.entry)).body);
         assert.equal(transcriptItem.sections[0].input.skill, skill);
-        const transcriptRows = JSON.parse((await get(url + 'transcript')).body).rows;
+        const transcriptRows: TimelineRow[] = JSON.parse((await get(url + 'transcript')).body).rows;
         assert.equal(call.line, transcriptRows[call.entry].line);
         const full = required((await content(url, node.content, call.i)).body);
         assert.equal(required(full.sections[0].input).skill, skill);
         assert.equal(tokens(full.sections), node.value);
+        const result = required(transcriptRows.find((r) => r.answers === call.entry));
+        assert.deepEqual(full.sections.map((s) => s.source), [transcriptRows[call.entry], result].map((r) => ({ entry: r.i, line: r.line, time: r.time })));
       }
     } finally {
       cleanup();

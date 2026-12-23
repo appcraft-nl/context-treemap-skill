@@ -63,16 +63,14 @@ export function timeline(entries: Entry[], live: Live, agentOf: AgentOf = () => 
     }
   });
   const full = fullOf(rows, sources);
-  const contentEntries = (key: string, index: number) => {
+  const contentSectionEntries = (key: string, index: number) => {
     const item = live.items?.get(key)?.[index];
     if (!item || 'text' in item) return [];
-    const sources = 'input' in item ? [item.use, item.res] : [item.attachment ?? item.block];
-    return sources.flatMap((source) => {
-      const i = source && rowOf.get(source);
-      return i == null ? [] : [i];
-    });
+    const sources = 'input' in item ? [item.use, ...(item.res ? [item.res] : [])] : [item.attachment ?? item.block];
+    return sources.map((source) => source && rowOf.get(source));
   };
-  return { rows, full, search: searchOf(rows, sources, full), contentEntries };
+  const contentEntries = (key: string, index: number) => contentSectionEntries(key, index).filter((i) => i != null);
+  return { rows, full, search: searchOf(rows, sources, full), contentEntries, contentSectionEntries };
 }
 
 // The rows whose text holds `q`, case ignored, in order: the text the page shows of each, its summary and its sections

@@ -205,7 +205,7 @@ async function loadItem(v) {
   if (v.status || sel == null) return;
   const row = v.list[sel];
   if (!row) return;
-  const size = row.tokens, id = sel + ':' + size + ':' + row.entry + ':' + row.line, shown = id + ':' + v.source + ':' + contentNumber(row, v.source), el = byId('dview');
+  const size = row.tokens, id = sel + ':' + size + ':' + JSON.stringify(contentLinks(row)), shown = id + ':' + v.source + ':' + contentNumber(row, v.source), el = byId('dview');
   if (v.shown === shown) return;
   v.shown = shown;
   let item = v.cache.get(id) ?? null;
@@ -217,9 +217,10 @@ async function loadItem(v) {
     if (v !== view || v.shown !== shown) return; // another tile or item was opened meanwhile
     if (!item) { el.innerHTML = '<p class="note">Could not load this item. <a class="link" data-retry>Retry</a></p>'; v.shown = null; return; }
   }
-  el.innerHTML = '<p class="sum">' + contentNumber(row, v.source) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+  const showSources = item.sections.length > 1 && item.sections.some((s) => s.source);
+  el.innerHTML = (showSources ? '' : '<p class="sum">' + contentNumber(row, v.source) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>')
     + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')
-    + sectionsHtml(item.sections);
+    + sectionsHtml(item.sections, null, showSources);
   highlightIn(el);
   el.scrollTop = 0;
 }
@@ -228,10 +229,15 @@ async function loadItem(v) {
 /**
  * @param {ContentItem['sections']} sections
  * @param {RegExp | null} [re]
+ * @param {boolean} [showSources]
  */
-function sectionsHtml(sections, re = null) {
+function sectionsHtml(sections, re = null, showSources = false) {
   const path = sections.find((x) => x.input)?.input?.file_path;
-  return sections.map((x) => '<h3>' + esc(x.label) + ' · ≈' + fmt(x.tokens) + '</h3>' + sectionHtml(x, re, x.path ?? path)).join('');
+  return sections.map((x) => {
+    const source = showSources ? x.source : undefined;
+    const head = source ? '<p class="sum">#' + source.line + (source.time ? ' · ' + clock(source.time) : '') + ' · ≈' + fmt(x.tokens) + ' tokens' + (source.error ? ' · error' : '') + '</p>' : '';
+    return head + '<h3>' + esc(x.label) + (source ? '' : ' · ≈' + fmt(x.tokens)) + '</h3>' + sectionHtml(x, re, x.path ?? path);
+  }).join('');
 }
 // An item's section: a call's input as one row per argument, or a text below the images it holds; what `re` finds marked,
 // and each <pre> saying what it holds, for highlightIn (highlight.js) to colour. JSON whose strings hold text or JSON

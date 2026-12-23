@@ -53,7 +53,7 @@ function fixture() {
     message('prompt-root', 'user', 'Find the unique phrase.'),
     record('event_msg', { type: 'item_completed', item: { type: 'UserMessage', id: 'visible-prompt', content: [{ type: 'text', text: 'Find the unique phrase.' }] } }),
     record('response_item', { type: 'function_call', id: 'tool-item', call_id: 'call-demo', name: 'lookup', namespace: 'mcp__demo', arguments: '{"query":"needle"}' }),
-    record('response_item', { type: 'function_call_output', id: 'result-item', call_id: 'call-demo', output: 'Unique phrase: sapphire.' }),
+    { ...record('response_item', { type: 'function_call_output', id: 'result-item', call_id: 'call-demo', output: 'Unique phrase: sapphire.' }), timestamp: '2026-01-15T09:00:05Z' },
     record('response_item', { type: 'function_call', id: 'spawn-item', call_id: 'spawn-demo', name: 'spawn_agent', namespace: 'collaboration', arguments: '{"task":"Review the demo."}' }),
     record('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'spawn-demo', kind: 'started', agent_thread_id: childId } }),
     record('response_item', { type: 'function_call_output', call_id: 'spawn-demo', output: '{"agent":"reviewer"}' }),
@@ -189,6 +189,9 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   assert.equal(callContent[0].line, call.line);
   const result = required(timeline.rows.find((row) => row.answers === call.i));
   assert.deepEqual(callContent[0].links, [{ entry: call.i, line: call.line }, { entry: result.i, line: result.line }]);
+  const full = required((await content(url, required(call.key), callContent[0].i)).body);
+  assert.deepEqual(full.sections.map((s) => s.source), [call, result].map((r) => ({ entry: r.i, line: r.line, time: r.time })));
+  assert.deepEqual(full.sections.map((s) => s.tokens), [call.tokens, result.tokens]);
   const physicalLines = readFileSync(f.mainFile, 'utf8').split('\n');
   assert.match(physicalLines[required(call.line) - 1], /"id":"tool-item"/);
   assert.match(physicalLines[required(result.line) - 1], /"id":"result-item"/);

@@ -160,8 +160,8 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     }
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &session=, &agent=: of that view
       const q = url.searchParams, shown = source(viewAt(q));
-      const key = q.get('key') ?? '';
-      let body = shown && provider.content(shown.live, key, q.has('item') ? Number(q.get('item')) : null, startedBy(shown.inputs.agents));
+      const key = q.get('key') ?? '', item = q.has('item') ? Number(q.get('item')) : null;
+      let body = shown && provider.content(shown.live, key, item, startedBy(shown.inputs.agents));
       if (shown && Array.isArray(body)) {
         const timeline = timelineOf(shown).rows;
         body = body.map((row) => {
@@ -171,6 +171,12 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
           });
           return { ...row, ...links[0], ...(links.length > 1 && { links }) };
         });
+      } else if (shown && body && !Array.isArray(body) && item != null) {
+        const timeline = timelineOf(shown).rows, entries = timeline.contentSectionEntries(key, item);
+        body = { ...body, sections: body.sections.map((section, i) => {
+          const entry = entries[i], row = entry == null ? undefined : timeline.rows[entry];
+          return row ? { ...section, source: { entry: row.i, line: row.line ?? row.at + 1, time: row.time, error: row.error } } : section;
+        }) };
       }
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }

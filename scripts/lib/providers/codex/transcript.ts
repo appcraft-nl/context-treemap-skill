@@ -238,7 +238,7 @@ export function timelineItems(records: Entry[]): NativeItem[] {
   }
   return [...byIndex].sort(([a], [b]) => a - b).flatMap(([, items]) => items);
 }
-export type Counted = { counted?: Map<string, {key: string, tokens: number}>, items?: ReadonlyMap<string, readonly { sources: string[] }[]> };
+export type Counted = { counted?: Map<string, {key: string, tokens: number}>, items?: ReadonlyMap<string, readonly { sources: (string | undefined)[] }[]> };
 export function timeline(records: Entry[], live: Counted, startedBy: (callId: string) => string|undefined = () => undefined) {
   const items = timelineItems(records);
   const rows: TimelineRow[] = [];
@@ -264,9 +264,8 @@ export function timeline(records: Entry[], live: Counted, startedBy: (callId: st
     const pattern = searchPattern(q);
     return rows.filter((row) => pattern.test(row.summary + '\n' + items[row.i].text)).map((row) => row.i);
   };
-  const contentEntries = (key: string, index: number) => (live.items?.get(key)?.[index]?.sources ?? []).flatMap((source) => {
-    const i = rowOf.get(source);
-    return i == null ? [] : [i];
-  });
-  return { rows, full, search, contentEntries };
+  const contentSectionEntries = (key: string, index: number) => (live.items?.get(key)?.[index]?.sources ?? [])
+    .map((source) => source === undefined ? undefined : rowOf.get(source));
+  const contentEntries = (key: string, index: number) => [...new Set(contentSectionEntries(key, index).filter((i) => i != null))];
+  return { rows, full, search, contentEntries, contentSectionEntries };
 }

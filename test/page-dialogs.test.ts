@@ -95,7 +95,10 @@ test('both dialogs show JSONL line numbers and preserve the exact selection in e
   ];
   const fetch = (url: string) => {
     const request = new URL(url, 'http://x'), q = request.searchParams;
-    if (request.pathname === '/content') return q.has('item') ? { sections: [] } : contentRows;
+    if (request.pathname === '/content') return q.has('item') ? { sections: q.get('item') === '1' ? [
+      { label: 'Input', tokens: 20, input: {}, source: { entry: 1, line: 12, time: '2026-01-15T09:00:00Z' } },
+      { label: 'Result', tokens: 30, text: 'Large result', source: { entry: 2, line: 18, time: '2026-01-15T09:00:05Z' } },
+    ] : [] } : contentRows;
     if (q.has('entry')) return { sections: [{ label: 'Text', tokens: 10, text: 'Selected message ' + q.get('entry') }] };
     return { file: 'fixture-exact', version: 1, total: rows.length, rows };
   };
@@ -104,7 +107,13 @@ test('both dialogs show JSONL line numbers and preserve the exact selection in e
   await settle();
   assert.equal(p.el('dtranscript').hidden, false);
   assert.match(p.el('dlist').innerHTML, /#12.*#18/);
-  assert.match(p.el('dview').innerHTML, /#12/);
+  const clock = (time: string) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const heads = [...p.el('dview').innerHTML.matchAll(/<p class="sum">([^<]*)<\/p>/g)].map((m) => m[1]);
+  assert.deepEqual(heads, [
+    '#12 · ' + clock('2026-01-15T09:00:00Z') + ' · ≈20 tokens',
+    '#18 · ' + clock('2026-01-15T09:00:05Z') + ' · ≈30 tokens',
+  ]);
+  assert.match(p.el('dview').innerHTML, /#12[\s\S]*Input[\s\S]*#18[\s\S]*Result/);
   p.el('dtranscript').onclick(); p.fire('hashchange'); await settle();
   assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('entry'), '1');
   assert.match(p.el('tview').innerHTML, /#12/);
@@ -125,6 +134,24 @@ test('both dialogs show JSONL line numbers and preserve the exact selection in e
   p.fire('hashchange'); await settle();
   assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('item'), '2', 'different blocks on one line stay distinct');
   assert.match(p.el('dview').innerHTML, /#18/);
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+test('a result with zero counted tokens adds its own heading when it arrives', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 20, content: 'test' }] };
+  const call = { entry: 1, line: 12 }, result = { entry: 2, line: 18 };
+  let finished = false;
+  const p = loadPage(model, { live: true, hash: '#content=test', fetch: (url) => new URL(url, 'http://x').searchParams.has('item')
+    ? { sections: [{ label: 'Input', input: {}, tokens: 20, source: call }, ...(finished ? [{ label: 'Result', text: '', tokens: 0, source: result }] : [])] }
+    : [{ i: 0, summary: 'Call', tokens: 20, ...call, ...(finished && { links: [call, result] }) }] });
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await settle();
+  assert.match(p.el('dview').innerHTML, /#12 · ≈20 tokens/);
+  assert.doesNotMatch(p.el('dview').innerHTML, /#18/);
+  finished = true;
+  p.streams[0].send({ ...model, asOf: 'updated' }); await settle();
+  assert.match(p.el('dview').innerHTML, /#18 · ≈0 tokens/);
   assert.deepEqual(p.errors.map(String), []);
 });
 

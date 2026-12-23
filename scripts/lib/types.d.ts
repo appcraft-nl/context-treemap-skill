@@ -132,6 +132,8 @@ export interface ContentRow { i: number; time?: string; summary: string; tokens:
 /** One part of an item in full: a text, cut past a limit, or a call's input. */
 export interface ContentSection {
   label: string; tokens: number; text?: string; cut?: number; images?: string[]; input?: Record<string, unknown>;
+  /** The transcript row this section came from, when recorded. */
+  source?: ContentLink & { time?: string; error?: true };
   /** A transcript result row's: the file its call read or wrote (the content view has the call's input beside it). */
   path?: string;
 }
@@ -238,6 +240,8 @@ export interface Timeline {
   full(i: number): ContentItem | null;
   search(q: string): number[];
   contentEntries(key: string, index: number): number[];
+  /** Transcript rows in section order, including gaps for sections without a recorded source. */
+  contentSectionEntries(key: string, index: number): (number | undefined)[];
 }
 export type AgentOf = (callId: string | undefined) => string | undefined;
 export interface SessionView<T> { session: SessionRef; tx: ServedTx; live: T; agents: TrackedAgent<T>[] }
