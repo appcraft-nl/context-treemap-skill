@@ -2,6 +2,7 @@
 // client.js, which opens it (openContent) and refreshes it on every new model (refreshContent).
 // The sidebar shows a short summary (count, total, heaviest items); the dialog lists every item on the left and shows
 // the selected one in full on the right. The list comes from /content?key=…, each item's text from &item=N.
+// The URL hash holds the open content key and the selected index.
 // The open tile, replaced whole when another one opens: { key, title, ref, list (rows, or null), status (a STATUS key
 // or null), raw (the list as last received), sel (index of the selected item), cache (item fetches by index:size),
 // shown (the index:size on screen, also what a pending fetch checks it is still wanted), fetching (item fetches on the
@@ -22,13 +23,14 @@ const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's
  * @param {string} key
  * @param {string} title
  * @param {string | undefined} ref
+ * @param {number | null} [item]
  */
-function openContent(key, title, ref) {
+function openContent(key, title, ref, item = null) {
   if (view?.key === key) Object.assign(view, { title, ref });
   else view = { key, title, ref, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), fetching: new Map(), shown: null, seq: 0 };
   openRef = null;
   renderContent(view); byId('side').scrollTop = 0;
-  openDialog(view);
+  openDialog(view, item ?? undefined);
   refreshContent();
 }
 // Fetch the list again; re-render only when it changed, so reading isn't disturbed by live updates.
@@ -39,10 +41,11 @@ async function refreshContent() {
   const raw = await fetchText(contentUrl(v.key), (r) => r.ok || r.status === 404);
   if (v !== view || seq !== v.seq || (raw === v.raw && raw != null)) return;
   v.raw = raw; v.list = raw != null ? JSON.parse(raw) : null;
-  v.status = raw == null ? 'error' : v.list ? null : 'empty';
+  v.status = raw == null ? 'error' : v.list?.length ? null : 'empty';
+  if (v.status) v.list = null;
   const side = byId('side'), scroll = side.scrollTop;
   renderContent(v); side.scrollTop = scroll;
-  if (!dlgEl.hidden) renderDialog(v);
+  if (!dlgEl.hidden) renderDialog(v, v.shown == null);
 }
 /** @param {ContentView} v */
 function renderContent(v) { // the sidebar summary
@@ -84,9 +87,42 @@ function openDialog(v, item) {
   if (item != null) v.sel = item;
   syncWrap(); syncJson(); // the transcript may have changed them: drawn again, as they say
   dlgEl.hidden = false; tip.style.display = 'none';
+  setContentHash(v);
   renderDialog(v, true);
 }
-function closeDialog() { dlgEl.hidden = true; }
+function closeDialog() { dlgEl.hidden = true; setContentHash(null); }
+
+// The URL identifies the open tile and its selected original list index, independent of size sorting.
+/** @param {ContentView | null} v @param {boolean} [replace] */
+function setContentHash(v, replace = false) {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (v) params.set('content', v.key); else params.delete('content');
+  if (v?.sel != null) params.set('item', String(v.sel)); else params.delete('item');
+  const hash = '#' + params;
+  if ((location.hash || '#') === hash) return;
+  if (replace) history.replaceState(null, '', hash); else location.hash = hash;
+}
+/** @param {ContentView} v */
+function rememberContent(v) {
+  if (!dlgEl.hidden && v === view && new URLSearchParams(location.hash.slice(1)).get('content') === v.key) setContentHash(v, true);
+}
+/** @param {URLSearchParams} params */
+function syncContent(params) {
+  const key = params.get('content');
+  if (!key) { dlgEl.hidden = true; return; }
+  if (pending) return; // the selected session or agent's model has not arrived yet
+  const item = params.get('item'), index = item == null ? NaN : Number(item);
+  const selected = item?.trim() && Number.isSafeInteger(index) && index >= 0 ? index : null;
+  if (view?.key === key) {
+    if (!dlgEl.hidden && view.sel === selected) return;
+    view.sel = selected;
+    openDialog(view);
+    return;
+  }
+  const node = nodeFor(key);
+  if (node) openContent(key, node.full || node.name, node.ref, selected);
+  else dlgEl.hidden = true;
+}
 // Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
 /**
  * @param {ContentView} v
@@ -99,6 +135,7 @@ function renderDialog(v, reveal) {
   if (v.status) { list.innerHTML = ''; byId('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
   const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
   if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
+  rememberContent(v);
   const scroll = list.scrollTop;
   list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
     + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
@@ -114,6 +151,7 @@ function renderDialog(v, reveal) {
  */
 function select(v, i) {
   v.sel = i;
+  rememberContent(v);
   for (const r of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#dlist .item'))) r.classList.toggle('sel', Number(r.dataset.item) === i);
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
   loadItem(v);
@@ -124,7 +162,9 @@ function select(v, i) {
 async function loadItem(v) {
   const sel = v.sel;
   if (v.status || sel == null) return;
-  const size = v.list[sel].tokens, id = sel + ':' + size, el = byId('dview');
+  const size = v.list[sel]?.tokens;
+  if (size == null) return;
+  const id = sel + ':' + size, el = byId('dview');
   if (v.shown === id) return;
   v.shown = id;
   let item = v.cache.get(id) ?? null;

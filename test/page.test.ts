@@ -292,6 +292,60 @@ test('the content dialog orders entries by size and navigates them in that order
   assert.doesNotMatch(page(model, 'test-build'), /id="dsort"/);
 });
 
+test('the content dialog restores its tile and selected entry from the hash', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const key = 'bucket:Test & content';
+  const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 60, content: key }] };
+  const rows = [{ i: 0, summary: 'Small', tokens: 10 }, { i: 1, summary: 'Large', tokens: 30 }, { i: 2, summary: 'Medium', tokens: 20 }];
+  const fetch = (url: string) => new URL(url, 'http://x').searchParams.has('item') ? { sections: [] } : rows;
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const p = loadPage(model, { live: true, fetch });
+  p.fire('side:click', { target: { closest: (selector) => selector === '[data-cat]' ? { dataset: { cat: 'Test content' } } : null } });
+  await settle();
+  const params = () => new URLSearchParams(p.location.hash.slice(1));
+  assert.equal(params().get('content'), key);
+  assert.equal(params().get('item'), '1');
+  p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} }); await settle();
+  assert.equal(params().get('item'), '2');
+  const hash = p.location.hash;
+  const restored = loadPage(model, { live: true, hash, fetch });
+  await settle();
+  assert.equal(restored.el('dlg').hidden, false);
+  assert.equal(restored.el('dtitle').textContent, 'Test content');
+  assert.match(restored.el('dview').innerHTML, /#3 ·/);
+  restored.streams[0].send({ ...model, header: ['Update'] }); await settle();
+  assert.equal(restored.location.hash, hash);
+  restored.el('dclose').onclick();
+  assert.equal(restored.el('dlg').hidden, true);
+  assert.equal(new URLSearchParams(restored.location.hash.slice(1)).has('content'), false);
+  assert.equal(new URLSearchParams(restored.location.hash.slice(1)).has('item'), false);
+  restored.location.hash = hash; restored.fire('hashchange'); await settle();
+  assert.equal(restored.el('dlg').hidden, false);
+  assert.match(restored.el('dview').innerHTML, /#3 ·/);
+  restored.location.hash = hash.replace('item=2', 'item=0'); restored.fire('hashchange'); await settle();
+  assert.match(restored.el('dview').innerHTML, /#1 ·/);
+  restored.location.hash = hash.replace('item=2', 'item=999'); restored.fire('hashchange'); await settle();
+  assert.match(restored.el('dview').innerHTML, /#2 ·/, 'a missing item falls back to the largest');
+  assert.equal(new URLSearchParams(restored.location.hash.slice(1)).get('item'), '1');
+  assert.deepEqual(restored.errors.map(String), []);
+});
+
+test('a content dialog deep link waits for the selected agent model', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
+  const model = { ...data, agent: 'a1', nodes: [...data.nodes, { name: 'Agent content', value: 10, content: 'agent-items' }] };
+  const hash = '#agent=a1&content=agent-items&item=0';
+  const p = loadPage(data, { live: true, hash, fetch: (url) => new URL(url, 'http://x').searchParams.has('item')
+    ? { sections: [] } : [{ i: 0, summary: 'Only', tokens: 10 }] });
+  assert.equal(p.fetched.some((url) => url.startsWith('/content?')), false);
+  p.streams.at(-1)!.send(model);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(p.location.hash, hash);
+  assert.equal(p.el('dlg').hidden, false);
+  assert.match(p.el('dview').innerHTML, /#1 ·/);
+  assert.ok(p.fetched.some((url) => url.startsWith('/content?') && url.includes('agent=a1')));
+  assert.deepEqual(p.errors.map(String), []);
+});
+
 // An item whose fetch hangs gives up after a while; selecting it again, or Retry, fetches it again.
 test('a content item that did not load is fetched again when selected again', async () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });

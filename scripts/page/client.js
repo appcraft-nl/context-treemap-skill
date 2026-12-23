@@ -192,6 +192,7 @@ let openRef = null;
 const est = (v) => estTok(typeof v === 'string' ? v : JSON.stringify(v) ?? '');
 /** @param {string | null | undefined} ref */
 function openDetail(ref) {
+  if (view && !dlgEl.hidden) closeDialog();
   openRef = ref; view = null; renderDetail();
   if (ref) byId('side').scrollTop = 0;
 }
@@ -339,9 +340,12 @@ const names = (n) => path(n).slice(1).map((c) => c.name);
 const hashFor = (p) => {
   const q = new URLSearchParams(shownView());
   if (p.length) q.set('path', p.join('>'));
+  const current = new URLSearchParams(location.hash.slice(1));
+  if (LIVE && current.has('content')) {
+    for (const key of ['content', 'item']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
+  }
   if (transcriptShown) {
     q.set('transcript', '1');
-    const current = new URLSearchParams(location.hash.slice(1));
     for (const key of ['entry', 'q']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
   }
   return '#' + q;
@@ -367,14 +371,14 @@ function applyHash() {
   const switched = session !== shownSession || agent !== shownAgent;
   if (switched) { // another view: its own model comes over its own stream
     shownSession = session; shownAgent = agent; pending ||= DATA.session !== session || DATA.agent !== agent;
-    view = null; openRef = null; closeDialog(); renderDetail(); agentPicker();
+    view = null; openRef = null; dlgEl.hidden = true; renderDetail(); agentPicker();
     if (pending) { DATA = { ...DATA, nodes: [], sidebar: [] }; tree = buildTree(); panels(); }
   }
   if (switched || !events) connect();
   tree ??= buildTree();
   viewRoot = resolve(hashPath());
   render();
-  if (LIVE) syncTranscript(q);
+  if (LIVE) { syncContent(q); syncTranscript(q); }
 }
 addEventListener('hashchange', applyHash);
 // Toggles and new models change the tree but not the place: keep the zoom path, without a new history entry.
@@ -452,6 +456,7 @@ function connect() {
     pending = false;
     liveIndicator('live');
     panels(); retoggle(); blink(); refreshContent(); refreshTranscript();
+    syncContent(new URLSearchParams(location.hash.slice(1)));
   };
 }
 
