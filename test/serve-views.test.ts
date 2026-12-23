@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { appendFileSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { content, fixtureDir, get, line, nodesWithContent, sandbox, subscribe, SUMMARY, tokens, until, within } from '../test-support/serve-sandbox.ts';
+import type { ContentItem, ContentRow, Entry, TimelineRow } from '../scripts/lib/types.d.ts';
+import type { StreamModel } from '../test-support/serve-sandbox.ts';
+import { detailOf, required } from '../test-support/assertions.ts';
+import { content, fixtureDir, get, getJson, line, nodesWithContent, sandbox, subscribe, SUMMARY, tokens, until, within } from '../test-support/serve-sandbox.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -31,14 +34,14 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     writeFileSync(agentFile, lines.slice(0, -1).join('\n') + '\n'); // its last reply is still to come
     const listed = await events.next();
     assert.deepEqual(listed.agents.map((a) => [a.id, a.name]), [['a1', 'lint-review']]);
-    assert.deepEqual(listed.sidebar.find((s) => s.title === 'Subagents').rows.map((r) => r.agent), ['a1']);
+    assert.deepEqual(required(listed.sidebar.find((s) => s.title === 'Subagents')).rows.map((r) => r.agent), ['a1']);
 
     // The agent's own view: its window, its start split, the header names it; the session's history is left out.
     const agent = subscribe(url + 'events?agent=a1');
     const first = await agent.next();
     assert.equal(first.agent, 'a1');
     assert.match(first.usage, /^12k \//);
-    assert.ok(!first.header.some((h) => h.includes('lint-review')), 'the picker names the agent: ' + first.header.join(' | '));
+    assert.ok(!first.header.some((h) => h?.includes('lint-review')), 'the picker names the agent: ' + first.header.join(' | '));
     assert.equal(first.main.usage, listed.main.usage, 'the picker\'s main entry as the session\'s page has it');
     assert.match(first.asOf, /^exact, last reply at /);
     t.assert.snapshot(first.header); // golden: an agent's header
@@ -46,16 +49,16 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
     // Only what describes the agent: not the session's MCP servers, deferred tools or skills from its /context.
     assert.ok(!first.nodes.some((n) => n.deferred), first.nodes.map((n) => n.name).join(', '));
     assert.deepEqual(first.sidebar.map((s) => s.title), ['Categories', 'Not in context', 'Messages', 'Subagents']);
-    assert.ok(agent.details['tool:Read'], 'the agent\'s own tool details');
+    assert.ok(agent.details?.['tool:Read'], 'the agent\'s own tool details');
     // Content comes from the agent's transcript.
     const calls = await get(url + 'content?agent=a1&key=' + encodeURIComponent('calls:Read'));
     assert.equal(calls.status, 200);
     assert.match(JSON.parse(calls.body)[0].summary, /^\.eslintrc\.json/);
     assert.equal((await get(url + 'content?agent=nope&key=calls:Read')).status, 404);
     // In the session, the Agent call names the agent it started, in the list and in full.
-    const [started] = (await content(url, 'calls:Agent')).body;
+    const [started] = required((await content(url, 'calls:Agent')).body);
     assert.equal(started.agent, 'a1');
-    assert.equal((await content(url, 'calls:Agent', started.i)).body.agent, 'a1');
+    assert.equal(required((await content(url, 'calls:Agent', started.i)).body).agent, 'a1');
 
     // Its next reply reaches the agent's page, and the session's page sees its new size.
     appendFileSync(agentFile, lines.at(-1) + '\n');
@@ -76,7 +79,7 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
       usage: { input_tokens: 10, cache_read_input_tokens: 12600, cache_creation_input_tokens: 0, output_tokens: 20 } } }));
     await agent.next();
     for (const f of ['agent-a2.meta.json', 'agent-a2.jsonl']) writeFileSync(join(agents, f), readFileSync(join(from, f)));
-    let nested;
+    let nested: StreamModel;
     do nested = await events.next(); while (nested.agents.length < 2);
     assert.deepEqual(nested.agents.map((a) => [a.id, a.parent ?? null, a.depth]), [['a1', null, 1], ['a2', 'a1', 2]]);
     const [inAgent] = JSON.parse((await get(url + 'content?agent=a1&key=' + encodeURIComponent('calls:Agent'))).body);
@@ -88,7 +91,7 @@ test('--serve lists subagents as they start, and serves each one\'s own model an
 });
 
 // Copies the fixture agent a1 into the sandbox session as agent `id`, with only the transcript lines `keep` picks.
-const fixtureAgent = (dir, id, keep = () => true) => {
+const fixtureAgent = (dir: string, id: string, keep: (entry: Entry, index: number) => boolean = () => true) => {
   const agents = join(dir, 'fixture-exact', 'subagents'), from = join(fixtureDir, 'fixture-request', 'subagents');
   mkdirSync(agents, { recursive: true });
   writeFileSync(join(agents, 'agent-' + id + '.meta.json'), readFileSync(join(from, 'agent-a1.meta.json')));
@@ -124,8 +127,8 @@ test('an agent without a recorded first request shows only its own context, not 
     const events = subscribe(url + 'events');
     await events.next();
     fixtureAgent(dir, 'a1', (o, i) => i === 0); // only its prompt: no reply yet, estimated
-    fixtureAgent(dir, 'a3', (o) => !o.type.startsWith('api-request')); // replies, but no request records: exact
-    let listed;
+    fixtureAgent(dir, 'a3', (o) => !o.type?.startsWith('api-request')); // replies, but no request records: exact
+    let listed: StreamModel;
     do listed = await events.next(); while (listed.agents.length < 2);
     const own = new Set(['Messages', 'At start', 'Tools loaded this session', 'Free space', 'Autocompact buffer']);
     for (const id of ['a1', 'a3']) {
@@ -133,7 +136,7 @@ test('an agent without a recorded first request shows only its own context, not 
       sub.close();
       const names = model.nodes.map((n) => n.name);
       assert.deepEqual(names.filter((n) => !own.has(n)), [], id + ': ' + names.join(', '));
-      const size = listed.agents.find((a) => a.id === id).usage.split(' (')[0];
+      const size = required(listed.agents.find((a) => a.id === id)).usage.split(' (')[0];
       assert.equal(model.usage.split(' / ')[0], size, id + ': the treemap\'s total is the size the picker gives');
     }
     const exact = subscribe(url + 'events?agent=a3'), a3 = await exact.next();
@@ -161,11 +164,11 @@ test('a skill an agent calls shows where it comes from, as in the session', asyn
       usage: { input_tokens: 10, cache_read_input_tokens: 12600, cache_creation_input_tokens: 0, output_tokens: 20 } } })
       + line({ ...sidechain, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'atu-skill', content: [{ type: 'text', text: 'Launching skill: demo-skill' }] }] } }));
     while (!(await events.next()).agents.length);
-    const source = events.details['skill:demo-skill']?.source;
+    const source = detailOf(events.details, 'skill:demo-skill').source;
     assert.ok(source, 'the session lists demo-skill with its source');
     const agent = subscribe(url + 'events?agent=a1'), model = await agent.next();
     agent.close(); events.close();
-    assert.equal(agent.details['skill:demo-skill']?.source, source);
+    assert.equal(detailOf(agent.details, 'skill:demo-skill').source, source);
     assert.ok(!model.sidebar.some((s) => s.title === 'Heaviest skills'), model.sidebar.map((s) => s.title).join(', '));
   } finally {
     cleanup();
@@ -185,7 +188,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     const main = await events.next();
     assert.equal(main.session, null);
     assert.deepEqual(main.sessions.map((s) => s.id).sort(), ['fixture-estimate', 'fixture-request'], 'the current session is not listed');
-    const request = main.sessions.find((s) => s.id === 'fixture-request');
+    const request = required(main.sessions.find((s) => s.id === 'fixture-request'));
     assert.ok(request.prompt && request.time, JSON.stringify(request));
     assert.deepEqual(request.agents.map((a) => [a.id, a.depth]), [['a1', 1], ['a2', 2]]);
 
@@ -198,7 +201,7 @@ test('--serve lists the project\'s earlier sessions and serves each one, with it
     assert.deepEqual(model.main, main.main);
     assert.ok(!model.header.includes('earlier session, not live'));
     assert.ok(model.nodes.some((n) => n.name === 'System prompt'), 'the start split from its recorded first request');
-    assert.deepEqual(model.sidebar.find((s) => s.title === 'Subagents').rows.map((r) => r.agent), ['a1', 'a2']);
+    assert.deepEqual(required(model.sidebar.find((s) => s.title === 'Subagents')).rows.map((r) => r.agent), ['a1', 'a2']);
     const calls = await get(url + 'content?session=fixture-request&key=' + encodeURIComponent('bucket:Your messages & commands'));
     assert.equal(calls.status, 200);
     assert.ok(JSON.parse(calls.body).length);
@@ -233,16 +236,19 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
   const { dir, transcript, cli, cleanup } = sandbox();
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
-    const json = async (q) => { const r = await get(url + 'transcript?' + q); return { status: r.status, body: JSON.parse(r.body) }; };
-    const all = (await json('from=0&limit=500')).body;
+    type TranscriptPage = { file: string; version: number; total: number; rows: TimelineRow[]; changed?: number };
+    type TranscriptSearch = { file: string; version: number; total: number; hits: number[] };
+    const json = <T>(q: string) => getJson<T>(url + 'transcript?' + q);
+    const pageOf = async (q: string) => required((await json<TranscriptPage>(q)).body);
+    const all = await pageOf('from=0&limit=500');
     assert.equal(all.total, all.rows.length);
     assert.equal(all.file, 'fixture-exact', 'the transcript the rows are of');
-    assert.equal((await json('from=0')).body.version, all.version, 'not rebuilt while the transcript stays the same');
-    const page = (await json('from=5&limit=3')).body;
+    assert.equal((await pageOf('from=0')).version, all.version, 'not rebuilt while the transcript stays the same');
+    const page = await pageOf('from=5&limit=3');
     assert.equal(page.total, all.total);
     assert.deepEqual(page.rows, all.rows.slice(5, 8));
-    const call = all.rows.find((r) => r.kind === 'call' && r.key);
-    const full = (await json('entry=' + call.i)).body;
+    const call = required(all.rows.find((r) => r.kind === 'call' && r.key));
+    const full = required((await json<ContentItem>('entry=' + call.i)).body);
     assert.equal(full.sections[0].label, 'Input');
     assert.equal(full.summary, call.summary);
     assert.equal((await json('entry=' + all.total)).status, 404);
@@ -251,37 +257,37 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
     // A new reply is a new row at the end.
     appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm7', role: 'assistant', content: [{ type: 'text', text: 'One more.' }],
       usage: { input_tokens: 10, cache_read_input_tokens: 30090, cache_creation_input_tokens: 0, output_tokens: 60 } } }));
-    let grown;
-    await until(async () => (grown = (await json('from=0')).body).total === all.total + 1);
-    assert.equal(grown.rows.at(-1).summary, 'One more.');
+    let grown!: TranscriptPage;
+    await until(async () => (grown = (await pageOf('from=0'))).total === all.total + 1);
+    assert.equal(required(grown.rows.at(-1)).summary, 'One more.');
     assert.equal(grown.version, all.version, 'rows added at the end change none the page has');
-    assert.equal((await json('from=0&since=' + all.version)).body.changed, grown.total, 'none changed since');
+    assert.equal((await pageOf('from=0&since=' + all.version)).changed, grown.total, 'none changed since');
     // A prompt is sized ≈ until the reply after it says what it added: that changes a row the page may have.
     appendFileSync(transcript, line({ type: 'user', message: { role: 'user', content: 'And one more?' } }));
-    await until(async () => (grown = (await json('from=0')).body).total === all.total + 2);
+    await until(async () => (grown = (await pageOf('from=0'))).total === all.total + 2);
     const prompt = grown.total - 1;
     assert.equal(grown.rows[prompt].key, undefined, 'not counted yet');
     appendFileSync(transcript, line({ type: 'assistant', message: { id: 'm8', role: 'assistant', content: [{ type: 'text', text: 'Sure.' }],
       usage: { input_tokens: 10, cache_read_input_tokens: 30200, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
-    let counted;
-    await until(async () => (counted = (await json('from=0&since=' + grown.version)).body).total === all.total + 3);
+    let counted!: TranscriptPage;
+    await until(async () => (counted = (await pageOf('from=0&since=' + grown.version))).total === all.total + 3);
     assert.ok(counted.rows[prompt].key, 'counted now');
     assert.notEqual(counted.version, grown.version, 'a row the page has changed');
     assert.equal(counted.changed, prompt, 'the first row that changed');
-    assert.equal((await json('from=0&since=' + all.version)).body.changed, prompt, 'since an older build, too');
-    assert.equal((await json('from=0&since=-1')).body.changed, 0, 'a build it no longer knows: every row');
-    assert.equal((await json('from=0')).body.changed, undefined, 'only when asked');
+    assert.equal((await pageOf('from=0&since=' + all.version)).changed, prompt, 'since an older build, too');
+    assert.equal((await pageOf('from=0&since=-1')).changed, 0, 'a build it no longer knows: every row');
+    assert.equal((await pageOf('from=0')).changed, undefined, 'only when asked');
     grown = counted;
     // Search: the rows whose text holds the query, of the build the page has.
-    const found = (await json('q=one%20MORE')).body;
+    const found = required((await json<TranscriptSearch>('q=one%20MORE')).body);
     assert.deepEqual(found.hits, [prompt - 1, prompt], 'the reply and the prompt after it');
     assert.equal(found.version, grown.version);
-    assert.deepEqual((await json('q=')).body.hits, []);
+    assert.deepEqual(required((await json<TranscriptSearch>('q=')).body).hits, []);
 
     fixtureAgent(dir, 'a1');
-    let agent;
-    await until(async () => (agent = await json('agent=a1')).status === 200);
-    assert.ok(agent.body.rows.some((r) => r.kind === 'call' && r.tool === 'Read'), 'the agent\'s own transcript');
+    let agent!: Awaited<ReturnType<typeof json<TranscriptPage>>>;
+    await until(async () => (agent = await json<TranscriptPage>('agent=a1')).status === 200);
+    assert.ok(required(agent.body).rows.some((r) => r.kind === 'call' && r.tool === 'Read'), 'the agent\'s own transcript');
     assert.equal((await json('agent=nope')).status, 404);
     assert.equal((await json('session=nope')).status, 404);
   } finally {
@@ -293,7 +299,7 @@ test('--serve serves the transcript as rows, in pages, in full, and per subagent
 // `summaryAt`: the only content key that lists the compaction summary. Without usage figures it is one of your
 // messages; with a recorded first request it is its own category; with usage figures but no recorded request it is
 // part of the baseline ("Other at start"), which lists nothing.
-const SESSIONS = {
+const SESSIONS: Record<string, { summaryAt: string[]; skill?: string }> = {
   'fixture-exact': { summaryAt: [], skill: 'demo-skill' },
   'fixture-estimate': { summaryAt: ['bucket:Your messages & commands'] },
   'fixture-request': { summaryAt: ['start:Compaction summary'] },
@@ -305,14 +311,14 @@ for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
       const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
       const events = subscribe(url + 'events'), model = await events.next();
       events.close();
-      const nodes = nodesWithContent(model), lists = new Map();
+      const nodes = nodesWithContent(model), lists = new Map<string, ContentRow[]>();
       assert.ok(nodes.length, 'no content keys');
       for (const n of nodes) lists.set(n.content, (await content(url, n.content)).body ?? []);
 
       // The items behind each tile add up to its value, within rounding.
       for (const n of nodes) {
-        const total = tokens(lists.get(n.content));
-        assert.ok(Math.abs(total - n.value) <= Math.max(1, lists.get(n.content).length), n.content + ': items add up to ' + total + ', tile is ' + n.value);
+        const total = tokens(required(lists.get(n.content)));
+        assert.ok(Math.abs(total - required(n.value)) <= Math.max(1, required(lists.get(n.content)).length), n.content + ': items add up to ' + total + ', tile is ' + n.value);
       }
       // The compaction summary is listed under the tile that counts it.
       assert.deepEqual([...lists].filter(([, list]) => list.some((x) => SUMMARY.test(x.summary))).map(([key]) => key), summaryAt);
@@ -320,10 +326,10 @@ for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
       if (skill) {
         const node = nodes.find((n) => n.content === 'calls:Skill › ' + skill);
         assert.ok(node, 'no content key for the skill call');
-        const [call] = lists.get(node.content);
+        const [call] = required(lists.get(node.content));
         assert.equal(call.summary, skill);
-        const full = (await content(url, node.content, call.i)).body;
-        assert.equal(full.sections[0].input.skill, skill);
+        const full = required((await content(url, node.content, call.i)).body);
+        assert.equal(required(full.sections[0].input).skill, skill);
         assert.equal(tokens(full.sections), node.value);
       }
     } finally {
@@ -345,16 +351,16 @@ test('another open session becomes live, updates, and returns to history when cl
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     events = subscribe(url + 'events?session=fixture-request');
     const first = await events.next();
-    assert.equal(first.sessions.find(s => s.id === 'fixture-request').open, true);
+    assert.equal(required(first.sessions.find(s => s.id === 'fixture-request')).open, true);
     const before = JSON.parse((await get(url + 'transcript?session=fixture-request')).body).total;
     appendFileSync(file, line({ type: 'user', message: { role: 'user', content: 'Another open session prompt' } }));
     await events.next();
     assert.ok(JSON.parse((await get(url + 'transcript?session=fixture-request')).body).total > before);
     rmSync(registration);
     const closed = await events.next(15000);
-    assert.ok(!closed.sessions.find(s => s.id === 'fixture-request').open);
+    assert.ok(!required(closed.sessions.find(s => s.id === 'fixture-request')).open);
     writeFileSync(registration, JSON.stringify({ pid: process.pid, sessionId: 'fixture-request', kind: 'interactive', status: 'idle' }));
     const resumed = await events.next();
-    assert.equal(resumed.sessions.find(s => s.id === 'fixture-request').open, true);
+    assert.equal(required(resumed.sessions.find(s => s.id === 'fixture-request')).open, true);
   } finally { events?.close(); cleanup(); }
 });

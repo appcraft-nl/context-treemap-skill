@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { required } from '../test-support/assertions.ts';
 import { responseItem, timelineItems, timeline, promptOf } from '../scripts/lib/providers/codex/transcript.ts';
 
-const r = (type, payload) => ({ timestamp: '2026-03-01T10:00:00Z', type, payload });
-const msg = (role, text, id) => r('response_item', { type: 'message', role, id, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }] });
-const ev = (type, fields) => r('event_msg', { type: 'item_completed', item: { type, ...fields } });
-const item = (type, fields) => r('response_item', { type, ...fields });
+const r = (type: string, payload: Record<string, unknown>) => ({ timestamp: '2026-03-01T10:00:00Z', type, payload });
+const msg = (role: string, text: string, id?: string) => r('response_item', { type: 'message', role, id, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }] });
+const ev = (type: string, fields: Record<string, unknown>) => r('event_msg', { type: 'item_completed', item: { type, ...fields } });
+const item = (type: string, fields: Record<string, unknown>) => r('response_item', { type, ...fields });
 
 test('additional tool definitions retain a JSON array with multiline descriptions', () => {
   const namespace = { type: 'namespace', name: 'functions', tools: [
@@ -13,9 +14,9 @@ test('additional tool definitions retain a JSON array with multiline description
   ] };
   for (const tools of [[namespace, { type: 'function', name: 'wait', description: 'Wait' }], [namespace], []]) {
     const { full } = timeline([item('additional_tools', { role: 'system', tools })], {});
-    const section = full(0).sections[0];
+    const section = required(full(0)).sections[0];
     assert.equal(section.label, 'Additional tools');
-    assert.deepEqual(JSON.parse(section.text), tools);
+    assert.deepEqual(JSON.parse(required(section.text)), tools);
   }
 });
 
@@ -47,7 +48,7 @@ test('a visible user message with a skill mention and local image coalesces with
   const { rows, full, search } = timeline(logs, { counted: new Map([['0', { key: 'prompts', tokens: 100 }]]) });
   assert.equal(rows.filter((r) => r.kind === 'prompt').length, 1);
   assert.equal(rows[0].key, 'prompts');
-  assert.deepEqual(full(0).sections[0].images, ['data:image/png;base64,abc']);
+  assert.deepEqual(required(full(0)).sections[0].images, ['data:image/png;base64,abc']);
   assert.deepEqual(search('review-images'), [0]);
 });
 
@@ -68,8 +69,8 @@ test('keeps call/result order, plain custom input and namespaces; links visible 
   assert.deepEqual(items[3].sections[0].images, ['data:image/png;base64,abc']);
   const { rows, full, search } = timeline(logs, { counted: new Map([['0', { key: 'tools', tokens: 9 }]]) });
   assert.equal(rows[0].key, 'tools'); assert.equal(rows[0].tokens, 9);
-  assert.equal(rows[2].answers, 0); assert.equal(rows[3].answers, 1); assert.equal(rows.at(-1).answers, undefined);
-  assert.equal(full(1).sections[0].input.input, 'plain source');
+  assert.equal(rows[2].answers, 0); assert.equal(rows[3].answers, 1); assert.equal(required(rows.at(-1)).answers, undefined);
+  assert.equal(required(required(full(1)).sections[0].input).input, 'plain source');
   assert.deepEqual(search('README.md'), [0]);
 });
 
@@ -83,12 +84,12 @@ test('reasoning summaries and opaque placeholders, raw records, compaction, and 
   assert.equal(items[1].text.includes('opaque'), true);
   assert.equal(items[1].text.includes('secret'), false);
   assert.equal(items[3].text.includes('new_unknown'), true);
-  assert.equal(timeline(logs, {}).rows.at(-1).answers, 4);
-  assert.equal(responseItem(logs[1].payload, 42).source, '42');
+  assert.equal(required(timeline(logs, {}).rows.at(-1)).answers, 4);
+  assert.equal(required(responseItem(logs[1].payload, 42)).source, '42');
 });
 
 test('recorded message metadata distinguishes injected user context and image-only user input', () => {
-  const payload = (content, kinds) => item('message', { role: 'user', content, internal_chat_message_metadata_passthrough: { content_item_kinds: kinds } });
+  const payload = (content: Record<string, unknown>[], kinds: string[]) => item('message', { role: 'user', content, internal_chat_message_metadata_passthrough: { content_item_kinds: kinds } });
   const env = payload([{ type: 'input_text', text: 'Injected context without known tags' }], ['environments.environment_context']);
   const ask = payload([{ type: 'input_text', text: 'Injected' }, { type: 'input_text', text: 'Please proceed' }], ['hooks.additional_context', 'user.text']);
   const img = payload([{ type: 'input_image', image_url: 'data:image/png;base64,abc' }], ['user.image']);

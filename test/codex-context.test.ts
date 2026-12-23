@@ -1,27 +1,40 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze, content } from '../scripts/lib/providers/codex/context.ts';
+import type { CodexLive } from '../scripts/lib/providers/codex/context.ts';
+import type { TreeNode } from '../scripts/lib/types.d.ts';
+import { required } from '../test-support/assertions.ts';
 
-const record = (type, payload) => ({ type, payload, timestamp: '2026-01-01T00:00:00Z' });
-const item = (payload) => record('response_item', payload);
-const event = (type, fields) => record('event_msg', { type, ...fields });
-const message = (role, text, id, kind) => item({ type: 'message', id, role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }], ...(kind && { internal_chat_message_metadata_passthrough: { content_item_kinds: [kind] } }) });
-const usage = (input, output, cached = 0, reasoning = 0) => ({ input_tokens: input, output_tokens: output, cached_input_tokens: cached, reasoning_output_tokens: reasoning, total_tokens: input + output });
-const response = (response_id, u, cumulative, extra = {}) => record('token_usage_record', { response_id, usage: u, thread_token_usage: cumulative, model: 'gpt-test', ...extra });
-const count = (last, total, window = 1000) => event('token_count', { info: { last_token_usage: last, total_token_usage: total, model_context_window: window } });
-const sum = (nodes) => nodes.reduce((n, node) => n + (node.children ? sum(node.children) : node.value), 0);
-const cat = (live, name) => live.nodes.find((node) => node.name === name);
-const verify = (live) => {
+const record = (type: string, payload: Record<string, unknown>) => ({ type, payload, timestamp: '2026-01-01T00:00:00Z' });
+const item = (payload: Record<string, unknown>) => record('response_item', payload);
+const event = (type: string, fields: Record<string, unknown>) => record('event_msg', { type, ...fields });
+const message = (role: string, text: string, id: string, kind?: string) => item({ type: 'message', id, role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }], ...(kind && { internal_chat_message_metadata_passthrough: { content_item_kinds: [kind] } }) });
+const usage = (input: number, output: number, cached = 0, reasoning = 0) => ({ input_tokens: input, output_tokens: output, cached_input_tokens: cached, reasoning_output_tokens: reasoning, total_tokens: input + output });
+const response = (response_id: string, u: ReturnType<typeof usage>, cumulative: ReturnType<typeof usage>, extra: Record<string, unknown> = {}) => record('token_usage_record', { response_id, usage: u, thread_token_usage: cumulative, model: 'gpt-test', ...extra });
+const count = (last: Partial<ReturnType<typeof usage>>, total: Partial<ReturnType<typeof usage>>, window: number | null = 1000) => event('token_count', { info: { last_token_usage: last, total_token_usage: total, model_context_window: window } });
+const sum = (nodes: TreeNode[]): number => nodes.reduce((n, node) => n + (node.children ? sum(node.children) : node.value), 0);
+const cat = (live: CodexLive, name: string) => required(live.nodes.find((node) => node.name === name), `Missing category ${name}`);
+const contentRows = (live: CodexLive, key: string) => {
+  const rows = content(live, key, null);
+  assert.ok(Array.isArray(rows));
+  return rows;
+};
+const contentItem = (live: CodexLive, key: string, index: number) => {
+  const item = content(live, key, index);
+  assert.ok(item && !Array.isArray(item));
+  return item;
+};
+const verify = (live: CodexLive) => {
   assert.equal(sum(live.nodes), live.total);
-  function descend(nodes) {
+  function descend(nodes: TreeNode[]) {
     for (const n of nodes) {
-      assert.ok(n.value >= 0 && Number.isInteger(n.value));
+      assert.ok(required(n.value) >= 0 && Number.isInteger(n.value));
       if (n.children) { assert.equal(sum(n.children), n.value); descend(n.children); }
       if (n.content) {
-        const rows = content(live, n.content, null);
+        const rows = contentRows(live, n.content);
         assert.equal(rows.reduce((s, row) => s + row.tokens, 0), n.value);
         for (const row of rows) {
-          const detail = content(live, n.content, row.i);
+          const detail = contentItem(live, n.content, row.i);
           assert.equal(detail.sections.reduce((s, sec) => s + sec.tokens, 0), row.tokens);
         }
       }
@@ -72,7 +85,7 @@ test('duplicate and auxiliary response usage cannot replace the context snapshot
     count(main, spending), response('main', main, spending), message('user', 'Pending prompt', 'pending')];
   const live = analyze(entries);
   assert.equal(live.total, 104);
-  assert.equal(live.cumulative.total, 909);
+  assert.equal(live.cumulative!.total, 909);
   assert.equal(live.counted.has('8'), false);
   verify(live);
 });
@@ -106,7 +119,7 @@ test('an unmeasured compaction does not keep a stale occupancy snapshot', () => 
   const live = analyze(entries);
   assert.equal(live.accuracy, 'estimated');
   assert.equal(live.counted.has('0'), false);
-  assert.ok(live.total < 103);
+  assert.ok(required(live.total) < 103);
   verify(live);
 });
 
@@ -159,7 +172,7 @@ test('child thread uses inherited context but starts its own measurement and cum
   verify(pending);
   const measured = analyze([...inherited, message('assistant', 'Child response', 'a'), response('child-response', childUsage, childUsage, { model:'child-model', thread_id:'child' }), count(childUsage, childUsage, 2000)]);
   assert.equal(measured.total, 128);
-  assert.equal(measured.cumulative.total, 128);
+  assert.equal(measured.cumulative!.total, 128);
   assert.equal(measured.window, 2000);
   verify(measured);
 });
@@ -181,14 +194,14 @@ test('tool inputs and results from a retained response reconcile in a single con
   const live = analyze([message('user','Prompt','p'), item({ type:'custom_tool_call', name:'run', id:'in', call_id:'id', input:'abcd' }),
     response('r1',u1,u1), item({ type:'custom_tool_call_output', id:'out', call_id:'id', output:'response' }), count(u1,u1),
     message('assistant','Done','a'), response('r2',u2,aggregate), count(u2,aggregate)]);
-  const input = live.counted.get('1'), result = live.counted.get('3');
+  const input = required(live.counted.get('1')), result = required(live.counted.get('3'));
   assert.equal(input.key,result.key);
   assert.equal(input.tokens,4);
   assert.equal(result.tokens,2);
-  const rows = content(live,input.key,null);
+  const rows = contentRows(live,input.key);
   assert.equal(rows.length,1);
   assert.equal(rows[0].tokens,6);
-  assert.deepEqual(content(live,input.key,0).sections.map((s)=>s.tokens),[4,2]);
+  assert.deepEqual(contentItem(live,input.key,0).sections.map((s)=>s.tokens),[4,2]);
   verify(live);
 });
 
@@ -237,7 +250,7 @@ test('child history boundary uses stored ordinals even if the parsed record arra
   const live = analyze(entries);
   assert.equal(live.accuracy,'reported');
   assert.equal(live.total,104);
-  assert.equal(live.cumulative.total,104);
+  assert.equal(live.cumulative!.total,104);
   assert.equal(live.window,2000);
   assert.ok(live.counted.has('1'));
   verify(live);
@@ -245,9 +258,9 @@ test('child history boundary uses stored ordinals even if the parsed record arra
 
 test('timeline source for a multi-definition record links to the whole declarations tile', () => {
   const live = analyze([item({type:'additional_tools',id:'defs',tools:[{type:'namespace',name:'mcp__demo',tools:[{type:'function',name:'one',parameters:{}},{type:'function',name:'two',parameters:{}}]}]})]);
-  const allocated = live.counted.get('0');
+  const allocated = required(live.counted.get('0'));
   assert.equal(allocated.tokens,live.total);
-  assert.equal(content(live,allocated.key,null).reduce((n,r)=>n+r.tokens,0),allocated.tokens);
+  assert.equal(contentRows(live,allocated.key).reduce((n,r)=>n+r.tokens,0),allocated.tokens);
   verify(live);
 });
 

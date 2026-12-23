@@ -12,5 +12,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["scripts/**/*.ts", "test-support/**/*.ts"]
+  "include": ["scripts/**/*.ts", "test-support/**/*.ts", "test/**/*.ts"]
 }

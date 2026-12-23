@@ -5,7 +5,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-const hl = ({} as any);
+// The classic script populates this context with its global functions.
+type Span = [start: number, end: number, kind: string];
+interface HighlightContext {
+  spans(text: string, lang: string | null | undefined): Span[];
+  guessLang(text: string, sure: boolean): string | null;
+  langOf(path: unknown): string | null;
+  argAttrs(key: string, path: unknown): string;
+  textAttrs(path: unknown): string;
+  ansiSplit(text: string): { text: string; spans: Span[] };
+  preHtml(text: string, attrs: string, mark: (text: string) => string): string;
+}
+const hl = {} as HighlightContext;
 runInNewContext(readFileSync(new URL('../scripts/page/highlight.js', import.meta.url), 'utf8'), hl, { filename: 'highlight.js' });
 // Each coloured span as [kind, its text], in this realm's arrays.
 const shown = (text: string, lang: string) => Array.from(hl.spans(text, lang), ([s, e, k]) => [k, text.slice(s, e)]);
@@ -181,7 +192,7 @@ test('a <pre> says what it holds: a call\'s arguments by their name and file, a 
 });
 
 // Spans as [kind, their text] in this realm's arrays.
-const runs = (a: { text: string, spans: [number, number, string][] }) => Array.from(a.spans, ([s, e, k]) => [k, a.text.slice(s, e)]);
+const runs = (a: { text: string, spans: Span[] }) => Array.from(a.spans, ([s, e, k]) => [k, a.text.slice(s, e)]);
 
 test('ANSI: the codes go, their colours stay; bold brightens, 256 and 24-bit colours take the nearest of the 16', () => {
   const a = hl.ansiSplit('\x1b[31mred\x1b[0m plain \x1b[1;32mok\x1b[0m \x1b[38;2;224;165;68morange\x1b[39m \x1b[2mdim\x1b[0m \x1b[44mbg\x1b[49m'

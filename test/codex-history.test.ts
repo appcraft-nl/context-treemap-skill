@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Entry, SessionRef } from '../scripts/lib/types.d.ts';
+import { required } from '../test-support/assertions.ts';
 import { scanHistory } from '../scripts/lib/providers/codex/history.ts';
 
 test('Codex history counts observed MCP calls and skill activity in its selected project', (t) => {
@@ -15,12 +17,12 @@ test('Codex history counts observed MCP calls and skill activity in its selected
   });
   const date = '2026-01-15', dir = join(home, 'sessions', '2026', '01', '15');
   mkdirSync(dir, { recursive: true });
-  const record = (type, payload) => ({ timestamp: date + 'T09:00:00Z', type, payload });
-  const call = (id, name, args, namespace) => record('response_item', {
+  const record = (type: string, payload: Record<string, unknown>) => ({ timestamp: date + 'T09:00:00Z', type, payload });
+  const call = (id: string, name: string, args: Record<string, unknown>, namespace?: string) => record('response_item', {
     type: 'function_call', call_id: id, name, namespace, arguments: JSON.stringify(args),
   });
-  const visible = (type, fields) => record('event_msg', { type: 'item_completed', item: { type, ...fields } });
-  const write = (id, cwd, records, meta = {}) => {
+  const visible = (type: string, fields: Record<string, unknown>) => record('event_msg', { type: 'item_completed', item: { type, ...fields } });
+  const write = (id: string, cwd: string, records: Entry[], meta: Record<string, unknown> & { runtime_workspace_roots?: string[] } = {}): SessionRef & { workspaceRoots: string[] } => {
     const file = join(dir, 'rollout-' + date + '-' + id + '.jsonl');
     writeFileSync(file, [record('session_meta', { id, cwd, timestamp: date + 'T09:00:00Z', source: 'cli', ...meta }),
       ...records].map((record, ordinal) => JSON.stringify({ ...record, ordinal })).join('\n') + '\n');
@@ -41,11 +43,11 @@ test('Codex history counts observed MCP calls and skill activity in its selected
   ], { parent_thread_id: root.id, subagent_history_start_ordinal: 2, runtime_workspace_roots: ['/project'] });
   write('01900000-0000-7000-8000-000000000002', '/other', [call('other', 'fetch', {}, 'mcp__other')]);
   assert.equal(scanHistory('none', 0, root), null);
-  const project = scanHistory('project', 0, root);
+  const project = required(scanHistory('project', 0, root));
   assert.equal(project.sessions, 2);
-  assert.deepEqual([...project.groupCalls], [['demo', 3]]);
+  assert.deepEqual([...required(project.groupCalls)], [['demo', 3]]);
   assert.deepEqual([...project.skillCalls], [['review', 3]]);
-  const all = scanHistory('all', 0, root);
+  const all = required(scanHistory('all', 0, root));
   assert.equal(all.sessions, 3);
-  assert.equal(all.groupCalls.get('other'), 1);
+  assert.equal(required(all.groupCalls).get('other'), 1);
 });

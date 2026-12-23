@@ -5,10 +5,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-const page = ({} as any);
+// The classic scripts expose these functions into the VM context below.
+interface JsonContext {
+  jsonIn(text: string): object | undefined;
+  jsonNeedsTree(value: unknown): boolean;
+  jsonTreeHtml(value: object, mark: (text: string) => string, path?: unknown): string;
+  esc(value: unknown): string;
+}
+const page = {} as JsonContext;
 const source = ['helpers.js', 'highlight.js', 'json.js'].map((f) => readFileSync(new URL('../scripts/page/' + f, import.meta.url), 'utf8')).join('\n');
 runInNewContext(source + '\nthis.jsonIn = jsonIn; this.jsonNeedsTree = jsonNeedsTree; this.jsonTreeHtml = jsonTreeHtml; this.esc = esc;', page, { filename: 'page.js' });
-const tree = (v: unknown, path: string | undefined) => page.jsonTreeHtml(v, page.esc, path);
+const tree = (v: object, path?: string) => page.jsonTreeHtml(v, page.esc, path);
 // The tree in order: each label as ['key', its text], each <pre> as [its attributes, its text].
 const outline = (html: string) => [...html.matchAll(/<code>([\s\S]*?)<\/code>|<pre([^>]*)>([\s\S]*?)<\/pre>/g)]
   .map((m) => (m[1] != null ? ['key', m[1]] : [m[2].trim(), m[3]]));

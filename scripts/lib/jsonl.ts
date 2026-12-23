@@ -46,7 +46,7 @@ function reset(tx: Tx, file: string, fd: number, stat: Stats) {
   Object.assign(tx, { file, entries, offset: next, revision: (tx.revision ?? 0) + 1 });
   checkpoint(tx, fd, stat);
 }
-export function readTranscript(tx: Tx, file: string) {
+export function readTranscript(tx: Tx, file: string): asserts tx is ServedTx {
   const fd = openSync(file, 'r');
   try { reset(tx, file, fd, fstatSync(fd)); } finally { closeSync(fd); }
 }

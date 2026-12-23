@@ -209,7 +209,7 @@ The live server restarts by itself when any file under `scripts/` changes, and o
 
 ## Development
 
-The script runs directly with Node’s native TypeScript type stripping and needs no install or build step. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the backend and test helpers with `strict` and `erasableSyntaxOnly` enabled. The browser JavaScript has its own strict type-checking config in `scripts/page`.
+The script runs directly with Node’s native TypeScript type stripping and needs no install or build step. For development, `npm install` adds TypeScript, and `npm run typecheck` checks the backend, tests and test helpers with `strict` and `erasableSyntaxOnly` enabled. The browser JavaScript has its own strict type-checking config in `scripts/page`.
 
 `npm test` (or `node --test`) runs the script on synthetic `/context` dumps and transcripts and compares the page model with `test/golden.test.ts.snapshot`. After an intended change, review the diff and update with `npm run test:update`. The tests use synthetic transcripts for both providers.
 

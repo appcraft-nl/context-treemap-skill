@@ -5,14 +5,16 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Entry, Block } from '../scripts/lib/providers/claude/types.d.ts';
+import type { SessionOption } from '../scripts/lib/types.d.ts';
 import { promptOf, sessionLister } from '../scripts/lib/providers/claude/sessions.ts';
 
-const user = (content, extra = {}) => ({ type: 'user', message: { role: 'user', content }, ...extra });
+const user = (content: string | Block[], extra: Partial<Entry> = {}): Entry => ({ type: 'user', message: { role: 'user', content }, ...extra });
 
 test('earlier sessions: newest first, by start time and first prompt, without the current one', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
   try {
-    const write = (id, time, ...entries) => writeFileSync(join(dir, id + '.jsonl'),
+    const write = (id: string, time: string, ...entries: Entry[]) => writeFileSync(join(dir, id + '.jsonl'),
       entries.map((e) => JSON.stringify({ timestamp: time, sessionId: id, ...e })).join('\n') + '\n');
     write('old', '2026-01-01T10:00:00.000Z', { type: 'permission-mode' }, user('<local-command-caveat>Caveat</local-command-caveat>'),
       user('  Fix the login bug\nand more'));
@@ -59,7 +61,7 @@ test('a session is named by its first real prompt: past /clear, with ! commands 
 test('earlier sessions leave out subprocesses, list prompts written later, and read past a large first line', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-sessions-'));
   try {
-    const line = (o) => JSON.stringify({ timestamp: '2026-01-01T10:00:00.000Z', ...o }) + '\n';
+    const line = (o: Entry) => JSON.stringify({ timestamp: '2026-01-01T10:00:00.000Z', ...o }) + '\n';
     writeFileSync(join(dir, 'print.jsonl'), line({ type: 'derived-from', sessions: [{ id: 'x', via: 'subprocess' }] })
       + line(user('<command-name>/context</command-name>')));
     writeFileSync(join(dir, 'cleared.jsonl'), line(user('<local-command-caveat>c</local-command-caveat>', { isMeta: true }))
@@ -68,7 +70,7 @@ test('earlier sessions leave out subprocesses, list prompts written later, and r
     writeFileSync(join(dir, 'late.jsonl'), line({ type: 'file-history-snapshot' }));
     const list = sessionLister(), current = join(dir, 'current.jsonl');
     writeFileSync(current, line(user('Now')));
-    const prompts = (l) => Object.fromEntries(l.map((s) => [s.id, s.prompt]));
+    const prompts = (l: SessionOption[]) => Object.fromEntries(l.map((s) => [s.id, s.prompt]));
     assert.deepEqual(prompts(list(current)), { cleared: 'The real question', big: 'Paste: ' + 'x'.repeat(72) + '…' });
     appendFileSync(join(dir, 'late.jsonl'), line(user('Written later')));
     const realNow = Date.now;

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { firstLine } from '../scripts/lib/content.ts';
+import type { Call } from '../scripts/lib/providers/claude/types.d.ts';
 import { contentItem } from '../scripts/lib/providers/claude/content.ts';
 
 const png = { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' };
@@ -13,9 +14,9 @@ test('an image block carries its data URL', () => {
 });
 
 test('a tool result carries the images it returned', () => {
-  const x = { input: 5, result: 20, use: { id: 't1', input: { file_path: '/a/b.png' } },
-    res: { content: [{ type: 'text', text: 'read' }, { type: 'image', source: png }] } };
-  const result = contentItem((x as any)).sections[1];
+  const x: Call = { input: 5, result: 20, use: { type: 'tool_use', id: 't1', input: { file_path: '/a/b.png' } },
+    res: { type: 'tool_result', content: [{ type: 'text', text: 'read' }, { type: 'image', source: png }] } };
+  const result = contentItem(x).sections[1];
   assert.deepEqual(result.images, ['data:image/png;base64,iVBORw0KGgo=']);
 });
 

@@ -6,10 +6,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { liveSession } from '../scripts/lib/providers/claude/messages.ts';
 import { timeline } from '../scripts/lib/providers/claude/timeline.ts';
+import type { Entry } from '../scripts/lib/providers/claude/types.d.ts';
+import { required } from '../test-support/assertions.ts';
 import { readEntries } from '../scripts/lib/jsonl.ts';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'home', '.claude', 'projects', '-fixture-project');
-const rowsOf = (file, opts) => { const entries = readEntries(join(dir, file)).entries; return timeline(entries, liveSession(entries, opts)); };
+const rowsOf = (file: string, opts?: Parameters<typeof liveSession>[1]) => { const entries = readEntries(join(dir, file)).entries; return timeline(entries, liveSession(entries, opts)); };
 
 for (const file of ['fixture-exact.jsonl', 'fixture-estimate.jsonl', 'fixture-request.jsonl', 'fixture-request/subagents/agent-a1.jsonl']) {
   test('timeline rows: ' + file, (t) => {
@@ -19,9 +21,9 @@ for (const file of ['fixture-exact.jsonl', 'fixture-estimate.jsonl', 'fixture-re
     assert.equal(new Set(rows.map((r) => r.at)).size, readEntries(join(dir, file)).entries.length);
     // A result follows the call it answers, which names the same tool.
     for (const r of rows.filter((r) => r.answers != null)) {
-      assert.equal(rows[r.answers].kind, 'call');
-      assert.ok(r.answers < r.i);
-      assert.equal(rows[r.answers].tool, r.tool);
+      assert.equal(rows[required(r.answers)].kind, 'call');
+      assert.ok(required(r.answers) < r.i);
+      assert.equal(rows[required(r.answers)].tool, r.tool);
     }
     t.assert.snapshot(rows.map((r) => [r.at, r.kind, r.summary, r.tokens, r.key ?? '', r.answers ?? '']));
   });
@@ -29,21 +31,21 @@ for (const file of ['fixture-exact.jsonl', 'fixture-estimate.jsonl', 'fixture-re
 
 test('a row in full has the content view\'s sections', () => {
   const { rows, full } = rowsOf('fixture-exact.jsonl');
-  const call = rows.find((r) => r.kind === 'call' && r.tool === 'mcp__acme__search');
-  assert.deepEqual(full(call.i).sections, [{ label: 'Input', tokens: call.tokens, input: { q: 'docs' } }]);
-  const result = rows.find((r) => r.answers === call.i);
-  assert.equal(full(result.i).sections[0].label, 'Result');
-  assert.match(full(result.i).sections[0].text, /^Result line about the fixture docs/);
-  const raw = rows.find((r) => r.kind === 'raw');
-  assert.equal(JSON.parse(full(raw.i).sections[0].text).type, raw.summary.split(' · ')[0].replace('sidechain ', ''));
+  const call = required(rows.find((r) => r.kind === 'call' && r.tool === 'mcp__acme__search'));
+  assert.deepEqual(required(full(call.i)).sections, [{ label: 'Input', tokens: call.tokens, input: { q: 'docs' } }]);
+  const result = required(rows.find((r) => r.answers === call.i));
+  assert.equal(required(full(result.i)).sections[0].label, 'Result');
+  assert.match(required(required(full(result.i)).sections[0].text), /^Result line about the fixture docs/);
+  const raw = required(rows.find((r) => r.kind === 'raw'));
+  assert.equal(JSON.parse(required(required(full(raw.i)).sections[0].text)).type, raw.summary.split(' · ')[0].replace('sidechain ', ''));
   assert.equal(full(rows.length), null);
 });
 
 // Search finds a row by what it shows in full, case ignored: a call by its arguments, a result by its text.
 test('search finds the rows whose text holds the query', () => {
   const { rows, full, search } = rowsOf('fixture-exact.jsonl');
-  const call = rows.find((r) => r.kind === 'call' && r.tool === 'mcp__acme__search');
-  const result = rows.find((r) => r.answers === call.i);
+  const call = required(rows.find((r) => r.kind === 'call' && r.tool === 'mcp__acme__search'));
+  const result = required(rows.find((r) => r.answers === call.i));
   const hits = search('FIXTURE DOCS');
   assert.ok(hits.includes(result.i), 'a result by its text');
   assert.ok(hits.every((i, n) => n === 0 || i > hits[n - 1]), 'in order');
@@ -62,14 +64,14 @@ test('a call that started a subagent names it', () => {
 });
 
 test('rows tell what the user typed from what Claude Code added in their name', () => {
-  const at = (o) => ({ timestamp: '2026-01-01T10:00:00.000Z', type: 'user', ...o });
+  const at = (o: Entry): Entry => ({ timestamp: '2026-01-01T10:00:00.000Z', type: 'user', ...o });
   const entries = [
     at({ message: { content: '<command-message>init is analyzing…</command-message>\n<command-name>/init</command-name>' } }),
     at({ message: { content: [{ type: 'text', text: '<system-reminder>x</system-reminder>' }, { type: 'text', text: 'fix the bug' }] } }),
     at({ message: { content: '<bash-input>ls</bash-input>' } }),
     at({ message: { content: '<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>' } }),
   ];
-  const { rows } = timeline(entries, { items: new Map() });
+  const { rows } = timeline(entries, { ...liveSession([]), items: new Map() });
   assert.deepEqual(rows.map((r) => [r.kind, r.summary]), [['prompt', '/init'], ['system', '<system-reminder>x</system-reminder>'],
     ['prompt', 'fix the bug'], ['prompt', '!ls'], ['system', '<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>']]);
 });
@@ -82,9 +84,9 @@ test('a result row in full names its call\'s file', () => {
       usage: { input_tokens: 10, output_tokens: 5 } } },
     { type: 'user', uuid: 'u2', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '1\tx = None' }] } },
   ];
-  const { rows, full } = timeline((entries as any), liveSession((entries as any), {}));
-  const result = rows.find((r) => r.kind === 'result');
-  assert.equal(full(result.i).sections[0].path, '/w/a.py');
+  const { rows, full } = timeline(entries, liveSession(entries, {}));
+  const result = required(rows.find((r) => r.kind === 'result'));
+  assert.equal(required(full(result.i)).sections[0].path, '/w/a.py');
 });
 
 // A screenshot a tool returned shows in the result's section, as the content view shows it, after the result's text.
@@ -98,7 +100,7 @@ test('a result in full carries the images it returned', () => {
       tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'Captured.' }, { type: 'image', source: png }] }] } },
   ];
   const { rows, full } = timeline(entries, liveSession(entries));
-  const [s] = full(rows.find((r) => r.kind === 'result').i).sections;
+  const [s] = required(full(required(rows.find((r) => r.kind === 'result')).i)).sections;
   assert.equal(s.text, 'Captured.\n[image]');
   assert.deepEqual(s.images, ['data:image/png;base64,iVBORw0KGgo=']);
 });

@@ -30,7 +30,7 @@ test('nested agents follow their parent, whatever order they started in', () => 
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-agents-')), dir = join(tmp, 's', 'subagents');
   try {
     mkdirSync(dir, { recursive: true });
-    const agent = (id, meta) => { writeFileSync(join(dir, 'agent-' + id + '.jsonl'), ''); writeFileSync(join(dir, 'agent-' + id + '.meta.json'), JSON.stringify(meta)); };
+    const agent = (id: string, meta: Record<string, unknown>) => { writeFileSync(join(dir, 'agent-' + id + '.jsonl'), ''); writeFileSync(join(dir, 'agent-' + id + '.meta.json'), JSON.stringify(meta)); };
     agent('a0', { name: 'grandchild', parentAgentId: 'a5', spawnDepth: 3 });
     agent('a3', { name: 'second' });
     agent('a5', { name: 'child', parentAgentId: 'a7', spawnDepth: 2 });
@@ -51,7 +51,7 @@ test('an agent has no description when it only repeats the name', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'ctx-treemap-agents-')), dir = join(tmp, 's', 'subagents');
   try {
     mkdirSync(dir, { recursive: true });
-    const agent = (id, meta) => { writeFileSync(join(dir, 'agent-' + id + '.jsonl'), ''); writeFileSync(join(dir, 'agent-' + id + '.meta.json'), JSON.stringify(meta)); };
+    const agent = (id: string, meta: Record<string, unknown>) => { writeFileSync(join(dir, 'agent-' + id + '.jsonl'), ''); writeFileSync(join(dir, 'agent-' + id + '.meta.json'), JSON.stringify(meta)); };
     agent('a1', { name: 'code-review', description: '/code-review' });
     agent('a2', { agentType: 'general-purpose', description: ' general-purpose ' });
     agent('a3', { agentType: 'general-purpose', description: ' Reuse review ' });
@@ -78,6 +78,8 @@ test('an agent transcript reads as its own conversation, with its own start spli
 
 test('the main session ignores an agent\'s requests and sidechain replies', () => {
   const live = liveSession(readEntries(session).entries);
+  assert.equal(live.exact, true);
   assert.equal(live.total, 30030);
+  assert.ok(live.start);
   assert.ok(!live.start.some((p) => p.name === 'Other at start'));
 });

@@ -7,6 +7,8 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFil
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Data, Entry } from '../scripts/lib/types.d.ts';
+import { required } from '../test-support/assertions.ts';
 import { besideState } from '../scripts/lib/instance.ts';
 import { content, fixtureDir, get, line, nodesWithContent, sandbox, subscribe, SUMMARY, tokens, until } from '../test-support/serve-sandbox.ts';
 
@@ -49,22 +51,21 @@ test('--serve pushes transcript changes to the page and stops on --stop', async 
     // A tile's content: the transcript text behind a Messages bucket or a tool's calls, read on demand.
     const keys = nodesWithContent(second).map((n) => n.content);
     assert.ok(keys.includes('bucket:Your messages & commands') && keys.includes('calls:mcp__acme__search'), 'content keys: ' + keys);
-    const json = (key, item) => content(url, key, item);
     // The list: one light row per item, without its text.
-    const mine = (await json('bucket:Your messages & commands')).body;
+    const mine = required((await content(url, 'bucket:Your messages & commands')).body);
     assert.ok(mine.every((x) => typeof x.summary === 'string' && x.tokens >= 0 && !('sections' in x)));
-    assert.equal(mine.at(-1).summary, 'And now?', 'the appended message is there');
+    assert.equal(required(mine.at(-1)).summary, 'And now?', 'the appended message is there');
     assert.ok(!mine.some((x) => SUMMARY.test(x.summary)), 'the compaction summary is not a message');
     // One item in full: a call is its input and its result, together.
-    const [call] = (await json('calls:mcp__acme__search')).body;
+    const [call] = required((await content(url, 'calls:mcp__acme__search')).body);
     assert.equal(call.summary, 'docs');
-    const full = (await json('calls:mcp__acme__search', call.i)).body;
+    const full = required((await content(url, 'calls:mcp__acme__search', call.i)).body);
     assert.deepEqual(full.sections.map((x) => x.label), ['Input', 'Result']);
     assert.deepEqual(full.sections[0].input, { q: 'docs' });
-    assert.match(full.sections[1].text, /^Result line about the fixture docs/);
+    assert.match(required(full.sections[1].text), /^Result line about the fixture docs/);
     assert.equal(tokens(full.sections), call.tokens);
-    assert.equal((await json('calls:no-such-tool')).status, 404);
-    assert.equal((await json('calls:mcp__acme__search', 99)).status, 404);
+    assert.equal((await content(url, 'calls:no-such-tool')).status, 404);
+    assert.equal((await content(url, 'calls:mcp__acme__search', 99)).status, 404);
 
     // Running --serve again with the same arguments reuses the server.
     assert.equal(cli('--serve', '--no-open', '--history', 'none').split('\n')[0], url);
@@ -102,7 +103,7 @@ test('--serve follows the session that /clear starts', async (t) => {
     assert.match((await events.next()).usage, /^30k \//);
 
     // /clear: a new transcript in the same project, whose derived-from record names this session.
-    const cleared = (o) => line({ sessionId: 'fixture-cleared', ...o });
+    const cleared = (o: Entry) => line({ sessionId: 'fixture-cleared', ...o });
     writeFileSync(join(dir, 'fixture-other.jsonl'), cleared({ type: 'user', message: { role: 'user', content: 'Unrelated session' } }));
     writeFileSync(join(dir, 'fixture-cleared.jsonl'),
       cleared({ type: 'derived-from', v: 1, sessions: [{ type: 'claude_code_session', id: 'fixture-exact', via: 'clear' }] })
@@ -122,7 +123,7 @@ test('--serve follows the session that /clear starts', async (t) => {
         usage: { input_tokens: 10, cache_read_input_tokens: 20010, cache_creation_input_tokens: 0, output_tokens: 5 } } }));
     await events.next();
     // Only the new session's messages: the first prompt is in its baseline, and nothing comes from the old one.
-    assert.deepEqual((await content(url, 'bucket:Your messages & commands')).body.map((x) => x.summary), ['Again']);
+    assert.deepEqual(required((await content(url, 'bucket:Your messages & commands')).body).map((x) => x.summary), ['Again']);
 
     // The categories still come from the old session's /context: the header says so, but a new server would read the
     // same snapshot, so /summary doesn't ask for one. A /context run in the new session does.
@@ -143,8 +144,8 @@ test('--serve follows the session that /clear starts', async (t) => {
 });
 
 // A session `id` that /clear started from session `from`, with one exchange whose reply saw `context` tokens.
-const clearedFrom = (from, id, context, prompt = 'Fresh start') => {
-  const o = (x) => line({ sessionId: id, ...x });
+const clearedFrom = (from: string, id: string, context: number, prompt = 'Fresh start') => {
+  const o = (x: Entry) => line({ sessionId: id, ...x });
   return o({ type: 'derived-from', v: 1, sessions: [{ type: 'claude_code_session', id: from, via: 'clear' }] })
     + o({ type: 'user', message: { role: 'user', content: prompt } })
     + o({ type: 'assistant', message: { id: id + '-r', role: 'assistant', content: [{ type: 'text', text: 'Hello.' }],
@@ -201,8 +202,8 @@ test('after /clear, a session with a recorded first request needs no note about 
       sessions: [{ type: 'claude_code_session', id: 'fixture-request', via: 'clear' }] }) + lines.join(''));
     const model = await events.next();
     assert.ok(existsSync(statePathOf('fixture-cleared')), 'the server switched to the new session');
-    assert.ok(model.header.some((h) => h.startsWith('Claude Code ')), model.header.join(' | '));
-    assert.ok(!model.header.some((h) => h.includes('/clear')), model.header.join(' | '));
+    assert.ok(model.header.some((h) => h?.startsWith('Claude Code ')), model.header.join(' | '));
+    assert.ok(!model.header.some((h) => h?.includes('/clear')), model.header.join(' | '));
     assert.equal((await get(url + 'summary')).status, 200);
     events.close();
   } finally {
@@ -224,10 +225,10 @@ test('a server `claude -p /context` missed is sized by a later run in the backgr
     const url = out.split('\n')[0];
     assert.match(out, /- acme · 1 tools: ≈/);
     const events = subscribe(url + 'events');
-    const acme = (m) => m.sidebar.find((s) => s.title === 'Loaded MCP tools by server')?.rows.find((r) => r.name.startsWith('acme'));
+    const acme = (m: Pick<Data, 'sidebar'>) => m.sidebar.find((s) => s.title === 'Loaded MCP tools by server')?.rows.find((r) => r.name.startsWith('acme'));
     let model = await events.next();
     while (acme(model)?.estimatedTools) model = await events.next();
-    assert.equal(acme(model).value, 1700, JSON.stringify(acme(model))); // fetch and search, as /context sizes them
+    assert.equal(required(acme(model)).value, 1700, JSON.stringify(acme(model))); // fetch and search, as /context sizes them
     assert.match((await get(url + 'summary')).body, /- acme · 2 tools: 1\.7k\n/);
     events.close();
   } finally {
@@ -454,7 +455,7 @@ test('after /clear, a server that hands over to a changed script keeps following
 test('other arguments replace the server on the same port', async () => {
   const { state, cli, cleanup } = sandbox();
   const pid = () => state().pid;
-  const transcript = async (url, q) => JSON.parse((await get(url + 'transcript?from=0&limit=1' + q)).body);
+  const transcript = async (url: string, q: string) => JSON.parse((await get(url + 'transcript?from=0&limit=1' + q)).body);
   try {
     const url = cli('--no-open', '--history', 'none').split('\n')[0];
     const before = pid(), { version } = await transcript(url, '');
@@ -494,7 +495,7 @@ test('a model switch shows on the live page but does not make /summary ask for a
 test('after a ping the server waits longer before it stops', async () => {
   const env = { CONTEXT_TREEMAP_IDLE_MS: '600', CONTEXT_TREEMAP_PAUSED_IDLE_MS: '2500' };
   const { cli, statePath, cleanup } = sandbox('fixture-exact', { env });
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
     const url = cli('--serve', '--no-open', '--history', 'none').split('\n')[0];
     assert.equal((await get(url + 'alive')).status, 204, 'a page asking whether the server is there');

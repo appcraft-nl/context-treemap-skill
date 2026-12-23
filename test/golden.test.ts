@@ -10,9 +10,12 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { Data, TreeNode } from '../scripts/lib/types.d.ts';
+import type { Attachment, Entry } from '../scripts/lib/providers/claude/types.d.ts';
+import { detailOf, required } from '../test-support/assertions.ts';
 import { fixtures, home, run, runFull, script } from '../test-support/fixture-runner.ts';
 
-const section = (data, title) => data.sidebar.find((s) => s.title === title); // a sidebar section of a page model
+const section = (data: Data, title: string) => data.sidebar.find((s) => s.title === title); // a sidebar section of a page model
 
 test('saved interactive /context output', (t) => {
   t.assert.snapshot(run([join(fixtures, 'context-interactive.md'), '--history', 'none']));
@@ -54,15 +57,15 @@ test('estimated split counts attachments sent to the model, like the exact split
     .filter((o) => o.type === 'attachment' && !['prompt_snapshot', 'deferred_tools_record'].includes(o.attachment.type))
     .reduce((s, o) => s + Math.ceil(JSON.stringify(o.attachment).length / 4), 0);
   assert.ok(expected > 0, 'fixture has no attachments to count');
-  const messages = run(['--history', 'none'], { sessionId: 'fixture-estimate' }).nodes.find((n) => n.name === 'Messages');
-  assert.equal(messages.children.find((c) => c.name === 'System reminders & attachments').value, expected);
+  const messages = run(['--history', 'none'], { sessionId: 'fixture-estimate' }).nodes.find((n) => n.name === 'Messages')!;
+  assert.equal(messages.children!.find((c) => c.name === 'System reminders & attachments')!.value, expected);
 });
 
 test('exact split weighs redacted thinking like thinking when the reply has no thinking_tokens', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-redacted' });
   assert.match(data.asOf, /^exact, last reply at /);
-  const parts = data.nodes.find((n) => n.name === 'Messages').children;
-  assert.ok(parts.find((c) => c.name === 'Thinking').value > 0, 'redacted thinking got no share of the reply');
+  const parts = required(data.nodes.find((n) => n.name === 'Messages')?.children);
+  assert.ok(required(parts.find((c) => c.name === 'Thinking')?.value) > 0, 'redacted thinking got no share of the reply');
 });
 
 test('live session with a recorded first request (start split from api-request-shape)', (t) => {
@@ -77,23 +80,23 @@ test('the recorded first request explains the whole start of the context', () =>
     'Skills', 'Memory files', 'Environment & session', 'Compaction summary']) assert.ok(names.includes(name), 'missing ' + name);
   // /context's own fixed tool categories are replaced by what the request actually sent.
   for (const name of ['System tools', 'MCP tools (loaded)']) assert.ok(!names.includes(name), name + ' should be replaced');
-  const tools = data.nodes.find((n) => n.name === 'Tool schemas at start');
-  const toolNames = tools.children.flatMap((g) => g.children.map((c) => c.full));
+  const tools = data.nodes.find((n) => n.name === 'Tool schemas at start')!;
+  const toolNames = tools.children!.flatMap((g) => g.children!.map((c) => c.full));
   assert.deepEqual(toolNames.sort(), ['Bash', 'Read', 'mcp__acme__fetch', 'mcp__claude_ai_Notes__create_note']); // not the deferred stub
-  const deferredNames = data.nodes.find((n) => n.name === 'Deferred tool names').children.flatMap((g) => g.children.map((c) => c.full));
+  const deferredNames = data.nodes.find((n) => n.name === 'Deferred tool names')!.children!.flatMap((g) => g.children!.map((c) => c.full));
   assert.deepEqual(deferredNames.sort(), ['CronCreate', 'mcp__acme__export', 'mcp__ledger__balance', 'mcp__widgets__render']);
   // Everything in the window adds up to the last reply's exact context: 29,980 + 10 read + 40 output.
   const used = data.nodes.filter((n) => !n.deferred && !n.empty).reduce((s, n) => s + n.value, 0);
   assert.ok(Math.abs(used - 30030) <= names.length, 'window adds up to ' + used);
   // The first prompt joins the messages instead of hiding in the start.
-  const you = (d) => d.nodes.find((n) => n.name === 'Messages').children.find((c) => c.name === 'Your messages & commands').value;
+  const you = (d: Data) => required(d.nodes.find((n) => n.name === 'Messages')?.children?.find((c) => c.name === 'Your messages & commands')?.value);
   assert.ok(you(data) > you(run(['--history', 'none'], { sessionId: 'fixture-exact' })), 'first prompt not counted in Messages');
 });
 
 test('the start split names the Claude Code version and raises no warning when every section is found', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
   assert.equal(data.header.at(-1), 'Claude Code 2.1.341');
-  assert.match(data.headerNotes[data.header.at(-1)], /first request it sent/, 'the header item explains itself on hover');
+  assert.match(data.headerNotes[required(data.header.at(-1))], /first request it sent/, 'the header item explains itself on hover');
   assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'));
 });
 
@@ -105,7 +108,7 @@ test('a reworded section heading raises a warning instead of failing silently', 
   assert.match(warnings, /no "Skills" section/);
   assert.match(warnings, /last verified on Claude Code \d+\.\d+\.\d+/);
   // The fixture's request is from the verified version, so no "this session is" aside.
-  const verified = warnings.match(/last verified on Claude Code (\S+?)[;)]/)[1];
+  const verified = required(warnings.match(/last verified on Claude Code (\S+?)[;)]/))[1];
   assert.equal(verified, '2.1.341');
   assert.doesNotMatch(warnings, /this session is/);
 });
@@ -113,8 +116,9 @@ test('a reworded section heading raises a warning instead of failing silently', 
 // Run on a copy of the fixture transcript `sessionId` that `edit` (text -> text) changed, in a home of its own.
 // `opts` go to run, e.g. a `cwd`.
 // `extra`: more transcripts to put in the project folder, by file name.
-const runEdited = (...a) => runEditedFull(...a).data;
-function runEditedFull(sessionId, edit, { args = ['--history', 'none'], extra = {}, ...opts } = {}) {
+const runEdited = (...a: Parameters<typeof runEditedFull>) => runEditedFull(...a).data;
+type EditOptions = Omit<NonNullable<Parameters<typeof runFull>[1]>, 'sessionId' | 'home'> & { args?: string[]; extra?: Record<string, string> };
+function runEditedFull(sessionId: string, edit: (src: string) => string, { args = ['--history', 'none'], extra = {}, ...opts }: EditOptions = {}) {
   const tmpHome = mkdtempSync(join(tmpdir(), 'ctx-treemap-home-'));
   try {
     const dir = join(tmpHome, '.claude', 'projects', '-fixture-project');
@@ -131,17 +135,19 @@ function runEditedFull(sessionId, edit, { args = ['--history', 'none'], extra = 
 // fixture-request as when Claude Code sends the listings after the first reply (seen in 2.1.341, in a session that
 // opened on a background task's notification): the MCP server instructions and the skills listing leave the first
 // request's system message and arrive as attachments before the fifth reply, with a tool that became available.
-function lateListings(src) {
-  const lines = src.trim().split('\n').map((l) => JSON.parse(l));
-  const blob = lines.find((o) => o.type === 'api-request-blob' && o.message.role === 'system');
-  const block = blob.message.content.find((b) => b.type === 'text');
-  const text = block.text.split('\n');
+function lateListings(src: string) {
+  const lines: Entry[] = src.trim().split('\n').map((l) => JSON.parse(l));
+  const blob = required(lines.find((o) => o.type === 'api-request-blob' && o.message?.role === 'system'));
+  assert.ok(Array.isArray(blob.message?.content));
+  const block = required(blob.message.content.find((b) => b.type === 'text'));
+  assert.equal(typeof block.text, 'string');
+  const text = (block.text as string).split('\n');
   const from = text.indexOf('# MCP Server Instructions'), skills = text.findIndex((l) => l.startsWith('The following skills'));
   const to = text.findIndex((l) => l.startsWith('While auto mode'));
   const acme = text.slice(text.indexOf('## acme'), skills).join('\n').trim(), listing = text.slice(skills + 1, to).join('\n').trim();
   block.text = [...text.slice(0, from), ...text.slice(to)].join('\n');
   const at = lines.findIndex((o) => o.message?.content === 'Thanks. Now list my notes.');
-  const attachment = (a) => ({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:02:30.000Z', attachment: a });
+  const attachment = (a: Attachment) => ({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:02:30.000Z', attachment: a });
   const guide = { name: 'mcp__docs__guide', description: 'Explains the docs.', input_schema: { type: 'object' } };
   lines.splice(at, 0,
     attachment({ type: 'mcp_instructions_delta', addedNames: ['acme'], addedBlocks: [acme], removedNames: [] }),
@@ -153,21 +159,21 @@ function lateListings(src) {
 test('listings sent after the first reply get their own categories, out of Messages', () => {
   const data = runEdited('fixture-request', lateListings);
   const before = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  const node = (d, name) => d.nodes.find((n) => n.name === name);
+  const node = (d: Data, name: string) => required(d.nodes.find((n) => n.name === name));
   assert.ok(!data.sidebar.some((s) => s.title === 'Check the start split'), 'no warning: the sections were sent, just later');
   // Per skill and per server, with their details, as when the first request carries them.
   const skills = node(data, 'Skills');
-  assert.deepEqual(skills.children.filter((c) => c.ref).map((c) => c.ref), ['skill:demo-skill', 'skill:pdf-tools']);
-  assert.match(skills.note, /sent after the first reply/);
-  assert.match(data.details['skill:demo-skill'].listing, /^A demo skill\./);
+  assert.deepEqual(skills.children!.filter((c) => c.ref).map((c) => c.ref), ['skill:demo-skill', 'skill:pdf-tools']);
+  assert.match(required(skills.note), /sent after the first reply/);
+  assert.match(required(detailOf(data.details, 'skill:demo-skill').listing), /^A demo skill\./);
   const instr = node(data, 'MCP server instructions');
-  assert.deepEqual(instr.children.map((c) => c.ref), ['server:acme']);
-  assert.match(data.details['server:acme'].instructions, /^Use acme search before fetch\./);
+  assert.deepEqual(instr.children!.map((c) => c.ref), ['server:acme']);
+  assert.match(required(detailOf(data.details, 'server:acme').instructions), /^Use acme search before fetch\./);
   // A tool that became available joins the tools loaded this session.
-  const loaded = node(data, 'Tools loaded this session').children.flatMap((g) => g.children.map((c) => c.full));
+  const loaded = node(data, 'Tools loaded this session').children!.flatMap((g) => g.children!.map((c) => c.full));
   assert.ok(loaded.includes('mcp__docs__guide'), loaded.join(', '));
   // The value comes out of Messages; the window still adds up to the last reply's exact context.
-  const reminders = (d) => node(d, 'Messages').children.find((c) => c.name === 'System reminders & attachments').value;
+  const reminders = (d: Data) => required(node(d, 'Messages').children?.find((c) => c.name === 'System reminders & attachments')?.value);
   assert.ok(reminders(data) <= reminders(before), 'listings left in Messages');
   const used = data.nodes.filter((n) => !n.deferred && !n.empty).reduce((s, n) => s + n.value, 0);
   assert.ok(Math.abs(used - 30030) <= data.nodes.length, 'window adds up to ' + used);
@@ -177,8 +183,8 @@ test('without the start split, listings sent later stay in Messages', () => {
   // The same session without its request records: /context's categories, and the attachments under Messages.
   const data = runEdited('fixture-request', (src) => lateListings(src).split('\n').filter((l) => !l.includes('"type":"api-request')).join('\n'));
   assert.ok(!data.nodes.some((n) => n.name === 'MCP server instructions' && n.children));
-  const reminders = data.nodes.find((n) => n.name === 'Messages').children.find((c) => c.name === 'System reminders & attachments');
-  assert.ok(reminders.value > 0);
+  const reminders = data.nodes.find((n) => n.name === 'Messages')!.children!.find((c) => c.name === 'System reminders & attachments')!;
+  assert.ok(required(reminders.value) > 0);
 });
 
 test('a warning names the session version when it differs from the last verified one', () => {
@@ -191,18 +197,18 @@ test('a warning names the session version when it differs from the last verified
 // Details: what the page shows when a tile or row is clicked, keyed by tool:, server: and skill: ids.
 test('details carry the first request\'s tool schemas, deferred tool lines and server instructions', () => {
   const { details } = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  const bash = details['tool:Bash'];
+  const bash = detailOf(details, 'tool:Bash');
   assert.equal(bash.server, 'built-in');
-  assert.match(bash.description, /^Runs a shell command\./);
+  assert.match(required(bash.description), /^Runs a shell command\./);
   assert.deepEqual(bash.schema, { type: 'object', properties: { command: { type: 'string' } } });
-  assert.ok(bash.tokens > 2000, 'size of the whole definition');
-  assert.equal(details['tool:mcp__acme__fetch'].server, 'acme');
+  assert.ok(required(bash.tokens) > 2000, 'size of the whole definition');
+  assert.equal(detailOf(details, 'tool:mcp__acme__fetch').server, 'acme');
   // Deferred tools: only their line in the deferred list is in context.
   assert.deepEqual(details['tool:CronCreate'], { kind: 'tool', name: 'CronCreate', server: 'built-in', deferred: true, description: 'Schedules a prompt.' });
   assert.deepEqual(details['tool:mcp__widgets__render'], { kind: 'tool', name: 'mcp__widgets__render', server: 'widgets', deferred: true });
-  const acme = details['server:acme'];
-  assert.match(acme.instructions, /^Use acme search before fetch\./);
-  assert.ok(acme.tokens > 0);
+  const acme = detailOf(details, 'server:acme');
+  assert.match(required(acme.instructions), /^Use acme search before fetch\./);
+  assert.ok(required(acme.tokens) > 0);
   assert.deepEqual(acme.tools, ['mcp__acme__fetch', 'mcp__acme__export']);
 });
 
@@ -211,31 +217,31 @@ test('a loaded tool shows the definition Claude Code recorded, or says it was lo
   const key = 'tool:mcp__acme__search';
   const def = { name: 'mcp__acme__search', description: 'Searches the acme docs.', input_schema: { type: 'object', properties: { q: { type: 'string' } } } };
   const record = JSON.stringify({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:01:04.000Z', attachment: { type: 'deferred_tools_record', entries: [def] } });
-  const withDeferredLine = (src) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__acme__search\\nmcp__widgets__render');
-  const recorded = runEdited('fixture-request', (src) => withDeferredLine(src) + record + '\n').details[key];
+  const withDeferredLine = (src: string) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__acme__search\\nmcp__widgets__render');
+  const recorded = detailOf(runEdited('fixture-request', (src) => withDeferredLine(src) + record + '\n').details, key);
   assert.equal(recorded.description, def.description);
   assert.deepEqual(recorded.schema, def.input_schema);
   assert.ok(recorded.loaded && !recorded.deferred && recorded.tokens > 0, JSON.stringify(recorded));
-  const unrecorded = runEdited('fixture-request', withDeferredLine).details[key];
+  const unrecorded = detailOf(runEdited('fixture-request', withDeferredLine).details, key);
   assert.ok(unrecorded.loaded && unrecorded.deferred, JSON.stringify(unrecorded));
 });
 
 test('loaded tools leave the deferred schema tiles', () => {
   const data = run(['--history', 'none', '--fresh'], { sessionId: 'fixture-request', claudeOutput: join(fixtures, 'context-print.md') });
-  const refs = (n) => (n.children ? n.children.flatMap(refs) : [n.full ?? n.name]);
-  const loaded = data.nodes.find((n) => n.name === 'Tools loaded this session');
-  const deferred = data.nodes.find((n) => n.name === 'MCP tools (deferred)');
+  const refs = (n: TreeNode): string[] => (n.children ? n.children!.flatMap(refs) : [n.full ?? n.name]);
+  const loaded = data.nodes.find((n) => n.name === 'Tools loaded this session')!;
+  const deferred = data.nodes.find((n) => n.name === 'MCP tools (deferred)')!;
   assert.ok(refs(loaded).includes('mcp__acme__search'), refs(loaded).join(', '));
   assert.ok(!refs(deferred).includes('mcp__acme__search'), refs(deferred).join(', '));
   // The other tiles keep their size: the loaded tool takes only its own share of the category with it.
-  const fetch = deferred.children.find((g) => g.name === 'acme').children.find((c) => c.name === 'fetch');
+  const fetch = deferred.children!.find((g) => g.name === 'acme')!.children!.find((c) => c.name === 'fetch')!;
   assert.equal(fetch.value, 1648);
 });
 
 // `claude -p /context` can't say which MCP tools are loaded; the recorded first request and the tools loaded since can.
 test('the sidebar splits MCP servers into loaded and deferred tools from the transcript', () => {
   const data = run(['--history', 'none', '--fresh'], { sessionId: 'fixture-request', claudeOutput: join(fixtures, 'context-print.md') });
-  const rowsOf = (title) => section(data, title)?.rows.map((r) => r.name + ': ' + r.value);
+  const rowsOf = (title: string) => section(data, title)?.rows.map((r) => r.name + ': ' + r.value);
   // Sent in full by the first request (fetch, create_note) or loaded by ToolSearch since (search), sized by /context.
   assert.deepEqual(rowsOf('Loaded MCP tools by server'), ['acme · 2 tools: 1700', 'claude.ai › Notes · 1 tools: 900']);
   assert.deepEqual(rowsOf('Heaviest loaded MCP tools'), ['search (acme): 1100', 'create_note (Notes): 900', 'fetch (acme): 600']);
@@ -247,11 +253,11 @@ test('the sidebar splits MCP servers into loaded and deferred tools from the tra
 
 test('the sidebar lists categories outside the context apart, a deferred one sized as if loaded', () => {
   const { data, summary } = runFull([join(fixtures, 'context-interactive.md'), '--history', 'none']);
-  const inside = section(data, 'Categories').rows.map((r) => r.name), outside = section(data, 'Not in context');
+  const inside = section(data, 'Categories')!.rows.map((r) => r.name), outside = required(section(data, 'Not in context'));
   assert.ok(inside.includes('Messages') && !inside.some((n) => /\(deferred\)|Free space|Autocompact/.test(n)), inside.join(', '));
   assert.ok(outside.off, 'not marked as outside the context');
   assert.ok(outside.rows.some((r) => r.name === 'Free space'), JSON.stringify(outside.rows));
-  const deferred = outside.rows.find((r) => /\(deferred\)/.test(r.name));
+  const deferred = required(outside.rows.find((r) => /\(deferred\)/.test(r.name)));
   assert.equal(deferred.ifLoaded, true);
   assert.match(summary, /## Not in context\n.*\n(- .*\n)*- MCP tools \(deferred\): \S+ if loaded/);
 });
@@ -262,26 +268,26 @@ test('a never-called server with deferred tools /context does not list gives no 
     { args: ['--history', 'all', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
   const studio = section(data, 'Unused MCP servers')?.rows.find((r) => r.name.startsWith('studio'));
   assert.ok(studio, JSON.stringify(data.sidebar.map((s) => s.title)));
-  assert.ok(!/\b0 if all tools were loaded/.test(studio.title), studio.title);
-  assert.match(studio.title, /unknown/);
+  assert.ok(!/\b0 if all tools were loaded/.test(required(studio.title)), studio.title);
+  assert.match(required(studio.title), /unknown/);
 });
 
 test('a server /context does not list still shows with the tools the first request sent', () => {
   // The request sends a tool of a server that `claude -p /context` didn't connect to: sized from its definition.
   const { data, summary } = runEditedFull('fixture-request', (src) => src.replaceAll('"name":"mcp__acme__fetch"', '"name":"mcp__studio__publish"'),
     { args: ['--history', 'none', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
-  const loaded = section(data, 'Loaded MCP tools by server').rows;
-  const studio = loaded.find((r) => r.name === 'studio · 1 tools');
+  const loaded = section(data, 'Loaded MCP tools by server')!.rows;
+  const studio = loaded.find((r) => r.name === 'studio · 1 tools')!;
   assert.ok(studio && studio.value > 0, JSON.stringify(loaded));
   // Its size is an estimate, marked as one, and corrected by how /context's sizes compare with the estimate for the
   // tools it did size: here create_note, the one other tool the request sent in full.
   assert.equal(studio.estimatedTools, 1);
-  const heaviest = section(data, 'Heaviest loaded MCP tools').rows;
-  const tool = heaviest.find((r) => r.ref === 'tool:mcp__studio__publish');
-  const note = heaviest.find((r) => r.title === 'mcp__claude_ai_Notes__create_note');
-  const ratio = note.value / data.details['tool:mcp__claude_ai_Notes__create_note'].tokens;
+  const heaviest = section(data, 'Heaviest loaded MCP tools')!.rows;
+  const tool = heaviest.find((r) => r.ref === 'tool:mcp__studio__publish')!;
+  const note = heaviest.find((r) => r.title === 'mcp__claude_ai_Notes__create_note')!;
+  const ratio = note.value / required(detailOf(data.details, 'tool:mcp__claude_ai_Notes__create_note').tokens);
   assert.notEqual(ratio, 1);
-  assert.equal(tool.value, Math.round(data.details['tool:mcp__studio__publish'].tokens * ratio));
+  assert.equal(tool.value, Math.round(required(detailOf(data.details, 'tool:mcp__studio__publish').tokens) * ratio));
   assert.equal(tool.estimatedTools, 1);
   // The page and the summary mark it in one place each.
   assert.match(summary, /- studio · 1 tools: ≈\S+ \(studio: estimated, because \/context did not list this server\)/);
@@ -291,9 +297,9 @@ test('a deferred tool /context does not list has no size, rather than a size of 
   // studio is in the deferred list only: /context didn't connect to it, so its schema was never sized.
   const { data, summary } = runEditedFull('fixture-request', (src) => src.replaceAll('\\nmcp__widgets__render', '\\nmcp__studio__publish\\nmcp__widgets__render'),
     { args: ['--history', 'none', '--fresh'], claudeOutput: join(fixtures, 'context-print.md') });
-  const heaviest = section(data, 'Heaviest deferred MCP tools').rows;
+  const heaviest = section(data, 'Heaviest deferred MCP tools')!.rows;
   assert.ok(!heaviest.some((r) => r.ref === 'tool:mcp__studio__publish'), JSON.stringify(heaviest));
-  const studio = section(data, 'Deferred MCP servers').rows.find((r) => r.name.startsWith('studio'));
+  const studio = required(section(data, 'Deferred MCP servers')!.rows.find((r) => r.name.startsWith('studio')));
   assert.equal(studio.name, 'studio · 1 tools');
   assert.equal(studio.unsized, 1);
   assert.match(summary, /- studio · 1 tools: unknown \(studio: size unknown, because \/context did not list this server\)/);
@@ -301,25 +307,25 @@ test('a deferred tool /context does not list has no size, rather than a size of 
 
 test('MCP server instructions get one tile per server, and server groups point at their details', () => {
   const data = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  const instr = data.nodes.find((n) => n.name === 'MCP server instructions');
-  const acme = instr.children.find((c) => c.name === 'acme');
+  const instr = data.nodes.find((n) => n.name === 'MCP server instructions')!;
+  const acme = instr.children!.find((c) => c.name === 'acme')!;
   assert.equal(acme.ref, 'server:acme');
-  assert.equal(instr.children.reduce((s, c) => s + c.value, 0), instr.value);
-  const tools = data.nodes.find((n) => n.name === 'Tool schemas at start');
-  assert.equal(tools.children.find((g) => g.name === 'acme').ref, 'server:acme');
-  assert.equal(tools.children.find((g) => g.name === 'built-in').ref, undefined);
+  assert.equal(instr.children!.reduce((s, c) => s + required(c.value), 0), instr.value);
+  const tools = data.nodes.find((n) => n.name === 'Tool schemas at start')!;
+  assert.equal(tools.children!.find((g) => g.name === 'acme')!.ref, 'server:acme');
+  assert.equal(tools.children!.find((g) => g.name === 'built-in')!.ref, undefined);
   // Every ref on a tile or row names a details entry or a known kind; rows of tools and servers carry one.
-  const refs = [];
-  (function walk(ns) { for (const n of ns) { if (n.ref) refs.push(n.ref); if (n.children) walk(n.children); } })(data.nodes);
+  const refs: string[] = [];
+  (function walk(ns: TreeNode[]) { for (const n of ns) { if (n.ref) refs.push(n.ref); if (n.children) walk(n.children); } })(data.nodes);
   for (const s of data.sidebar) for (const r of s.rows) if (r.ref) refs.push(r.ref);
   assert.ok(refs.every((r) => /^(tool|server|skill):./.test(r)), refs.join(', '));
-  const rowRefs = data.sidebar.flatMap((s) => s.rows.map((r) => r.ref)).filter(Boolean);
+  const rowRefs = data.sidebar.flatMap((s) => s.rows.map((r) => r.ref)).filter((ref): ref is string => ref != null);
   assert.ok(rowRefs.some((r) => r in data.details), 'no sidebar row opens details');
 });
 
 test('server display names in the instructions map to their tool-name prefix', () => {
   const { details } = runEdited('fixture-request', (src) => src.replace('## acme\\n', '## claude.ai Notes\\nUse notes sparingly.\\n\\n## acme\\n'));
-  const notes = details['server:claude_ai_Notes'];
+  const notes = detailOf(details, 'server:claude_ai_Notes');
   assert.equal(notes.name, 'claude.ai Notes');
   assert.equal(notes.instructions, 'Use notes sparingly.');
   assert.deepEqual(notes.tools, ['mcp__claude_ai_Notes__create_note']);
@@ -335,14 +341,14 @@ test('a server with instructions but no tools gets a tile and details of its own
     lines.splice(10, 0, delta);
     return lines.join('\n') + '\n';
   });
-  const instr = data.nodes.find((n) => n.name === 'MCP server instructions');
-  assert.deepEqual(instr.children.map((c) => c.name), ['section heading', 'acme', 'notes-server']);
-  assert.equal(data.details['server:notes-server'].instructions, 'Take notes.');
-  assert.doesNotMatch(data.details['server:acme'].instructions, /notes-server|Take notes/);
+  const instr = data.nodes.find((n) => n.name === 'MCP server instructions')!;
+  assert.deepEqual(instr.children!.map((c) => c.name), ['section heading', 'acme', 'notes-server']);
+  assert.equal(detailOf(data.details, 'server:notes-server').instructions, 'Take notes.');
+  assert.doesNotMatch(required(detailOf(data.details, 'server:acme').instructions), /notes-server|Take notes/);
 });
 
 test('tools surfaced during the session have their definitions in the details', () => {
-  const delta = (name, description) => JSON.stringify({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:01:00.000Z',
+  const delta = (name: string, description: string) => JSON.stringify({ sessionId: 'fixture-request', type: 'attachment', timestamp: '2026-01-15T09:01:00.000Z',
     attachment: { type: 'deferred_tools_delta', addedNames: [], addedLines: [], surfacedNames: [name],
       surfacedDefinitions: [{ name, listing: 'abc', definition: { name, description, input_schema: { type: 'object', properties: { q: { type: 'string' } } } } }] } });
   const { details } = runEdited('fixture-request', (src) => {
@@ -351,14 +357,14 @@ test('tools surfaced during the session have their definitions in the details', 
     lines.push(delta('mcp__docs__guide', 'Explains the docs.'), delta('Bash', 'Not the definition the first request sent.'));
     return lines.join('\n') + '\n';
   });
-  const guide = details['tool:mcp__docs__guide'];
+  const guide = detailOf(details, 'tool:mcp__docs__guide');
   assert.equal(guide.server, 'docs');
   assert.equal(guide.surfaced, true);
   assert.equal(guide.description, 'Explains the docs.');
   assert.deepEqual(guide.schema, { type: 'object', properties: { q: { type: 'string' } } });
-  assert.ok(guide.tokens > 0);
-  assert.deepEqual(details['server:docs'].tools, ['mcp__docs__guide']);
-  assert.match(details['tool:Bash'].description, /^Runs a shell command\./, 'the first request\'s definition wins');
+  assert.ok(required(guide.tokens) > 0);
+  assert.deepEqual(detailOf(details, 'server:docs').tools, ['mcp__docs__guide']);
+  assert.match(required(detailOf(details, 'tool:Bash').description), /^Runs a shell command\./, 'the first request\'s definition wins');
   assert.equal(details['tool:mcp__old__gone'], undefined);
 });
 
@@ -386,36 +392,36 @@ function homeWithPlugin() {
 
 test('skill details join the listing line with the local skill folder', () => {
   const { details } = run(['--history', 'none'], { sessionId: 'fixture-request' });
-  const demo = details['skill:demo-skill'];
-  assert.match(demo.listing, /^A demo skill\./);
-  assert.ok(demo.tokens > 0, 'listing line size');
+  const demo = detailOf(details, 'skill:demo-skill');
+  assert.match(required(demo.listing), /^A demo skill\./);
+  assert.ok(required(demo.tokens) > 0, 'listing line size');
   assert.equal(demo.source, 'User');
   assert.equal(demo.dir, '<home>/.claude/skills/demo-skill');
   assert.equal(demo.description, 'A demo skill that shows the details panel. Its description is longer than the listing.');
   assert.deepEqual(demo.frontmatter, { 'allowed-tools': 'Bash(ls:*), Read', 'argument-hint': '[path]' });
-  assert.ok(demo.skillTokens > 20, 'SKILL.md size');
-  assert.deepEqual(demo.files.map((f) => f.path).sort(), ['SKILL.md', 'references/notes.md']);
+  assert.ok(required(demo.skillTokens) > 20, 'SKILL.md size');
+  assert.deepEqual(required(demo.files).map((f) => f.path).sort(), ['SKILL.md', 'references/notes.md']);
   // Listed but not on disk (a remote skill, or one the script can't find): the listing line only.
-  assert.equal(details['skill:pdf-tools'].dir, undefined);
-  assert.match(details['skill:pdf-tools'].listing, /^PDF tools\./);
+  assert.equal(detailOf(details, 'skill:pdf-tools').dir, undefined);
+  assert.match(required(detailOf(details, 'skill:pdf-tools').listing), /^PDF tools\./);
 });
 
 test('the skills listing gets one tile per skill, pointing at its details', () => {
-  const skills = run(['--history', 'none'], { sessionId: 'fixture-request' }).nodes.find((n) => n.name === 'Skills');
-  assert.deepEqual(skills.children.filter((c) => c.ref).map((c) => [c.name, c.ref]), [['demo-skill', 'skill:demo-skill'], ['pdf-tools', 'skill:pdf-tools']]);
+  const skills = run(['--history', 'none'], { sessionId: 'fixture-request' }).nodes.find((n) => n.name === 'Skills')!;
+  assert.deepEqual(skills.children!.filter((c) => c.ref).map((c) => [c.name, c.ref]), [['demo-skill', 'skill:demo-skill'], ['pdf-tools', 'skill:pdf-tools']]);
 });
 
 test('a listing line may name an alias and run over several lines', () => {
   const data = runEdited('fixture-request', (src) =>
     src.replace('\\n- pdf-tools: ', '\\nTRIGGER when a demo is asked for.\\nSKIP otherwise.\\n- pdf-tools (pdf): '));
-  const leaves = data.nodes.find((n) => n.name === 'Skills').children;
+  const leaves = required(data.nodes.find((n) => n.name === 'Skills')?.children);
   assert.deepEqual(leaves.map((c) => c.name), ['demo-skill', 'pdf-tools', 'section text']);
-  assert.match(data.details['skill:demo-skill'].listing, /A demo skill\.\nTRIGGER when a demo is asked for\.\nSKIP otherwise\.$/);
-  assert.equal(data.details['skill:pdf-tools'].alias, 'pdf');
+  assert.match(required(detailOf(data.details, 'skill:demo-skill').listing), /A demo skill\.\nTRIGGER when a demo is asked for\.\nSKIP otherwise\.$/);
+  assert.equal(detailOf(data.details, 'skill:pdf-tools').alias, 'pdf');
 });
 
 // A scratch project directory with `skills` ({ '<dir>/.claude/skills/<name>': description }) on disk; `fn` gets its path.
-function withProject(skills, fn) {
+function withProject<T>(skills: Record<string, string>, fn: (cwd: string) => T): T {
   const cwd = mkdtempSync(join(tmpdir(), 'ctx-treemap-cwd-'));
   try {
     for (const [dir, description] of Object.entries(skills)) {
@@ -430,32 +436,32 @@ function withProject(skills, fn) {
 
 test('a personal skill wins over a project skill of the same name, as in Claude Code', () => {
   const demo = withProject({ '.claude/skills/demo-skill': 'The project copy.' }, (cwd) =>
-    run(['--history', 'none'], { sessionId: 'fixture-request', cwd }).details['skill:demo-skill']);
+    detailOf(run(['--history', 'none'], { sessionId: 'fixture-request', cwd }).details, 'skill:demo-skill'));
   assert.equal(demo.source, 'User');
-  assert.match(demo.description, /^A demo skill that shows/);
+  assert.match(required(demo.description), /^A demo skill that shows/);
 });
 
 test('a skill of a subdirectory is found from the "(from …)" note of its listing line', () => {
   const details = withProject({ 'apps/web/.claude/skills/pdf-tools': 'Web PDF tools.' }, (cwd) => runEdited('fixture-request', (src) =>
     src.replace(/(\\n- pdf-tools: [^\\]*)/, '$1 (from apps/web/.claude/skills — applies when working on files under apps/web/)'), { cwd }).details);
-  const pdf = details['skill:pdf-tools'];
+  const pdf = detailOf(details, 'skill:pdf-tools');
   assert.equal(pdf.source, 'Project apps/web');
   assert.equal(pdf.description, 'Web PDF tools.');
-  assert.doesNotMatch(pdf.listing, /\(from /);
+  assert.doesNotMatch(required(pdf.listing), /\(from /);
 });
 
 test('a reworded skills listing falls back to the /context skills, per skill', () => {
   const data = runEdited('fixture-request', (src) => src.replaceAll(/\\n- (demo-skill|pdf-tools): /g, '\\n* $1 — '));
-  const skills = data.nodes.find((n) => n.name === 'Skills');
-  assert.ok(!skills.children.some((c) => c.name === 'section text'), 'collapsed into one block');
-  assert.ok(skills.children.flatMap((g) => g.children ?? []).some((l) => l.name === 'demo-skill'));
+  const skills = data.nodes.find((n) => n.name === 'Skills')!;
+  assert.ok(!skills.children!.some((c) => c.name === 'section text'), 'collapsed into one block');
+  assert.ok(skills.children!.flatMap((g) => g.children ?? []).some((l) => l.name === 'demo-skill'));
 });
 
 test('Skill tool calls open the details of the listed skill they name', () => {
   // The listing names the skill with a plugin prefix; the call uses the bare name.
   const data = runEdited('fixture-request', (src) => src.replace('\\n- demo-skill: ', '\\n- kit:demo-skill: '));
-  const calls = data.nodes.find((n) => n.name === 'Messages').children.find((c) => c.name === 'Tool calls');
-  const leaf = calls.children.flatMap((g) => g.children).find((l) => l.full === 'Skill › demo-skill');
+  const calls = data.nodes.find((n) => n.name === 'Messages')!.children!.find((c) => c.name === 'Tool calls')!;
+  const leaf = calls.children!.flatMap((g) => required(g.children)).find((l) => l.full === 'Skill › demo-skill')!;
   assert.equal(leaf.ref, 'skill:kit:demo-skill');
 });
 
@@ -463,17 +469,17 @@ test('a saved /context dump finds skill folders by name, and skill groups are no
   const tmpHome = homeWithPlugin();
   try {
     const data = run([join(fixtures, 'context-interactive.md'), '--history', 'all'], { home: tmpHome });
-    const lint = data.details['skill:plugin-x:lint'];
+    const lint = detailOf(data.details, 'skill:plugin-x:lint');
     assert.equal(lint.dir, '<home>/.claude/plugins/cache/mkt/plugin-x/1.0.0/skills/lint');
     assert.equal(lint.source, 'Plugin plugin-x');
     assert.equal(lint.description, 'Lints the project.');
-    assert.equal(data.details['skill:demo-skill'].source, 'User');
+    assert.equal(detailOf(data.details, 'skill:demo-skill').source, 'User');
     assert.equal(data.details['skill:idle-skill'], undefined, 'nothing to show for a skill without listing or folder');
-    const groups = data.nodes.find((n) => n.name === 'Skills').children;
+    const groups = required(data.nodes.find((n) => n.name === 'Skills')?.children);
     assert.ok(groups.every((g) => g.ref === undefined), 'skill sources are not MCP servers');
-    const leaves = groups.flatMap((g) => g.children);
-    assert.equal(leaves.find((l) => l.name === 'plugin-x:lint').ref, 'skill:plugin-x:lint');
-    assert.equal(leaves.find((l) => l.name === 'idle-skill').ref, undefined);
+    const leaves = groups.flatMap((g) => required(g.children));
+    assert.equal(leaves.find((l) => l.name === 'plugin-x:lint')!.ref, 'skill:plugin-x:lint');
+    assert.equal(leaves.find((l) => l.name === 'idle-skill')!.ref, undefined);
     const rows = data.sidebar.flatMap((s) => s.rows);
     assert.ok(rows.some((r) => r.ref === 'skill:demo-skill'), 'skill rows open their details');
   } finally {
@@ -482,7 +488,7 @@ test('a saved /context dump finds skill folders by name, and skill groups are no
 });
 
 test('the editor for skill links comes from --editor, else $VISUAL or $EDITOR', () => {
-  const editor = (args, env) => run([join(fixtures, 'context-interactive.md'), '--history', 'none', ...args], { env }).editor;
+  const editor = (args: string[], env: NodeJS.ProcessEnv) => run([join(fixtures, 'context-interactive.md'), '--history', 'none', ...args], { env }).editor;
   assert.equal(editor([], {}), null);
   assert.equal(editor([], { EDITOR: 'vim' }), null);
   assert.equal(editor([], { EDITOR: '/usr/local/bin/code --wait' }), 'vscode');
@@ -516,7 +522,7 @@ test('a live session without a /context output never runs claude', () => {
 });
 
 // The summary printed after the path is what Claude reads instead of the page: the same numbers, as Markdown.
-const asText = { serializers: [(s) => s] }; // snapshot the Markdown as is, not as an escaped JSON string
+const asText = { serializers: [(s: string) => s] }; // snapshot the Markdown as is, not as an escaped JSON string
 test('summary of a live session with a recorded first request', (t) => {
   t.assert.snapshot(runFull(['--history', 'none'], { sessionId: 'fixture-request' }).summary, asText);
 });
@@ -531,13 +537,13 @@ test('Codex summary with recorded definitions and history', (t) => {
 
 test('the sidebar lists the session\'s subagents with their context, and the page model names them', () => {
   const { data, summary } = runFull(['--history', 'none'], { sessionId: 'fixture-request' });
-  const rows = section(data, 'Subagents').rows;
+  const rows = section(data, 'Subagents')!.rows;
   // Its status and effort show in the row itself, not only on hover.
   // A nested agent follows the agent that started it, marked ↳.
   assert.deepEqual(rows.map((r) => [r.name, r.value, r.agent]), [['✓ lint-review · low · Review lint setup', 12540, 'a1'],
     ['↳ ✓ general-purpose · Reply nested', 8005, 'a2']]);
-  assert.match(rows[0].title, /^lint-review: finished, low effort, 6% of the window · general-purpose$/);
-  assert.match(rows[1].title, /^general-purpose: finished, 4% of the window · started by lint-review$/);
+  assert.match(required(rows[0].title), /^lint-review: finished, low effort, 6% of the window · general-purpose$/);
+  assert.match(required(rows[1].title), /^general-purpose: finished, 4% of the window · started by lint-review$/);
   // Each with its model and effort; the main session too, its effort from its latest reply (not a subagent's).
   assert.deepEqual(data.agents, [
     { id: 'a1', name: 'lint-review', description: 'Review lint setup', finished: true, model: 'fixture-model', effort: 'low', parent: null, depth: 1, usage: '13k (6%)' },
@@ -564,23 +570,23 @@ test('a static run after /clear shows the session it names', () => {
       sessions: [{ type: 'claude_code_session', id: 'fixture-exact', via: 'clear' }] }) + '\n' },
   });
   assert.match(data.usage, /^30k \//);
-  assert.ok(!data.header.some((h) => /\/clear|newer \/context|model changed/.test(h)), data.header.join(' | '));
+  assert.ok(!data.header.some((h) => /\/clear|newer \/context|model changed/.test(h ?? '')), data.header.join(' | '));
 });
 
 // The picker names the model of the latest reply: /model can change it after /context ran, and with it the window.
 test('a model switch after /context shows in the picker and the header', () => {
   // `models`: the model each main-chain reply records, in order; the sidechain reply and <synthetic> ones don't count.
-  const withModels = (...models) => runEdited('fixture-exact', (src) => src.trim().split('\n').map((l) => {
+  const withModels = (...models: string[]) => runEdited('fixture-exact', (src) => src.trim().split('\n').map((l) => {
     const o = JSON.parse(l);
     if (o.type === 'assistant') o.message.model = o.isSidechain ? 'claude-haiku-5-5' : models.shift() ?? '<synthetic>';
     return JSON.stringify(o);
   }).join('\n') + '\n');
   const same = withModels(...Array(5).fill('fixture-model'));
   assert.equal(same.main.model, 'fixture-model');
-  assert.ok(!same.header.some((h) => /model changed/.test(h)));
+  assert.ok(!same.header.some((h) => /model changed/.test(h ?? '')));
 
   const switched = withModels('fixture-model', 'fixture-model', 'other-model', 'other-model');
   assert.equal(switched.main.model, 'other-model');
   assert.ok(!switched.header.includes('other-model'), 'the model is in the picker, not the header');
-  assert.match(switched.header.at(-1), /^model changed since \/context \(was fixture-model\): the window size may differ/);
+  assert.match(required(switched.header.at(-1)), /^model changed since \/context \(was fixture-model\): the window size may differ/);
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Tx } from '../scripts/lib/types.d.ts';
 import { readMore, readTranscript } from '../scripts/lib/jsonl.ts';
 
 test('incremental transcript reads complete UTF-8 lines and detect same-size replacements', () => {
@@ -11,7 +12,7 @@ test('incremental transcript reads complete UTF-8 lines and detect same-size rep
     const path = join(dir, 'session.jsonl');
     const second = Buffer.from('{"text":"🙂"}\n');
     writeFileSync(path, '{"text":"old"}\n');
-    const tx = { file: null, entries: null, offset: 0 };
+    const tx: Tx = { file: null, entries: null, offset: 0 };
     readTranscript(tx, path);
     appendFileSync(path, second.subarray(0, 10));
     assert.equal(readMore(tx, path), false);
@@ -34,7 +35,7 @@ test('JSONL skips complete non-record JSON and continues at the correct byte off
   try {
     const path = join(dir, 'session.jsonl');
     writeFileSync(path, 'null\n42\n[]\n"string"\n{"type":"session_meta"}\n');
-    const tx = { file: null, entries: null, offset: 0 };
+    const tx: Tx = { file: null, entries: null, offset: 0 };
     readTranscript(tx, path);
     assert.deepEqual(tx.entries, [{ type: 'session_meta' }]);
     appendFileSync(path, 'false\n{"type":"response_item"}\n');

@@ -7,7 +7,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Data, Detail, Entry, ServerState, TreeNode } from '../scripts/lib/types.d.ts';
+import type { ContentItem, ContentRow, Data, Detail, Entry, ServerState, TreeNode } from '../scripts/lib/types.d.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, '..', 'scripts', 'context-treemap.ts');
@@ -60,7 +60,7 @@ export const get = (url: string, headers: OutgoingHttpHeaders = {}) => new Promi
 
 // An SSE subscription: next() resolves with the next page model's parsed data; `details` holds the last details event;
 // `ended` resolves when the server ends the stream.
-type StreamModel = Omit<Data, 'details'> & { details?: undefined };
+export type StreamModel = Omit<Data, 'details'> & { details?: undefined };
 interface Subscription {
   next(ms?: number): Promise<StreamModel>;
   close(): void;
@@ -96,15 +96,22 @@ export function subscribe(url: string): Subscription {
   return sub;
 }
 
-// The list behind a content key, or one item of it in full: { status, body }.
-export const content = async (url: string, key: string, item?: number | null) => {
-  const r = await get(url + 'content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : ''));
+interface JsonResponse<T> { status: number | undefined; body: T | null }
+export async function getJson<T>(url: string): Promise<JsonResponse<T>> {
+  const r = await get(url);
   return { status: r.status, body: JSON.parse(r.body) };
-};
+}
+
+// The list behind a content key, or one item of it in full. A missing view or key returns null with status 404.
+export function content(url: string, key: string, item?: null): Promise<JsonResponse<ContentRow[]>>;
+export function content(url: string, key: string, item: number): Promise<JsonResponse<ContentItem>>;
+export function content(url: string, key: string, item?: number | null) {
+  return getJson<ContentRow[] | ContentItem>(url + 'content?key=' + encodeURIComponent(key) + (item != null ? '&item=' + item : ''));
+}
 // The page model's nodes that have a content key.
 export const nodesWithContent = (model: Pick<Data, 'nodes'>) => {
-  const out: TreeNode[] = [];
-  function walk(n: TreeNode) { if (n.content) out.push(n); n.children?.forEach(walk); }
+  const out: (TreeNode & { content: string })[] = [];
+  function walk(n: TreeNode) { if (n.content) out.push(n as TreeNode & { content: string }); n.children?.forEach(walk); }
   model.nodes.forEach(walk);
   return out;
 };

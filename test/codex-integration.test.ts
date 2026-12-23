@@ -5,6 +5,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Data, Entry, TimelineRow } from '../scripts/lib/types.d.ts';
+import { detailOf, required } from '../test-support/assertions.ts';
 import { content, get, nodesWithContent, subscribe, tokens } from '../test-support/serve-sandbox.ts';
 
 const script = fileURLToPath(new URL('../scripts/context-treemap.ts', import.meta.url));
@@ -12,12 +14,12 @@ const rootId = '01900000-0000-7000-8000-000000000001';
 const childId = '01900000-0000-7000-8000-000000000002';
 const olderId = '01900000-0000-7000-8000-000000000003';
 const time = '2026-01-15T09:00:00Z';
-const record = (type, payload) => ({ timestamp: time, type, payload });
-const line = (o) => JSON.stringify(o) + '\n';
-const message = (id, role, text) => record('response_item', {
+const record = (type: string, payload: Record<string, unknown>) => ({ timestamp: time, type, payload });
+const line = (o: Entry) => JSON.stringify(o) + '\n';
+const message = (id: string, role: string, text: string) => record('response_item', {
   type: 'message', id, role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }],
 });
-const usage = (input, output, window) => {
+const usage = (input: number, output: number, window: number) => {
   const last = { input_tokens: input, output_tokens: output, cached_input_tokens: 0,
     reasoning_output_tokens: 0, total_tokens: input + output };
   return record('event_msg', { type: 'token_count', info: {
@@ -34,7 +36,7 @@ function fixture() {
     PATH: dirname(process.execPath), TZ: 'UTC', LANG: 'en_US.UTF-8',
     ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
   };
-  const rollout = (id, date, model, records, parent) => {
+  const rollout = (id: string, date: string, model: string, records: Entry[], parent?: string) => {
     const dir = join(codexHome, 'sessions', ...date.split('-'));
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'rollout-' + date + 'T09-00-00-' + id + '.jsonl');
@@ -60,10 +62,10 @@ function fixture() {
   ]);
   rollout(childId, '2026-01-15', 'demo-child', [message('child-prompt', 'user', 'Review the demo.'), usage(580, 20, 4000)], rootId);
   rollout(olderId, '2026-01-12', 'demo-older', [message('older-prompt', 'user', 'Earlier project question.'), usage(470, 30, 8000)]);
-  const cli = (args, extraEnv = {}) => execFileSync(process.execPath, [script, ...args], {
+  const cli = (args: string[], extraEnv: NodeJS.ProcessEnv = {}) => execFileSync(process.execPath, [script, ...args], {
     cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const staticPage = (args, extraEnv = {}) => {
+  const staticPage = (args: string[], extraEnv: NodeJS.ProcessEnv = {}): Data => {
     const out = join(tmp, 'snapshot.html');
     const stdout = cli([...args, '--static', '--no-open', ...(args.includes('--history') ? [] : ['--history', 'none']), '-o', out], extraEnv);
     assert.equal(stdout.split('\n')[0], out);
@@ -143,7 +145,7 @@ test('an explicitly selected Claude session resolves history, skills and a fresh
   writeFileSync(join(directory, rootId + '.jsonl'), entries.map(line).join(''));
   const args = ['--provider', 'claude', '--session', rootId, '--history', 'project'];
   const data = f.staticPage(args);
-  assert.equal(data.details['skill:demo-skill'].dir, skill);
+  assert.equal(detailOf(data.details, 'skill:demo-skill').dir, skill);
   assert.ok(data.sidebar.find((s) => s.title === 'Skills used')?.rows.some((r) => r.name === 'demo-skill'));
   if (process.platform !== 'win32') {
     const bin = join(f.env.HOME, 'bin');
@@ -173,7 +175,7 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   t.after(child.close); t.after(older.close);
   assert.match((await child.next()).usage, /15%/);
   assert.match((await older.next()).usage, /6%/);
-  const timeline = JSON.parse((await get(url + 'transcript')).body);
+  const timeline: { rows: TimelineRow[] } = JSON.parse((await get(url + 'transcript')).body);
   assert.equal(timeline.rows.filter((r) => r.kind === 'prompt' && r.summary.includes('Find the unique phrase')).length, 1);
   const call = timeline.rows.find((r) => r.kind === 'call' && r.tool?.includes('lookup'));
   assert.ok(call);
@@ -183,7 +185,7 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   for (const tile of nodesWithContent(data)) {
     const result = await content(url, tile.content);
     assert.equal(result.status, 200);
-    assert.equal(tokens(result.body), tile.value, tile.name);
+    assert.equal(tokens(required(result.body)), tile.value, tile.name);
   }
   // A complete later usage sample changes context occupancy without creating a second server.
   appendFileSync(f.mainFile, line(message('reply-2', 'assistant', 'Final follow-up.')) + line(usage(1980, 20, 10000)));
