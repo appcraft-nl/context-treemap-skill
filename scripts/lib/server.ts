@@ -158,7 +158,18 @@ export async function serve<T, I extends ViewInputs<T>>({ provider, session, liv
     }
     else if (path === '/content') { // ?key=…: the list of a tile's items; &item=N: one of them in full; &session=, &agent=: of that view
       const q = url.searchParams, shown = source(viewAt(q));
-      const body = shown && provider.content(shown.live, q.get('key') ?? '', q.has('item') ? Number(q.get('item')) : null, startedBy(shown.inputs.agents));
+      const key = q.get('key') ?? '';
+      let body = shown && provider.content(shown.live, key, q.has('item') ? Number(q.get('item')) : null, startedBy(shown.inputs.agents));
+      if (shown && Array.isArray(body)) {
+        const timeline = timelineOf(shown).rows;
+        body = body.map((row) => {
+          const links = timeline.contentEntries(key, row.i).map((entry) => {
+            const r = timeline.rows[entry];
+            return { entry, line: r.line ?? r.at + 1 };
+          });
+          return { ...row, ...links[0], ...(links.length > 1 && { links }) };
+        });
+      }
       res.writeHead(body ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body || null));
     }
     else if (path === '/transcript') { // ?from=N&limit=M: a page of rows and their total, &since=V: with the first row changed

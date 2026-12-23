@@ -2,7 +2,7 @@
 // client.js, which opens it (openContent) and refreshes it on every new model (refreshContent).
 // The sidebar shows a short summary (count, total, heaviest items); the dialog lists every item on the left and shows
 // the selected one in full on the right. The list comes from /content?key=…, each item's text from &item=N.
-// The URL hash holds the open content key and the selected index.
+// The URL hash holds the open content key, the selected item index and its originating transcript row.
 // The open tile, replaced whole when another one opens: { key, title, ref, list (rows, or null), status (a STATUS key
 // or null), raw (the list as last received), sel (index of the selected item), cache (item fetches by index:size),
 // shown (the index:size on screen, also what a pending fetch checks it is still wanted), fetching (item fetches on the
@@ -24,13 +24,16 @@ const countLine = (list) => list.length + ' item' + (list.length === 1 ? '' : 's
  * @param {string} title
  * @param {string | undefined} ref
  * @param {number | null} [item]
+ * @param {number | null} [source]
  */
-function openContent(key, title, ref, item = null) {
+function openContent(key, title, ref, item = null, source = null) {
   if (view?.key === key) Object.assign(view, { title, ref });
-  else view = { key, title, ref, list: null, status: 'loading', raw: null, sel: null, cache: new Map(), fetching: new Map(), shown: null, seq: 0 };
+  else view = { key, title, ref, list: null, status: 'loading', raw: null, sel: null, source: null, cache: new Map(), fetching: new Map(), shown: null, seq: 0 };
   openRef = null;
   renderContent(view); byId('side').scrollTop = 0;
-  openDialog(view, item ?? undefined);
+  if (source != null) view.source = source;
+  if (item != null) view.sel = item;
+  openDialog(view);
   refreshContent();
 }
 // Fetch the list again; re-render only when it changed, so reading isn't disturbed by live updates.
@@ -56,7 +59,7 @@ function renderContent(v) { // the sidebar summary
   const list = v.list, top = list.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 5), mx = Math.max(1, top[0].tokens);
   el.innerHTML = head + '<p class="note">' + countLine(list) + ', as the tile counts them</p>'
     + '<p class="actions"><button class="btn" data-dialog>Show ' + (list.length === 1 ? 'it' : 'all ' + list.length) + '</button></p>'
-    + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row({ name: x.summary || '#' + (x.i + 1), title: x.summary, value: x.tokens }, mx, ITEM_HUE, { attrs: ' data-item="' + x.i + '"' })).join('') : '');
+    + (list.length > 1 ? '<h4>Heaviest</h4>' + top.map((x) => row({ name: x.summary || contentNumber(x), title: x.summary, value: x.tokens }, mx, ITEM_HUE, { attrs: ' data-item="' + x.i + '"' })).join('') : '');
 }
 
 // ---------- the dialog ----------
@@ -67,6 +70,7 @@ const syncWrap = storedToggle('dwrap', 'wrap', true, (on) => dlgEl.classList.tog
 const rawJson = () => store('rawjson') === '1';
 const syncJson = storedToggle('djson', 'rawjson', false, () => { if (view) { view.shown = null; loadItem(view); } });
 byId('dclose').onclick = () => closeDialog();
+byId('dtranscript').onclick = () => openContentTranscript();
 dlgEl.addEventListener('mousedown', (e) => { if (e.target === dlgEl) closeDialog(); }); // a click outside the box
 byId('dview').addEventListener('click', (e) => {
   const at = (/** @type {string} */ sel) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(sel));
@@ -84,7 +88,7 @@ const ordered = () => view?.list ? view.list.slice().sort((a, b) => b.tokens - a
  * @param {number} [item]
  */
 function openDialog(v, item) {
-  if (item != null) v.sel = item;
+  if (item != null) { v.sel = item; v.source = null; }
   syncWrap(); syncJson(); // the transcript may have changed them: drawn again, as they say
   dlgEl.hidden = false; tip.style.display = 'none';
   setContentHash(v);
@@ -92,12 +96,36 @@ function openDialog(v, item) {
 }
 function closeDialog() { dlgEl.hidden = true; setContentHash(null); }
 
-// The URL identifies the open tile and its selected original list index, independent of size sorting.
+/** @param {ContentRow} row */
+const contentLinks = (row) => row.links ?? (row.entry != null && row.line != null ? [{ entry: row.entry, line: row.line }] : []);
+/** @param {ContentRow} row @param {number | null} [source] */
+function contentNumber(row, source = null) {
+  const links = contentLinks(row), selected = links.find((link) => link.entry === source);
+  const lines = selected ? [selected.line] : [...new Set(links.map((link) => link.line))];
+  return lines.length ? lines.map((line) => '#' + line).join(', ') : 'Item ' + (row.i + 1);
+}
+const selectedTranscriptEntry = () => {
+  const row = view?.sel != null ? view.list?.[view.sel] : null;
+  return row && contentLinks(row).some((link) => link.entry === view?.source) ? view?.source : row?.entry;
+};
+const syncContentTranscriptButton = () => { byId('dtranscript').hidden = selectedTranscriptEntry() == null; };
+function openContentTranscript() {
+  const entry = selectedTranscriptEntry();
+  if (entry == null) return setTranscriptHash(true);
+  // One history step, keeping the view and zoom path. Back reopens the content dialog at this selection.
+  const q = new URLSearchParams(location.hash.slice(1));
+  q.delete('content'); q.delete('item'); q.delete('source'); q.delete('q');
+  q.set('transcript', '1'); q.set('entry', String(entry));
+  location.hash = '#' + q;
+}
+
+// Keep the source row as well as the tile index, so grouped calls can return to their selected result.
 /** @param {ContentView | null} v @param {boolean} [replace] */
 function setContentHash(v, replace = false) {
   const params = new URLSearchParams(location.hash.slice(1));
   if (v) params.set('content', v.key); else params.delete('content');
   if (v?.sel != null) params.set('item', String(v.sel)); else params.delete('item');
+  if (v?.source != null) params.set('source', String(v.source)); else params.delete('source');
   const hash = '#' + params;
   if ((location.hash || '#') === hash) return;
   if (replace) history.replaceState(null, '', hash); else location.hash = hash;
@@ -111,17 +139,21 @@ function syncContent(params) {
   const key = params.get('content');
   if (!key) { dlgEl.hidden = true; return; }
   if (pending) return; // the selected session or agent's model has not arrived yet
-  const item = params.get('item'), index = item == null ? NaN : Number(item);
-  const selected = item?.trim() && Number.isSafeInteger(index) && index >= 0 ? index : null;
+  const selected = contentIndexParam(params.get('item')), source = contentIndexParam(params.get('source'));
   if (view?.key === key) {
-    if (!dlgEl.hidden && view.sel === selected) return;
-    view.sel = selected;
+    if (!dlgEl.hidden && view.sel === selected && view.source === source) return;
+    view.sel = selected; view.source = source;
     openDialog(view);
     return;
   }
   const node = nodeFor(key);
-  if (node) openContent(key, node.full || node.name, node.ref, selected);
+  if (node) openContent(key, node.full || node.name, node.ref, selected, source);
   else dlgEl.hidden = true;
+}
+/** @param {string | null} value */
+function contentIndexParam(value) {
+  const n = value == null ? NaN : Number(value);
+  return value?.trim() && Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 // Draw the list (keeping its scroll unless reveal is set, which scrolls the selection into view) and the selected item.
 /**
@@ -132,14 +164,22 @@ function renderDialog(v, reveal) {
   const list = byId('dlist');
   byId('dtitle').textContent = v.title;
   byId('dnote').textContent = v.status ? STATUS[v.status] : countLine(v.list);
-  if (v.status) { list.innerHTML = ''; byId('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
+  if (v.status) { syncContentTranscriptButton(); list.innerHTML = ''; byId('dview').innerHTML = '<p class="note">' + STATUS[v.status] + '</p>'; v.shown = null; return; }
   const items = ordered(), mx = Math.max(1, ...items.map((x) => x.tokens));
+  if (v.source != null) {
+    const current = v.sel == null ? null : v.list[v.sel];
+    const matching = current && contentLinks(current).some((link) => link.entry === v.source) ? current
+      : items.find((row) => contentLinks(row).some((link) => link.entry === v.source));
+    if (matching) v.sel = matching.i;
+    else v.source = null;
+  }
   if (v.sel == null || !v.list[v.sel]) v.sel = items[0].i;
-  rememberContent(v);
+  v.source ??= v.list[v.sel].entry ?? null;
+  rememberContent(v); syncContentTranscriptButton();
   const scroll = list.scrollTop;
   list.innerHTML = items.map((x) => '<div class="item' + (x.i === v.sel ? ' sel' : '') + (x.error ? ' err' : '') + '" data-item="' + x.i + '">'
     + '<span class="s" title="' + esc(x.summary) + '">' + esc(x.summary || '(empty)') + '</span><span class="v">' + fmt(x.tokens) + '</span>'
-    + '<span class="m">#' + (x.i + 1) + (x.time ? ' · ' + clock(x.time) : '') + (x.error ? ' · error' : '') + '</span>'
+    + '<span class="m">' + contentNumber(x) + (x.time ? ' · ' + clock(x.time) : '') + (x.error ? ' · error' : '') + '</span>'
     + bar(x.tokens, mx, ITEM_HUE) + '</div>').join('');
   list.scrollTop = scroll;
   if (reveal) list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
@@ -150,8 +190,9 @@ function renderDialog(v, reveal) {
  * @param {number} i
  */
 function select(v, i) {
+  if (v.sel !== i) v.source = v.list?.[i]?.entry ?? null;
   v.sel = i;
-  rememberContent(v);
+  rememberContent(v); syncContentTranscriptButton();
   for (const r of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#dlist .item'))) r.classList.toggle('sel', Number(r.dataset.item) === i);
   document.querySelector('#dlist .sel')?.scrollIntoView({ block: 'nearest' });
   loadItem(v);
@@ -162,21 +203,21 @@ function select(v, i) {
 async function loadItem(v) {
   const sel = v.sel;
   if (v.status || sel == null) return;
-  const size = v.list[sel]?.tokens;
-  if (size == null) return;
-  const id = sel + ':' + size, el = byId('dview');
-  if (v.shown === id) return;
-  v.shown = id;
+  const row = v.list[sel];
+  if (!row) return;
+  const size = row.tokens, id = sel + ':' + size + ':' + row.entry + ':' + row.line, shown = id + ':' + v.source + ':' + contentNumber(row, v.source), el = byId('dview');
+  if (v.shown === shown) return;
+  v.shown = shown;
   let item = v.cache.get(id) ?? null;
   if (!item) {
     el.innerHTML = '<p class="note">Loading…</p>';
     let fetching = v.fetching.get(id);
     if (!fetching) v.fetching.set(id, fetching = fetchJson(contentUrl(v.key, sel)).then((x) => { v.fetching.delete(id); if (x) v.cache.set(id, x); return x; }));
     item = await fetching;
-    if (v !== view || v.shown !== id) return; // another tile or item was opened meanwhile
+    if (v !== view || v.shown !== shown) return; // another tile or item was opened meanwhile
     if (!item) { el.innerHTML = '<p class="note">Could not load this item. <a class="link" data-retry>Retry</a></p>'; v.shown = null; return; }
   }
-  el.innerHTML = '<p class="sum">#' + (sel + 1) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
+  el.innerHTML = '<p class="sum">' + contentNumber(row, v.source) + (item.time ? ' · ' + clock(item.time) : '') + ' · ≈' + fmt(size) + ' tokens' + (item.error ? ' · error' : '') + '</p>'
     + (item.agent ? '<p class="actions"><button class="btn" data-agent="' + esc(item.agent) + '">Show this subagent\'s context</button></p>' : '')
     + sectionsHtml(item.sections);
   highlightIn(el);

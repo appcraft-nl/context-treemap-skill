@@ -104,3 +104,22 @@ test('a result in full carries the images it returned', () => {
   assert.equal(s.text, 'Captured.\n[image]');
   assert.deepEqual(s.images, ['data:image/png;base64,iVBORw0KGgo=']);
 });
+
+
+test('Claude content selections locate their exact transcript blocks, including calls and string messages', () => {
+  const entries = readEntries(join(dir, 'fixture-exact.jsonl')).entries;
+  const live = liveSession(entries);
+  const { rows, contentEntries } = timeline(entries, live);
+  for (const [key, items] of required(live.items)) {
+    for (const [index, item] of items.entries()) {
+      const [entry] = contentEntries(key, index);
+      if ('text' in item) assert.equal(entry, undefined);
+      else if ('input' in item && item.use) {
+        assert.equal(rows[required(entry)].kind, 'call');
+        assert.equal(rows[required(entry)].tool, item.use.name);
+      } else if ('block' in item || 'attachment' in item) {
+        assert.ok(entry != null, key + ' ' + index);
+      }
+    }
+  }
+});

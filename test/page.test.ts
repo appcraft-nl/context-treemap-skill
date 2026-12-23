@@ -286,9 +286,9 @@ test('the content dialog orders entries by size and navigates them in that order
   await settle();
   assert.deepEqual(p.errors.map(String), []);
   assert.deepEqual([...String(p.el('dlist').innerHTML).matchAll(/data-item="(\d+)"/g)].map((m) => Number(m[1])), [1, 2, 0]);
-  assert.match(String(p.el('dview').innerHTML), /#2 ·/);
+  assert.match(String(p.el('dview').innerHTML), /Item 2 ·/);
   p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} }); await settle();
-  assert.match(String(p.el('dview').innerHTML), /#3 ·/);
+  assert.match(String(p.el('dview').innerHTML), /Item 3 ·/);
   assert.doesNotMatch(page(model, 'test-build'), /id="dsort"/);
 });
 
@@ -312,7 +312,7 @@ test('the content dialog restores its tile and selected entry from the hash', as
   await settle();
   assert.equal(restored.el('dlg').hidden, false);
   assert.equal(restored.el('dtitle').textContent, 'Test content');
-  assert.match(restored.el('dview').innerHTML, /#3 ·/);
+  assert.match(restored.el('dview').innerHTML, /Item 3 ·/);
   restored.streams[0].send({ ...model, header: ['Update'] }); await settle();
   assert.equal(restored.location.hash, hash);
   restored.el('dclose').onclick();
@@ -321,11 +321,11 @@ test('the content dialog restores its tile and selected entry from the hash', as
   assert.equal(new URLSearchParams(restored.location.hash.slice(1)).has('item'), false);
   restored.location.hash = hash; restored.fire('hashchange'); await settle();
   assert.equal(restored.el('dlg').hidden, false);
-  assert.match(restored.el('dview').innerHTML, /#3 ·/);
+  assert.match(restored.el('dview').innerHTML, /Item 3 ·/);
   restored.location.hash = hash.replace('item=2', 'item=0'); restored.fire('hashchange'); await settle();
-  assert.match(restored.el('dview').innerHTML, /#1 ·/);
+  assert.match(restored.el('dview').innerHTML, /Item 1 ·/);
   restored.location.hash = hash.replace('item=2', 'item=999'); restored.fire('hashchange'); await settle();
-  assert.match(restored.el('dview').innerHTML, /#2 ·/, 'a missing item falls back to the largest');
+  assert.match(restored.el('dview').innerHTML, /Item 2 ·/, 'a missing item falls back to the largest');
   assert.equal(new URLSearchParams(restored.location.hash.slice(1)).get('item'), '1');
   assert.deepEqual(restored.errors.map(String), []);
 });
@@ -341,8 +341,57 @@ test('a content dialog deep link waits for the selected agent model', async () =
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(p.location.hash, hash);
   assert.equal(p.el('dlg').hidden, false);
-  assert.match(p.el('dview').innerHTML, /#1 ·/);
+  assert.match(p.el('dview').innerHTML, /Item 1 ·/);
   assert.ok(p.fetched.some((url) => url.startsWith('/content?') && url.includes('agent=a1')));
+  assert.deepEqual(p.errors.map(String), []);
+});
+
+test('both dialogs show JSONL line numbers and preserve the exact selection in either direction', async () => {
+  const data = run(['--history', 'none'], { sessionId: 'fixture-exact' });
+  const model = { ...data, nodes: [...data.nodes, { name: 'Test content', value: 60, content: 'test' }] };
+  const contentRows = [
+    { i: 0, summary: 'Small', tokens: 10, entry: 0, line: 5 },
+    { i: 1, summary: 'Large', tokens: 50, entry: 1, line: 12, links: [{ entry: 1, line: 12 }, { entry: 2, line: 18 }] },
+    { i: 2, summary: 'Other block', tokens: 10, entry: 3, line: 18 },
+  ];
+  const rows = [
+    { i: 0, at: 4, line: 5, kind: 'prompt', summary: 'Small', tokens: 10, key: 'test' },
+    { i: 1, at: 11, line: 12, kind: 'call', summary: 'Call', tokens: 20, key: 'test' },
+    { i: 2, at: 17, line: 18, kind: 'result', summary: 'Large result', tokens: 30, key: 'test', answers: 1 },
+    { i: 3, at: 17, line: 18, kind: 'reply', summary: 'Different block on same line', tokens: 10, key: 'test' },
+  ];
+  const fetch = (url: string) => {
+    const request = new URL(url, 'http://x'), q = request.searchParams;
+    if (request.pathname === '/content') return q.has('item') ? { sections: [] } : contentRows;
+    if (q.has('entry')) return { sections: [{ label: 'Text', tokens: 10, text: 'Selected message ' + q.get('entry') }] };
+    return { file: 'fixture-exact', version: 1, total: rows.length, rows };
+  };
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const p = loadPage(model, { live: true, hash: '#content=test', fetch });
+  await settle();
+  assert.equal(p.el('dtranscript').hidden, false);
+  assert.match(p.el('dlist').innerHTML, /#12.*#18/);
+  assert.match(p.el('dview').innerHTML, /#12/);
+  p.el('dtranscript').onclick(); p.fire('hashchange'); await settle();
+  assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('entry'), '1');
+  assert.match(p.el('tview').innerHTML, /#12/);
+  p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} }); await settle();
+  assert.match(p.el('tview').innerHTML, /#18/);
+  assert.match(p.el('tview').innerHTML, /answers #12/);
+  p.fire('tdlg:click', { target: { closest: (selector) => selector === '[data-key]' ? { dataset: { key: 'test', entry: '2' } } : null } });
+  p.fire('hashchange'); await settle();
+  assert.equal(p.el('dlg').hidden, false);
+  assert.match(p.el('dview').innerHTML, /#18/);
+  p.fire('keydown', { key: 't', target: {}, preventDefault() {} }); p.fire('hashchange'); await settle();
+  assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('entry'), '2');
+  assert.equal(p.el('dlg').hidden, true);
+  assert.equal(p.el('tdlg').hidden, false);
+  assert.match(p.el('tview').innerHTML, /Selected message 2/);
+  p.fire('keydown', { key: 'ArrowDown', target: {}, preventDefault() {} }); await settle();
+  p.fire('tdlg:click', { target: { closest: (selector) => selector === '[data-key]' ? { dataset: { key: 'test', entry: '3' } } : null } });
+  p.fire('hashchange'); await settle();
+  assert.equal(new URLSearchParams(p.location.hash.slice(1)).get('item'), '2', 'different blocks on one line stay distinct');
+  assert.match(p.el('dview').innerHTML, /#18/);
   assert.deepEqual(p.errors.map(String), []);
 });
 
@@ -368,7 +417,7 @@ test('a content item that did not load is fetched again when selected again', as
   assert.equal(itemFetches(), 3, 'selected again: fetched again');
   required(pending.at(-1))({ sections: [{ label: 'Input', tokens: 1, input: { command: 'ls' } }] });
   await settle();
-  assert.match(view(), /#1 ·/);
+  assert.match(view(), /Item 1 ·/);
   assert.deepEqual(p.errors.map(String), []);
 });
 

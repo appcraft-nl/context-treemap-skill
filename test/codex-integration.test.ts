@@ -181,6 +181,16 @@ test('Codex serves live, searchable transcripts and independent earlier/child co
   const call = timeline.rows.find((r) => r.kind === 'call' && r.tool?.includes('lookup'));
   assert.ok(call);
   assert.ok(timeline.rows.some((r) => r.kind === 'result' && r.answers === call.i));
+  const callContent = required((await content(url, required(call.key))).body);
+  assert.equal(callContent[0].entry, call.i);
+  assert.equal(callContent[0].line, call.line);
+  const result = required(timeline.rows.find((row) => row.answers === call.i));
+  assert.deepEqual(callContent[0].links, [{ entry: call.i, line: call.line }, { entry: result.i, line: result.line }]);
+  const physicalLines = readFileSync(f.mainFile, 'utf8').split('\n');
+  assert.match(physicalLines[required(call.line) - 1], /"id":"tool-item"/);
+  assert.match(physicalLines[required(result.line) - 1], /"id":"result-item"/);
+  const prompt = required(timeline.rows.find((r) => r.kind === 'prompt'));
+  assert.equal(required((await content(url, required(prompt.key))).body)[0].entry, prompt.i);
   assert.equal(timeline.rows.find((r) => r.kind === 'call' && r.tool?.includes('spawn_agent'))?.agent, childId);
   assert.ok(JSON.parse((await get(url + 'transcript?q=sapphire')).body).hits.length);
   for (const tile of nodesWithContent(data)) {

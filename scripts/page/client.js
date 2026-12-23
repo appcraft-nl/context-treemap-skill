@@ -82,7 +82,7 @@ addEventListener('keydown', (e) => {
     && !(/** @type {Element} */ (e.target).closest?.('input:not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable]'))) {
     if (e.key === 't' || e.key === 'T') {
       e.preventDefault();
-      return setTranscriptHash(true);
+      return dlgEl.hidden ? setTranscriptHash(true) : openContentTranscript();
     }
     if ((e.key === 's' || e.key === 'S') && dlgEl.hidden) {
       const picker = /** @type {HTMLSelectElement} */ (byId('agent'));
@@ -342,7 +342,7 @@ const hashFor = (p) => {
   if (p.length) q.set('path', p.join('>'));
   const current = new URLSearchParams(location.hash.slice(1));
   if (LIVE && current.has('content')) {
-    for (const key of ['content', 'item']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
+    for (const key of ['content', 'item', 'source']) if (current.has(key)) q.set(key, /** @type {string} */ (current.get(key)));
   }
   if (transcriptShown) {
     q.set('transcript', '1');

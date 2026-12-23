@@ -1,6 +1,7 @@
 // Rollouts keep model-facing response items as well as the visible thread events. Project the first with
 // stable source indices for context accounting, then fill presentation gaps using the second.
 import { callSummary, firstLine } from '../../content.ts';
+import { lineNumber } from '../../jsonl.ts';
 import { estTok, searchPattern } from '../../shared.ts';
 import type { ContentItem, ContentSection, Entry, TimelineRow } from '../../types.d.ts';
 export type Payload = Record<string, any>;
@@ -237,17 +238,19 @@ export function timelineItems(records: Entry[]): NativeItem[] {
   }
   return [...byIndex].sort(([a], [b]) => a - b).flatMap(([, items]) => items);
 }
-export type Counted = { counted?: Map<string, {key: string, tokens: number}> };
+export type Counted = { counted?: Map<string, {key: string, tokens: number}>, items?: ReadonlyMap<string, readonly { sources: string[] }[]> };
 export function timeline(records: Entry[], live: Counted, startedBy: (callId: string) => string|undefined = () => undefined) {
   const items = timelineItems(records);
   const rows: TimelineRow[] = [];
   const calls: Map<string, number> = new Map();
+  const rowOf = new Map<string, number>();
   for (const item of items) {
     const i = rows.length, counted = live.counted?.get(item.source), answers = item.kind === 'result' && item.callId ? calls.get(item.callId) : undefined;
+    rowOf.set(item.source, i);
     if (item.kind === 'call' && item.callId) calls.set(item.callId, i);
     const tool = item.tool ?? (answers !== undefined ? rows[answers].tool : undefined);
     const agent = item.agent ?? (item.kind === 'call' && item.callId ? startedBy(item.callId) : undefined);
-    rows.push({ i, at: item.at, kind: item.kind, time: item.time, summary: item.kind === 'result' && tool ? `${tool} · ${item.summary}` : item.summary,
+    rows.push({ i, at: item.at, line: lineNumber(records[item.at], item.at), kind: item.kind, time: item.time, summary: item.kind === 'result' && tool ? `${tool} · ${item.summary}` : item.summary,
       tokens: Math.round(counted?.tokens ?? item.sections.reduce((sum, section) => sum + section.tokens, 0)),
       ...(counted && { key: counted.key }), ...(tool && { tool }), ...(agent && { agent }), ...(item.error && { error: item.error }), ...(answers !== undefined && { answers }) });
   }
@@ -261,5 +264,9 @@ export function timeline(records: Entry[], live: Counted, startedBy: (callId: st
     const pattern = searchPattern(q);
     return rows.filter((row) => pattern.test(row.summary + '\n' + items[row.i].text)).map((row) => row.i);
   };
-  return { rows, full, search };
+  const contentEntries = (key: string, index: number) => (live.items?.get(key)?.[index]?.sources ?? []).flatMap((source) => {
+    const i = rowOf.get(source);
+    return i == null ? [] : [i];
+  });
+  return { rows, full, search, contentEntries };
 }

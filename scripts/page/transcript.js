@@ -312,7 +312,7 @@ const kindLabel = (/** @type {TimelineRow} */ row) => '<span class="kind">' + (r
 /** @param {TimelineRow} row */
 function chipHtml(row) {
   const node = row.key ? nodeFor(row.key) : null;
-  return node ? '<a class="chip" data-key="' + esc(row.key) + '" style="--c:hsl(' + node.hue + ' 62% 46%)" title="' + esc(names(node).join(' › ')) + '">' + esc(node.name) + '</a>' : '';
+  return node ? '<a class="chip" data-key="' + esc(row.key) + '" data-entry="' + row.i + '" style="--c:hsl(' + node.hue + ' 62% 46%)" title="' + esc(names(node).join(' › ')) + '">' + esc(node.name) + '</a>' : '';
 }
 const sizeText = (/** @type {TimelineRow} */ row) => (row.key ? '' : '≈') + fmt(row.tokens);
 // A row of the list: its kind and summary, its size, its number and time, its tile's chip, and a bar in that tile's hue.
@@ -324,7 +324,7 @@ function rowHtml(s, row) {
   const node = row.key ? nodeFor(row.key) : null;
   return '<span class="s" title="' + esc(row.summary) + '">' + kindLabel(row) + '<span class="t">' + markText(row.summary || '(empty)', s.re) + '</span></span>'
     + '<span class="v">' + sizeText(row) + '</span>'
-    + '<span class="m">#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + (row.error ? ' · error' : '') + chipHtml(row) + '</span>'
+    + '<span class="m">#' + (row.line ?? row.at + 1) + (row.time ? ' · ' + clock(row.time) : '') + (row.error ? ' · error' : '') + chipHtml(row) + '</span>'
     + bar(row.tokens, s.max, node?.hue ?? ITEM_HUE);
 }
 // The nodes of the current tree with content, by their key, indexed once per tree; `chips`: what a chip shows of each
@@ -380,25 +380,25 @@ async function showSelected(s) {
   s.shown = id;
   let item = s.cache.get(id) ?? null;
   if (!item) {
-    el.innerHTML = paneHead(row) + '<p class="note">Loading…</p>';
+    el.innerHTML = paneHead(s, row) + '<p class="note">Loading…</p>';
     let fetching = s.fetching.get(id);
     if (!fetching) s.fetching.set(id, fetching = fetchJson(transcriptUrl('entry=' + row.i)).then((x) => { s.fetching.delete(id); if (x) s.cache.set(id, x); return x; }));
     item = await fetching;
     if (s !== transcriptState || s.shown !== id) return; // another row or transcript meanwhile
-    if (!item) { el.innerHTML = paneHead(row) + '<p class="note">Could not load this entry. <a class="link" data-retry>Retry</a></p>'; s.shown = null; return; }
+    if (!item) { el.innerHTML = paneHead(s, row) + '<p class="note">Could not load this entry. <a class="link" data-retry>Retry</a></p>'; s.shown = null; return; }
   }
   const top = el.scrollTop;
-  el.innerHTML = paneHead(row) + sectionsHtml(item.sections, s.re);
+  el.innerHTML = paneHead(s, row) + sectionsHtml(item.sections, s.re);
   highlightIn(el);
   el.scrollTop = same ? top : 0;
   if (!s.re) return;
   if (same) el.querySelectorAll('mark')[s.mark]?.classList.add('cur'); // drawn again in place: the same match
   else showMark(s.mark);
 }
-/** @param {TimelineRow} row */
-const paneHead = (row) => '<p class="sum k-' + row.kind + '">' + kindLabel(row) + '#' + (row.i + 1) + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
+/** @param {TranscriptState} s @param {TimelineRow} row */
+const paneHead = (s, row) => '<p class="sum k-' + row.kind + '">' + kindLabel(row) + '#' + (row.line ?? row.at + 1) + (row.time ? ' · ' + clock(row.time) : '') + ' · ' + sizeText(row) + ' tokens'
   + (row.error ? ' · error' : '') + chipHtml(row)
-  + (row.answers != null ? '<a class="m" data-goto="' + row.answers + '">answers #' + (row.answers + 1) + '</a>' : '')
+  + (row.answers != null ? '<a class="m" data-goto="' + row.answers + '">answers #' + (s.rows[row.answers]?.line ?? (s.rows[row.answers]?.at ?? row.answers) + 1) + '</a>' : '')
   + (row.agent ? '<a class="m" data-agent="' + esc(row.agent) + '">its transcript</a>' : '') + '</p>';
 /** @param {KeyboardEvent} e */
 function transcriptKey(e) {
@@ -452,7 +452,17 @@ function wireTranscript() {
     const at = (sel) => /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(sel));
     const s = transcriptState;
     const chip = at('[data-key]'), node = chip && nodeFor(/** @type {string} */ (chip.dataset.key));
-    if (node) { transcriptShown = false; const target = node.children ? node : node.parent; if (target) go(target); if (hasDetail(node)) openNode(node); return; }
+    if (node && chip) {
+      transcriptShown = false;
+      const target = node.children ? node : node.parent;
+      const q = new URLSearchParams(hashFor(names(target ?? viewRoot)).slice(1));
+      q.set('content', /** @type {string} */ (node.content)); q.delete('item');
+      const source = chip.dataset.entry ?? '';
+      if (view && view.key === node.content && view.source === Number(source) && view.sel != null) q.set('item', String(view.sel));
+      q.set('source', source);
+      location.hash = '#' + q;
+      return;
+    }
     if (at('[data-retry]') && s) return showSelected(s);
     const to = at('[data-goto]');
     if (to && s) return selectRow(s, Number(to.dataset.goto));

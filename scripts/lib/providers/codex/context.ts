@@ -8,7 +8,7 @@ import { getOrInsert } from '../../util.ts';
 import type { AgentOf, CategoryNode, ContentItem, ContentRow, Detail, Entry, TreeNode } from '../../types.d.ts';
 import type { Piece } from './contributions.ts';
 import type { TokenUsage, UsageSnapshot } from './usage.ts';
-export type CodexContentItem = ContentItem & { callId?:string };
+export type CodexContentItem = ContentItem & { callId?:string, sources:string[] };
 export type CodexLive = { provider:'codex', total: number|null, window:number|null, time?:string, accuracy:'reported'|'estimated'|'unavailable', notes:string[], model:string|null, effort:string|null,
 nodes:CategoryNode[], details:Map<string,Detail>, items:Map<string,CodexContentItem[]>, counted:Map<string,{key:string,tokens:number}>, cumulative?:TokenUsage };
 
@@ -78,7 +78,7 @@ const totalOf = (pieces: Piece[]) => pieces.reduce((n,p) => n + valueOf(p), 0);
 
 function itemOf(p: Piece): CodexContentItem {
   const values = shares(p.sections.map((s) => s.tokens), valueOf(p));
-  return { time:p.time, summary:p.summary, sections:p.sections.map((s,i) => ({ ...s, tokens:values[i] })), error:p.error, agent:p.agent, callId:p.callId };
+  return { time:p.time, summary:p.summary, sections:p.sections.map((s,i) => ({ ...s, tokens:values[i] })), error:p.error, agent:p.agent, callId:p.callId, sources:p.source ? [p.source] : [] };
 }
 function itemsOf(ps: Piece[]): CodexContentItem[] {
   const items: CodexContentItem[] = [];
@@ -89,6 +89,8 @@ function itemsOf(ps: Piece[]): CodexContentItem[] {
     const key = `${p.full}:${p.callId}`, original = calls.get(key);
     if (!original) { calls.set(key, item); items.push(item); continue; }
     original.sections.push(...item.sections);
+    if (p.phase === 'call') original.sources.unshift(...item.sources);
+    else original.sources.push(...item.sources);
     if (item.error) original.error = true;
     if (item.agent) original.agent = item.agent;
   }
@@ -210,6 +212,6 @@ export function content(live: CodexLive, key: string, index: number|null, starte
   if (index === null) return list.map((x,i) => ({ i, time:x.time, summary:x.summary, tokens:x.sections.reduce((n,s) => n + s.tokens, 0), error:x.error, agent:x.agent ?? startedBy(x.callId) }));
   const item = list[index];
   if (!item) return null;
-  const { callId, ...result } = item;
+  const { callId, sources: _, ...result } = item;
   return { ...result, agent:result.agent ?? startedBy(callId) };
 }

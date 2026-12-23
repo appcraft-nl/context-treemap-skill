@@ -44,6 +44,8 @@ declare global {
     ref?: string;
     raw: string | null;
     sel: number | null;
+    /** Transcript row represented by the selection, including a result within a grouped call. */
+    source: number | null;
     cache: Map<string, ContentItem>;
     fetching: Map<string, Promise<ContentItem | null>>;
     shown: string | null;

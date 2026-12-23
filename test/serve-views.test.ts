@@ -329,6 +329,11 @@ for (const [session, { summaryAt, skill }] of Object.entries(SESSIONS)) {
         assert.ok(node, 'no content key for the skill call');
         const [call] = required(lists.get(node.content));
         assert.equal(call.summary, skill);
+        assert.ok(call.entry != null, 'the content list links to its transcript row');
+        const transcriptItem = JSON.parse((await get(url + 'transcript?entry=' + call.entry)).body);
+        assert.equal(transcriptItem.sections[0].input.skill, skill);
+        const transcriptRows = JSON.parse((await get(url + 'transcript')).body).rows;
+        assert.equal(call.line, transcriptRows[call.entry].line);
         const full = required((await content(url, node.content, call.i)).body);
         assert.equal(required(full.sections[0].input).skill, skill);
         assert.equal(tokens(full.sections), node.value);

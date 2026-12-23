@@ -109,6 +109,8 @@ export interface TimelineRow {
   i: number;
   /** The index of its entry in the transcript. */
   at: number;
+  /** One-based physical line in the JSONL file. */
+  line?: number;
   time?: string;
   kind: 'prompt' | 'reply' | 'thinking' | 'call' | 'result' | 'attachment' | 'system' | 'compact' | 'raw';
   summary: string;
@@ -125,7 +127,8 @@ export interface TimelineRow {
   agent?: string;
 }
 /** A row of the live page's content list (/content, contentList in content.ts). */
-export interface ContentRow { i: number; time?: string; summary: string; tokens: number; error?: true; /** The subagent an Agent call started. */ agent?: string }
+export interface ContentLink { entry: number; line: number }
+export interface ContentRow { i: number; time?: string; summary: string; tokens: number; /** Corresponding transcript row, when recorded. */ entry?: number; line?: number; /** Additional or grouped transcript rows represented by the same item. */ links?: ContentLink[]; error?: true; /** The subagent an Agent call started. */ agent?: string }
 /** One part of an item in full: a text, cut past a limit, or a call's input. */
 export interface ContentSection {
   label: string; tokens: number; text?: string; cut?: number; images?: string[]; input?: Record<string, unknown>;
@@ -232,6 +235,7 @@ export interface Timeline {
   rows: TimelineRow[];
   full(i: number): ContentItem | null;
   search(q: string): number[];
+  contentEntries(key: string, index: number): number[];
 }
 export type AgentOf = (callId: string | undefined) => string | undefined;
 export interface SessionView<T> { session: SessionRef; tx: ServedTx; live: T; agents: TrackedAgent<T>[] }

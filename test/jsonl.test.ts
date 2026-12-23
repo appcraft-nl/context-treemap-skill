@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Tx } from '../scripts/lib/types.d.ts';
-import { readMore, readTranscript } from '../scripts/lib/jsonl.ts';
+import { lineNumber, readMore, readTranscript } from '../scripts/lib/jsonl.ts';
 
 test('incremental transcript reads complete UTF-8 lines and detect same-size replacements', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ctx-treemap-jsonl-'));
@@ -38,8 +38,12 @@ test('JSONL skips complete non-record JSON and continues at the correct byte off
     const tx: Tx = { file: null, entries: null, offset: 0 };
     readTranscript(tx, path);
     assert.deepEqual(tx.entries, [{ type: 'session_meta' }]);
-    appendFileSync(path, 'false\n{"type":"response_item"}\n');
+    assert.equal(lineNumber(tx.entries[0], 0), 5);
+    appendFileSync(path, 'false\n\ninvalid json\n');
+    assert.equal(readMore(tx, path), false);
+    appendFileSync(path, '{"type":"response_item"}\n');
     assert.equal(readMore(tx, path), true);
     assert.deepEqual(tx.entries, [{ type: 'session_meta' }, { type: 'response_item' }]);
+    assert.equal(lineNumber(tx.entries[1], 1), 9);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

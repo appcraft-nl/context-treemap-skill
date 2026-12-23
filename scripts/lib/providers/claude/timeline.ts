@@ -2,8 +2,9 @@
 import { callSummary, firstLine, section } from '../../content.ts';
 import { contentItem, resultText, summaryOf, withImages } from './content.ts';
 import { estTok, searchPattern } from '../../shared.ts';
+import { lineNumber } from '../../jsonl.ts';
 import { INTERNAL_ATTACHMENTS, typedText } from './transcript.ts';
-import type { AgentOf, ContentItem, TimelineRow } from '../../types.d.ts';
+import type { AgentOf, ContentItem, Timeline, TimelineRow } from '../../types.d.ts';
 import type { Attachment, Block, Entry, Live } from './types.d.ts';
 
 // What a row was made from: a content block of its entry, its attachment, or the entry itself (system, compact, raw).
@@ -15,17 +16,19 @@ export type Source = { entry: Entry, block?: Block, attachment?: Attachment };
 // entries) is a `raw` row, which the page hides unless asked. A row carries the content key of the tile that counts
 // it, and the tokens it counted there; a row the split did not count (before the last compaction, or not in context)
 // is sized ≈ chars/4 and has no key. `agentOf` names the subagent a call started.
-export function timeline(entries: Entry[], live: Live, agentOf: AgentOf = () => undefined): { rows: TimelineRow[], full: (i: number) => ContentItem | null, search: (q: string) => number[] } {
+export function timeline(entries: Entry[], live: Live, agentOf: AgentOf = () => undefined): Timeline {
   const { byBlock, byEntry } = filedBy(live);
   const rows: TimelineRow[] = [];
   const sources: Source[] = [];
+  const rowOf = new Map<object, number>();
   const callRow: Map<string, number> = new Map(); // tool_use id -> its row
   entries.forEach((o, at) => {
     // counted: what the split filed it by (a block or attachment), if anything
     // sized: what to size it by when the split did not count it
     const add = (row: Omit<TimelineRow, 'i' | 'at' | 'tokens' | 'time'>, from: Omit<Source, 'entry'>, counted: object, sized: unknown = counted) => {
       const f = byBlock.get(counted);
-      rows.push({ i: rows.length, at, ...row, time: o.timestamp, tokens: Math.round(f ? f.tokens : sizeOf(sized)), ...(f && { key: f.key }) });
+      rowOf.set(counted, rows.length);
+      rows.push({ i: rows.length, at, line: lineNumber(o, at), ...row, time: o.timestamp, tokens: Math.round(f ? f.tokens : sizeOf(sized)), ...(f && { key: f.key }) });
       sources.push({ entry: o, ...from });
     };
     if (o.type === 'attachment' && o.attachment && !INTERNAL_ATTACHMENTS.has(o.attachment.type) && !o.isSidechain)
@@ -60,7 +63,16 @@ export function timeline(entries: Entry[], live: Live, agentOf: AgentOf = () => 
     }
   });
   const full = fullOf(rows, sources);
-  return { rows, full, search: searchOf(rows, sources, full) };
+  const contentEntries = (key: string, index: number) => {
+    const item = live.items?.get(key)?.[index];
+    if (!item || 'text' in item) return [];
+    const sources = 'input' in item ? [item.use, item.res] : [item.attachment ?? item.block];
+    return sources.flatMap((source) => {
+      const i = source && rowOf.get(source);
+      return i == null ? [] : [i];
+    });
+  };
+  return { rows, full, search: searchOf(rows, sources, full), contentEntries };
 }
 
 // The rows whose text holds `q`, case ignored, in order: the text the page shows of each, its summary and its sections

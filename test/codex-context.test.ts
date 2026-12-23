@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze, content } from '../scripts/lib/providers/codex/context.ts';
+import { timeline } from '../scripts/lib/providers/codex/transcript.ts';
 import type { CodexLive } from '../scripts/lib/providers/codex/context.ts';
 import type { TreeNode } from '../scripts/lib/types.d.ts';
 import { required } from '../test-support/assertions.ts';
@@ -306,4 +307,21 @@ test('missing reasoning usage splits reported output using ciphertext weights, b
   assert.equal(measured.counted.get('1')?.tokens ?? 0, 0);
   assert.equal(measured.counted.get('2')?.tokens, 200);
   verify(measured);
+});
+
+
+test('Codex content selections map to original transcript rows and grouped tool calls', () => {
+  const entries = [
+    message('user', 'Repeated prompt', 'first'),
+    item({ type: 'function_call', id: 'tool', call_id: 'c', name: 'fetch', arguments: '{}' }),
+    item({ type: 'function_call_output', id: 'result', call_id: 'c', output: 'Result' }),
+    message('user', 'Repeated prompt', 'second'),
+  ];
+  const live = analyze(entries);
+  const { rows, contentEntries } = timeline(entries, live);
+  assert.deepEqual(contentEntries('category:Messages:User prompts', 0), [0]);
+  assert.deepEqual(contentEntries('category:Messages:User prompts', 1), [3]);
+  assert.deepEqual(contentEntries('calls', 0), [1, 2]);
+  assert.equal(rows[contentEntries('calls', 0)[0]].kind, 'call');
+  assert.deepEqual(contentEntries('category:Messages', 2), [3]);
 });
